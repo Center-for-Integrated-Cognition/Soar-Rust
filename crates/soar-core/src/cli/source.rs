@@ -763,7 +763,7 @@ impl Agent {
     /// What a command-line query leaves in the agent (`SMem_Manager::parse_cues`): a
     /// timetag for each cue element and the identifiers of the cue (two for its root, one for
     /// each other variable, lettered `I`, and one for each long-term identifier, lettered `L`).
-    pub(crate) fn query_effects(&mut self, text: &str, els: &[(crate::sym::Sym, parse::CliVal, bool)]) {
+    pub(crate) fn query_effects(&mut self, text: &str, els: &[(parse::CliAttr, parse::CliVal, bool)]) {
         // (each cue element takes a timetag)
         self.k.current_timetag += els.len() as u64;
         let mut vars: Vec<String> = vec![];
@@ -795,7 +795,10 @@ impl Agent {
             self.k.letter_counts[(c as u8 - b'A') as usize] += 2;
         }
         self.k.letter_counts[(b'I' - b'A') as usize] += vars.len().saturating_sub(1) as u64;
-        let ltis = els.iter().filter(|e| matches!(e.1, parse::CliVal::Lti(_))).count() as u64;
+        let ltis = els
+            .iter()
+            .map(|e| (matches!(e.0, parse::CliAttr::Lti(_) | parse::CliAttr::Alias(_)) as u64) + (matches!(e.1, parse::CliVal::Lti(_) | parse::CliVal::Alias(_)) as u64))
+            .sum::<u64>();
         self.k.letter_counts[(b'L' - b'A') as usize] += ltis;
     }
 

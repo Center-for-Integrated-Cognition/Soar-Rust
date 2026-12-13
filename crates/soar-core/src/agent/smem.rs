@@ -5,7 +5,7 @@
 use super::wm::wme_ids;
 use super::*;
 use crate::lean::{al_get, al_put, erase_dups, qsort};
-use crate::smem::{CueEl, CueKind, LVal, MathCond};
+use crate::smem::{CueAttr, CueEl, CueKind, LVal, MathCond};
 
 /// `CmdPath`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,15 +204,16 @@ impl St {
         let n = self.lti_for(x, lookup, relink, tbl);
         let mut augs: Vec<(Sym, LVal)> = vec![];
         for w in kids {
-            if let Sym::Id(_) = w.attr {
-                continue;
-            }
+            let attr = match w.attr {
+                Sym::Id(ya) => Sym::Id(self.lti_for(ya, lookup, relink, tbl)),
+                ref a => a.clone(),
+            };
             match w.val {
                 Sym::Id(y) => {
                     let m = self.lti_for(y, lookup, relink, tbl);
-                    augs.push((w.attr.clone(), LVal::Lti(m)));
+                    augs.push((attr, LVal::Lti(m)));
                 }
-                c => augs.push((w.attr.clone(), LVal::Const(c))),
+                c => augs.push((attr, LVal::Const(c))),
             }
         }
         self.smem.write(n, &augs, true, true);
@@ -238,11 +239,21 @@ impl St {
     /// `installOne`.
     fn install_one(&mut self, tbl: &mut Vec<(u64, u64)>, ws: &mut Vec<Wme>, queue: &mut Vec<(u64, u64, u64)>, x: u64, m: u64, d: u64) {
         for (a, v) in self.smem.expand(m) {
+            let attr = match a {
+                Sym::Id(ma) => {
+                    let ya = self.sti_for(tbl, ma);
+                    if d > 1 {
+                        queue.push((ya, ma, d - 1));
+                    }
+                    Sym::Id(ya)
+                }
+                other => other,
+            };
             match v {
-                LVal::Const(c) => ws.push(Wme { id: x, attr: a, val: c, acc: false, dup: 0 }),
+                LVal::Const(c) => ws.push(Wme { id: x, attr, val: c, acc: false, dup: 0 }),
                 LVal::Lti(m2) => {
                     let y = self.sti_for(tbl, m2);
-                    ws.push(Wme { id: x, attr: a, val: Sym::Id(y), acc: false, dup: 0 });
+                    ws.push(Wme { id: x, attr, val: Sym::Id(y), acc: false, dup: 0 });
                     if d > 1 {
                         queue.push((y, m2, d - 1));
                     }
@@ -314,7 +325,13 @@ impl St {
         for _ in 0..fuel {
             let Some((m, d)) = cur else { break };
             let kids = self.smem.expand_soar(m);
-            for (_, v) in kids {
+            for (a, v) in kids {
+                if let Sym::Id(la) = a {
+                    add(la, &mut order);
+                    if d > 1 {
+                        queue.push((la, d - 1));
+                    }
+                }
                 if let LVal::Lti(l) = v {
                     add(l, &mut order);
                     if d > 1 {
@@ -341,22 +358,45 @@ impl St {
     /// `St.cueElements`.
     pub fn cue_elements(&self, wm: &[Wme], q: u64, neg: Option<u64>, math: Option<u64>) -> Option<Vec<CueEl>> {
         let db = &self.smem;
-        let known = |x: &Sym| db.syms.contains(x);
-        let el_of = |w: &Wme, pos: bool| -> CueEl {
-            match w.val {
-                Sym::Id(y) => match self.lti_of_id(y) {
-                    Some(m) => CueEl { attr: w.attr.clone(), kind: CueKind::Lti(m), pos },
-                    None => CueEl { attr: w.attr.clone(), kind: CueKind::Any, pos },
-                },
-                ref c => CueEl { attr: w.attr.clone(), kind: CueKind::Const(c.clone()), pos },
-            }
+        let known = |x: &Sym| db.has_sym(x);
+        let attr_known = |ca: &CueAttr| match ca {
+            CueAttr::Any => !db.edges.is_empty(),
+            CueAttr::Exact(s) => known(s),
         };
-        let pos_els: Vec<Option<CueEl>> = self
-            .augs_in(wm, q)
+        let q_augs = self.augs_in(wm, q);
+        let mut hyper_vars: HashSet<u64> = HashSet::new();
+        for w in &q_augs {
+            if let Sym::Id(ya) = w.attr {
+                if self.lti_of_id(ya).is_none() {
+                    hyper_vars.insert(ya);
+                }
+            }
+        }
+        let el_of = |w: &Wme, pos: bool| -> CueEl {
+            let (attr, attr_var, attr_is_root) = match w.attr {
+                Sym::Id(ya) => match self.lti_of_id(ya) {
+                    Some(ma) => (CueAttr::Exact(Sym::Id(ma)), None, false),
+                    None => (CueAttr::Any, pos.then_some(ya), pos && ya == q),
+                },
+                ref a => (CueAttr::Exact(a.clone()), None, false),
+            };
+            let (kind, val_var, val_is_root) = match w.val {
+                Sym::Id(y) => match self.lti_of_id(y) {
+                    Some(m) => (CueKind::Lti(m), None, false),
+                    None => {
+                        let unify = pos && (y == q || hyper_vars.contains(&y));
+                        (CueKind::Any, unify.then_some(y), pos && y == q)
+                    }
+                },
+                ref c => (CueKind::Const(c.clone()), None, false),
+            };
+            CueEl { attr, kind, pos, attr_var, val_var, attr_is_root, val_is_root }
+        };
+        let pos_els: Vec<Option<CueEl>> = q_augs
             .iter()
             .map(|w| {
                 let e = el_of(w, true);
-                if known(&w.attr) && db.weight(&e) > 0 {
+                if attr_known(&e.attr) && db.weight(&e) > 0 {
                     Some(e)
                 } else {
                     None
@@ -380,10 +420,17 @@ impl St {
                                 None
                             } else {
                                 let mcs: Option<Vec<Option<MathCond>>> = cs.iter().map(|c| math_cond_of(&c.attr, &c.val)).collect();
+                                let (ca, av, ar) = match w.attr {
+                                    Sym::Id(ya) => match self.lti_of_id(ya) {
+                                        Some(ma) => (CueAttr::Exact(Sym::Id(ma)), None, false),
+                                        None => (CueAttr::Any, hyper_vars.contains(&ya).then_some(ya), ya == q),
+                                    },
+                                    ref a => (CueAttr::Exact(a.clone()), None, false),
+                                };
                                 mcs.map(|l| {
                                     l.into_iter()
                                         .flatten()
-                                        .map(|mc| CueEl { attr: w.attr.clone(), kind: CueKind::Math(mc), pos: true })
+                                        .map(|mc| CueEl { attr: ca.clone(), kind: CueKind::Math(mc), pos: true, attr_var: av, val_var: None, attr_is_root: ar, val_is_root: false })
                                         .collect()
                                 })
                             }
@@ -409,7 +456,7 @@ impl St {
         let me_all = math_els.as_ref().unwrap_or(&empty);
         let maxes = me_all.iter().filter(|e| e.kind == CueKind::Math(MathCond::Max)).count();
         let mins = me_all.iter().filter(|e| e.kind == CueKind::Math(MathCond::Min)).count();
-        let me: Vec<CueEl> = math_els?.into_iter().filter(|e| known(&e.attr) && db.weight(e) > 0).collect();
+        let me: Vec<CueEl> = math_els?.into_iter().filter(|e| attr_known(&e.attr) && db.weight(e) > 0).collect();
         if maxes > 1 || mins > 1 {
             return None;
         }
@@ -420,7 +467,7 @@ impl St {
                 .iter()
                 .map(|w| el_of(w, false))
                 .filter(|e| {
-                    known(&e.attr)
+                    attr_known(&e.attr)
                         && (match &e.kind {
                             CueKind::Const(c) => known(c),
                             _ => true,
@@ -819,7 +866,14 @@ impl St {
             return;
         }
         let tm = self.tt_map();
-        let now: Vec<(u64, u64)> = self.wm().iter().map(|w| (tm.get(w).copied().unwrap_or(0), w.id)).collect();
+        let mut now: Vec<(u64, u64)> = vec![];
+        for w in self.wm() {
+            let tt = tm.get(&w).copied().unwrap_or(0);
+            now.push((tt * 2, w.id));
+            if let Sym::Id(ya) = w.attr {
+                now.push((tt * 2 + 1, ya));
+            }
+        }
         let lti_of = self.lti_of.clone();
         let f = move |i: u64| lti_of.iter().find(|e| e.0 == i).map(|e| e.1).unwrap_or(0);
         self.smem.sp_sync(&now, &f);

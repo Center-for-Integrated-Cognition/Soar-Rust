@@ -50,6 +50,8 @@ const PARAMS: &[(&str, Kind, &str, bool)] = &[
     ("spreading-edge-updating", Kind::Bool, "off", false),
     ("spreading-edge-update-factor", Kind::Pos, "9.9e-1", false),
     ("spreading-wma-source", Kind::Bool, "off", false),
+    ("spreading-mode", Kind::Choice(&["deterministic", "monte-carlo", "ppr-matrix"]), "deterministic", false),
+    ("spreading-walks", Kind::Unsigned, "300", false),
 ];
 
 /// The settings of the `smem` command, with whether the database is open.
@@ -152,6 +154,8 @@ impl Agent {
             d.sp_wma_source = cfg.sp_wma_source;
             d.sp_edge_upd = cfg.sp_edge_upd;
             d.sp_edge_factor = cfg.sp_edge_factor;
+            d.sp_mode = cfg.sp_mode;
+            d.sp_walks = cfg.sp_walks;
         }
         self.k.smem_on = self.smem_params.get("learning") == "on";
     }
@@ -357,7 +361,7 @@ impl Agent {
                 let Some(t) = rest.first() else { return Err("No history found.".into()) };
                 let t = t.trim_start_matches('@');
                 let n = match t.parse::<u64>() {
-                    Ok(n) => Some(n).filter(|n| self.k.smem().ltis.contains(n)),
+                    Ok(n) => Some(n).filter(|n| self.k.smem().has_lti(*n)),
                     Err(_) => self.k.smem().cli_lti(&crate::parse::CliVal::Alias(t.to_string())),
                 };
                 let Some(n) = n else { return Err("LTI not found.".into()) };
@@ -414,6 +418,8 @@ impl Agent {
             }
             'P' => {
                 nargs(0, 0)?;
+                self.smem_params.connected = true;
+                self.k.smem_mut().precalculate();
                 Ok(String::new())
             }
             'x' => {
@@ -427,8 +433,8 @@ impl Agent {
                         let t = a.strip_prefix('@').unwrap_or(a);
                         let d = self.k.smem();
                         let n = match t.parse::<u64>() {
-                            Ok(n) => d.ltis.contains(&n).then_some(n),
-                            Err(_) => d.aliases.iter().find(|x| x.0 == t).map(|x| x.1),
+                            Ok(n) => d.has_lti(n).then_some(n),
+                            Err(_) => d.alias_of(t),
                         };
                         match n {
                             Some(n) => Some(n),
@@ -447,7 +453,7 @@ impl Agent {
     /// `print_smem_object` with the access history.
     fn smem_history(&self, n: u64) -> String {
         let d = self.k.smem();
-        let act = d.lti_act.iter().find(|x| x.0 == n).map(|x| x.1).unwrap_or(0.0);
+        let act = d.act_of(n);
         let mut s = d.print_ltm(n, act);
         if let Some(h) = d.hist_of(n) {
             let hs: Vec<String> = h.iter().filter(|t| **t != 0).map(|t| format!("-{}", d.clock as i64 - *t as i64)).collect();

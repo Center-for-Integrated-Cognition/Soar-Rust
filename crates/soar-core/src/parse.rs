@@ -2106,9 +2106,15 @@ pub enum AddRef {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum AddAttr {
+    Const(Sym),
+    Ref(AddRef),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct AddClause {
     pub id: AddRef,
-    pub augs: Vec<(AddRef, Sym, AddRef)>,
+    pub augs: Vec<(AddRef, AddAttr, AddRef)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2120,10 +2126,18 @@ pub enum CliVal {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum CliAttr {
+    Const(Sym),
+    Any,
+    Lti(u64),
+    Alias(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum SMemOp {
     Add(Vec<AddClause>),
-    Remove(CliVal, Vec<(Sym, Vec<CliVal>)>),
-    Query(Vec<(Sym, CliVal, bool)>),
+    Remove(CliVal, Vec<(CliAttr, Vec<CliVal>)>),
+    Query(Vec<(CliAttr, CliVal, bool)>),
     Clear,
     Backup(String),
     Init,
@@ -2157,18 +2171,46 @@ fn add_ref(p: &mut P) -> R<AddRef> {
     }
 }
 
-fn add_attr(p: &mut P) -> R<Sym> {
+fn add_attr(p: &mut P) -> R<AddAttr> {
     match p.next()? {
-        Tok::Sym(s) => Ok(const_of(&s)),
-        Tok::Quoted(s) => Ok(Sym::Str(IStr::from(s))),
+        Tok::Var(v) => Ok(AddAttr::Ref(AddRef::Var(v.to_string()))),
+        Tok::Op(o) if o == "@" => match p.next()? {
+            Tok::Sym(n) => Ok(AddAttr::Ref(if all_digits_nonempty(&n) {
+                AddRef::Lti(lean::to_nat_bang(&n))
+            } else {
+                AddRef::Alias(n.to_string())
+            })),
+            t => Err(format!("bad LTI attribute {}", repr_tok(&t))),
+        },
+        Tok::Sym(s) => {
+            if let Some(r) = s.strip_prefix('@') {
+                return Ok(AddAttr::Ref(if all_digits_nonempty(r) {
+                    AddRef::Lti(lean::to_nat_bang(r))
+                } else {
+                    AddRef::Alias(r.to_string())
+                }));
+            }
+            Ok(AddAttr::Const(const_of(&s)))
+        }
+        Tok::Quoted(s) => Ok(AddAttr::Const(Sym::Str(IStr::from(s)))),
         t => Err(format!("bad attribute {}", repr_tok(&t))),
+    }
+}
+
+fn add_attr_first_char(a: &AddAttr) -> String {
+    match a {
+        AddAttr::Const(s) => s.to_soar().chars().take(1).collect(),
+        AddAttr::Ref(AddRef::Var(v)) => v.trim_start_matches('<').chars().take(1).collect(),
+        AddAttr::Ref(AddRef::Alias(s)) => s.chars().take(1).collect(),
+        AddAttr::Ref(AddRef::Lti(_)) => "l".into(),
+        AddAttr::Ref(AddRef::Const(s)) => s.to_soar().chars().take(1).collect(),
     }
 }
 
 fn parse_add_clause(p: &mut P) -> R<AddClause> {
     p.expect(&Tok::Lp)?;
     let idr = add_ref(p)?;
-    let mut acc: Vec<(AddRef, Sym, AddRef)> = Vec::new();
+    let mut acc: Vec<(AddRef, AddAttr, AddRef)> = Vec::new();
     let mut k: usize = 1;
     loop {
         match p.peek() {
@@ -2187,7 +2229,7 @@ fn parse_add_clause(p: &mut P) -> R<AddClause> {
                     p.advance();
                     let a2 = add_attr(p)?;
                     let pos = p.pos;
-                    let first: String = a.to_soar().chars().take(1).collect();
+                    let first = add_attr_first_char(&a);
                     let mid = AddRef::Var(format!("<{}#{}.{}>", first, k + 1, pos));
                     acc.push((par.clone(), a.clone(), mid.clone()));
                     par = mid;
@@ -2261,7 +2303,26 @@ fn cli_val(p: &mut P) -> R<CliVal> {
     }
 }
 
-pub fn remove_clause(p: &mut P) -> R<(CliVal, Vec<(Sym, Vec<CliVal>)>)> {
+fn cli_attr(p: &mut P) -> R<CliAttr> {
+    match p.next()? {
+        Tok::Var(_) => Ok(CliAttr::Any),
+        Tok::Op(o) if o == "@" => match p.next()? {
+            Tok::Sym(n) => Ok(if all_digits_nonempty(&n) { CliAttr::Lti(lean::to_nat_bang(&n)) } else { CliAttr::Alias(n.to_string()) }),
+            t => Err(format!("bad LTI attribute {}", repr_tok(&t))),
+        },
+        Tok::Sym(s) => {
+            if let Some(n) = s.strip_prefix('@') {
+                Ok(if all_digits_nonempty(n) { CliAttr::Lti(lean::to_nat_bang(n)) } else { CliAttr::Alias(n.to_string()) })
+            } else {
+                Ok(CliAttr::Const(const_of(&s)))
+            }
+        }
+        Tok::Quoted(s) => Ok(CliAttr::Const(Sym::Str(IStr::from(s)))),
+        t => Err(format!("bad attribute {}", repr_tok(&t))),
+    }
+}
+
+pub fn remove_clause(p: &mut P) -> R<(CliVal, Vec<(CliAttr, Vec<CliVal>)>)> {
     if p.peek_is(&Tok::Lp) {
         p.advance();
     }
@@ -2269,7 +2330,7 @@ pub fn remove_clause(p: &mut P) -> R<(CliVal, Vec<(Sym, Vec<CliVal>)>)> {
     let mut acc = Vec::new();
     while p.peek_is(&Tok::Caret) {
         p.advance();
-        let a = add_attr(p)?;
+        let a = cli_attr(p)?;
         let mut vs = Vec::new();
         loop {
             match p.peek() {
@@ -2283,7 +2344,7 @@ pub fn remove_clause(p: &mut P) -> R<(CliVal, Vec<(Sym, Vec<CliVal>)>)> {
     Ok((r, acc))
 }
 
-pub fn query_clauses(p: &mut P) -> R<Vec<(Sym, CliVal, bool)>> {
+pub fn query_clauses(p: &mut P) -> R<Vec<(CliAttr, CliVal, bool)>> {
     let mut acc = Vec::new();
     while p.peek_is(&Tok::Lp) {
         p.advance();
@@ -2293,13 +2354,13 @@ pub fn query_clauses(p: &mut P) -> R<Vec<(Sym, CliVal, bool)>> {
                 Some(Tok::Op(o)) if *o == "-" => {
                     p.advance();
                     p.expect(&Tok::Caret)?;
-                    let a = add_attr(p)?;
+                    let a = cli_attr(p)?;
                     let v = cli_val(p)?;
                     acc.push((a, v, false));
                 }
                 Some(Tok::Caret) => {
                     p.advance();
-                    let a = add_attr(p)?;
+                    let a = cli_attr(p)?;
                     loop {
                         match p.peek() {
                             Some(Tok::Caret) | Some(Tok::Rp) | None => break,

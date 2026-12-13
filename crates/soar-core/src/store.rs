@@ -199,15 +199,27 @@ impl Ser for Edge {
         self.weight.put(a);
     }
     fn get(ts: &[String], i: &mut usize) -> Option<Edge> {
-        Some(Edge {
-            row: u64::get(ts, i)?,
-            lti: u64::get(ts, i)?,
-            attr: Sym::get(ts, i)?,
-            val: LVal::get(ts, i)?,
-            act: f64::get(ts, i)?,
-            weight: f64::get(ts, i)?,
-        })
+        let row = u64::get(ts, i)?;
+        let lti = u64::get(ts, i)?;
+        let attr = Sym::get(ts, i)?;
+        let val = LVal::get(ts, i)?;
+        let act = f64::get(ts, i)?;
+        let weight = f64::get(ts, i)?;
+        let attr_weight = if matches!(attr, Sym::Id(n) if n != 0) { weight } else { 0.0 };
+        Some(Edge { row, lti, attr, val, act, weight, attr_weight })
     }
+}
+
+fn sorted_kv<V: Clone>(m: &crate::kernel::fx::FxMap<u64, V>) -> Vec<(u64, V)> {
+    let mut v: Vec<(u64, V)> = m.iter().map(|(&k, val)| (k, val.clone())).collect();
+    v.sort_unstable_by_key(|x| x.0);
+    v
+}
+
+fn sorted_set(s: &crate::kernel::fx::FxSet<u64>) -> Vec<u64> {
+    let mut v: Vec<u64> = s.iter().copied().collect();
+    v.sort_unstable();
+    v
 }
 
 /// `putSMem`.
@@ -218,22 +230,31 @@ pub fn put_smem(db: &SMemDB) -> Vec<String> {
     db.counter.put(&mut a);
     db.clock.put(&mut a);
     db.syms.put(&mut a);
-    db.lti_act.put(&mut a);
-    db.accesses.put(&mut a);
+    sorted_kv(&db.lti_act).put(&mut a);
+    sorted_kv(&db.accesses).put(&mut a);
     db.aliases.put(&mut a);
-    db.acc_times.put(&mut a);
-    db.history.put(&mut a);
-    db.prohib.put(&mut a);
-    db.prohib_rows.put(&mut a);
-    db.lti_base.put(&mut a);
+    sorted_kv(&db.acc_times).put(&mut a);
+    sorted_kv(&db.history).put(&mut a);
+    sorted_kv(&db.prohib).put(&mut a);
+    sorted_set(&db.prohib_rows).put(&mut a);
+    sorted_kv(&db.lti_base).put(&mut a);
     db.thresh.put(&mut a);
     db.frequency.put(&mut a);
     db.base_level.put(&mut a);
     let sp = &db.spread;
-    sp.traj.put(&mut a);
-    sp.like.put(&mut a);
-    sp.traj_num.put(&mut a);
-    sp.invalid.put(&mut a);
+    sorted_kv(&sp.traj).put(&mut a);
+    sorted_kv(&sp.like).put(&mut a);
+    sorted_kv(&sp.traj_num).put(&mut a);
+    sorted_set(&sp.invalid).put(&mut a);
+    // Optional trailing extension block for independent hyperedge attr_weights & MC walks
+    let has_hyper = db.edges.iter().any(|e| e.attr_lti().is_some());
+    if has_hyper || !sp.mc_walks.is_empty() {
+        a.push("hyper-mc-v1".into());
+        let aw: Vec<f64> = db.edges.iter().map(|e| e.attr_weight).collect();
+        aw.put(&mut a);
+        sorted_kv(&sp.mc_walks).put(&mut a);
+        sp.mc_gen.put(&mut a);
+    }
     a
 }
 
@@ -244,29 +265,74 @@ pub fn get_smem(ts: &[String]) -> Option<SMemDB> {
     }
     let mut i = 2usize;
     let i = &mut i;
+    let edges: Vec<Edge> = Ser::get(ts, i)?;
+    let ltis: Vec<u64> = Ser::get(ts, i)?;
+    let counter: u64 = Ser::get(ts, i)?;
+    let clock: u64 = Ser::get(ts, i)?;
+    let syms: Vec<Sym> = Ser::get(ts, i)?;
+    let lti_act_v: Vec<(u64, f64)> = Ser::get(ts, i)?;
+    let accesses_v: Vec<(u64, u64)> = Ser::get(ts, i)?;
+    let aliases: Vec<(String, u64)> = Ser::get(ts, i)?;
+    let acc_times_v: Vec<(u64, (u64, u64))> = Ser::get(ts, i)?;
+    let history_v: Vec<(u64, Vec<u64>)> = Ser::get(ts, i)?;
+    let prohib_v: Vec<(u64, bool)> = Ser::get(ts, i)?;
+    let prohib_rows_v: Vec<u64> = Ser::get(ts, i)?;
+    let lti_base_v: Vec<(u64, f64)> = Ser::get(ts, i)?;
+    let thresh: u64 = Ser::get(ts, i)?;
+    let frequency: bool = Ser::get(ts, i)?;
+    let base_level: bool = Ser::get(ts, i)?;
+    let traj_v: Vec<(u64, Vec<(Vec<u64>, bool)>)> = Ser::get(ts, i)?;
+    let like_v: Vec<(u64, Vec<(u64, f64)>)> = Ser::get(ts, i)?;
+    let traj_num_v: Vec<(u64, f64)> = Ser::get(ts, i)?;
+    let invalid_v: Vec<u64> = Ser::get(ts, i)?;
+
     let mut db = SMemDB {
-        edges: Ser::get(ts, i)?,
-        ltis: Ser::get(ts, i)?,
-        counter: Ser::get(ts, i)?,
-        clock: Ser::get(ts, i)?,
-        syms: Ser::get(ts, i)?,
-        lti_act: Ser::get(ts, i)?,
-        accesses: Ser::get(ts, i)?,
-        aliases: Ser::get(ts, i)?,
-        acc_times: Ser::get(ts, i)?,
-        history: Ser::get(ts, i)?,
-        prohib: Ser::get(ts, i)?,
-        prohib_rows: Ser::get(ts, i)?,
-        lti_base: Ser::get(ts, i)?,
-        thresh: Ser::get(ts, i)?,
-        frequency: Ser::get(ts, i)?,
-        base_level: Ser::get(ts, i)?,
+        edges,
+        ltis,
+        counter,
+        clock,
+        syms,
+        lti_act: lti_act_v.into_iter().collect(),
+        accesses: accesses_v.into_iter().collect(),
+        aliases,
+        acc_times: acc_times_v.into_iter().collect(),
+        history: history_v.into_iter().collect(),
+        prohib: prohib_v.into_iter().collect(),
+        prohib_rows: prohib_rows_v.into_iter().collect(),
+        lti_base: lti_base_v.into_iter().collect(),
+        thresh,
+        frequency,
+        base_level,
         ..SMemDB::default()
     };
-    db.spread.traj = Ser::get(ts, i)?;
-    db.spread.like = Ser::get(ts, i)?;
-    db.spread.traj_num = Ser::get(ts, i)?;
-    db.spread.invalid = Ser::get(ts, i)?;
+    db.spread.traj = traj_v.into_iter().collect();
+    db.spread.like = like_v.into_iter().collect();
+    db.spread.traj_num = traj_num_v.into_iter().collect();
+    db.spread.invalid = invalid_v.into_iter().collect();
+
+    if ts.get(*i).map(|s| s.as_str()) == Some("hyper-mc-v1") {
+        *i += 1;
+        if let Some(aw) = Vec::<f64>::get(ts, i) {
+            for (e, w) in db.edges.iter_mut().zip(aw.into_iter()) {
+                e.attr_weight = w;
+            }
+        }
+        if let Some(mc_v) = Vec::<(u64, Vec<Vec<u64>>)>::get(ts, i) {
+            for (s, walks) in mc_v {
+                for (wi, w) in walks.iter().enumerate() {
+                    for &node in w.iter().take(w.len().saturating_sub(1)) {
+                        db.spread.mc_node_walkers.entry(node).or_default().insert((s, wi as u32));
+                    }
+                }
+                db.spread.mc_walks.insert(s, walks);
+            }
+        }
+        if let Some(gen) = u64::get(ts, i) {
+            db.spread.mc_gen = gen;
+        }
+    }
+
+    db.rebuild_index();
     Some(db)
 }
 
