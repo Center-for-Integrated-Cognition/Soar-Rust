@@ -175,7 +175,12 @@ impl Agent {
                 let mut seen = vec![r];
                 let mut k = 0;
                 while k < seen.len() {
-                    for (_, v) in d.expand_soar(seen[k]) {
+                    for (a, v) in d.expand_soar(seen[k]) {
+                        if let crate::sym::Sym::Id(la) = a {
+                            if !seen.contains(&la) {
+                                seen.push(la);
+                            }
+                        }
                         if let LVal::Lti(l) = v {
                             if !seen.contains(&l) {
                                 seen.push(l);
@@ -206,7 +211,11 @@ impl Agent {
             }
             o.push_str(&format!("(@{}", n));
             for (a, vs) in slots {
-                o.push_str(&format!(" ^{}", a.to_soar()));
+                let a_str = match &a {
+                    crate::sym::Sym::Id(la) => format!("@{}", la),
+                    _ => a.to_soar(),
+                };
+                o.push_str(&format!(" ^{}", a_str));
                 for v in vs {
                     o.push(' ');
                     o.push_str(&v);

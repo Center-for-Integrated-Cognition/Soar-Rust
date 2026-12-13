@@ -1,8 +1,18 @@
-//! Semantic memory: the long-term store (Lean `Soar/SMem.lean`): storage, activation (recency,
-//! frequency, base-level, prohibits), queries in Soar's candidate order, and spreading
-//! activation. How commands are read and results placed is in `agent::smem`.
+//! Semantic memory: hash-indexed long-term store (`SMemDB`), first-class hyperedges
+//! (`(@parent ^@attr_lti @val)`), activation (recency, frequency, base-level, prohibits),
+//! Soar candidate-ordered queries with cue-variable unification, and spreading activation:
+//!   - Working-memory contents (`in_wm`, optionally WMA-weighted) as sources `s`
+//!   - Spread along LTI-valued and LTI-attributed hyperedges
+//!   - Hebbian edge-weight updating (`sp_edge_upd`) across hyperedge endpoints
+//!   - Compressed Sparse Row (`SparseHyperCsr`) transition & fingerprint matrix multiplications
+//!   - Personalized PageRank (`SpMode::PprMatrix` & `SpMode::MonteCarlo` random-walk
+//!     fingerprinting with O(1) inverted hash-index walk suffix repair, plus `SpMode::Deterministic`
+//!     for exact Soar 9.6.6 trace parity).
 
-use crate::lean::{al_get, al_put, dedup_first, qsort};
+use crate::config::{BaseUpdate, SMemConfig, SpMode};
+use crate::kernel::fx::{self, FxMap, FxSet};
+use crate::lean::{dedup_first, erase_dups, qsort};
+use crate::parse::{AddAttr, AddClause, AddRef, CliAttr, CliVal, SMemOp};
 use crate::sym::Sym;
 
 /// `LVal`: the value of a long-term augmentation.
@@ -13,12 +23,15 @@ pub enum LVal {
 }
 
 impl LVal {
+    #[inline]
     pub fn is_lti(&self) -> bool {
         matches!(self, LVal::Lti(_))
     }
 }
 
-/// `Edge`: a long-term augmentation with its row number, activation and edge weight.
+/// `Edge`: a long-term augmentation (or 3-node hyperedge when `attr` is `Sym::Id(attr_lti)`),
+/// with its row number, cached parent activation, value-LTI transition weight, and attribute-LTI
+/// hyperedge transition weight.
 #[derive(Clone, Debug)]
 pub struct Edge {
     pub row: u64,
@@ -27,14 +40,36 @@ pub struct Edge {
     pub val: LVal,
     pub act: f64,
     pub weight: f64,
+    pub attr_weight: f64,
+}
+
+impl Edge {
+    #[inline]
+    pub fn attr_lti(&self) -> Option<u64> {
+        match self.attr {
+            Sym::Id(a) if a != 0 => Some(a),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn val_lti(&self) -> Option<u64> {
+        match self.val {
+            LVal::Lti(v) if v != 0 => Some(v),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub fn lti_slot_count(&self) -> u64 {
+        (self.attr_lti().is_some() as u64) + (self.val_lti().is_some() as u64)
+    }
 }
 
 /// `actLow`.
 pub const ACT_LOW: f64 = -1000000000.0;
 /// `SMemDB.actMax`.
 pub const ACT_MAX: f64 = 9223372036854775807u64 as f64;
-
-pub use crate::config::BaseUpdate;
 
 /// `Fake`: the row of an LTI receiving spread.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -44,40 +79,170 @@ pub struct Fake {
     pub value: f64,
 }
 
-/// `Spread`: spreading activation's state.
+/// Compressed Sparse Row (CSR) hyperedge transition matrix `W` over LTIs.
+/// Row `i` (`nodes[i]`) holds outgoing hyperedge transitions `(col_idx[k], weights[k])`
+/// and cumulative weights `cdf[k]` for O(log deg) Monte Carlo walk sampling and O(nnz) SpMV.
 #[derive(Clone, Debug, Default)]
-pub struct Spread {
-    pub in_wm: Vec<(u64, u64)>,
-    pub snap: Vec<(u64, u64)>,
-    pub links: Vec<(u64, u64)>,
-    pub adds: Vec<u64>,
-    pub rems: Vec<u64>,
-    pub traj: Vec<(u64, Vec<(Vec<u64>, bool)>)>,
-    pub like: Vec<(u64, Vec<(u64, f64)>)>,
-    pub traj_num: Vec<(u64, f64)>,
-    pub cur: Vec<((u64, u64), (f64, f64))>,
-    pub recips: Vec<(u64, Vec<u64>)>,
-    pub recip_cnt: Vec<(u64, u64)>,
-    pub spread_to: Vec<u64>,
-    pub fake: Vec<(u64, Fake)>,
-    pub edge_upd: Vec<(u64, Vec<(u64, f64, u64)>)>,
-    pub invalid: Vec<u64>,
+pub struct SparseHyperCsr {
+    pub nodes: Vec<u64>,
+    pub node_to_dense: FxMap<u64, u32>,
+    pub row_ptr: Vec<u32>,
+    pub col_idx: Vec<u32>,
+    pub col_lti: Vec<u64>,
+    pub weights: Vec<f64>,
+    pub cdf: Vec<f64>,
+    pub dirty: bool,
+    pub dirty_rows: FxSet<u64>,
 }
 
-/// `SMemDB`: the semantic store.
+impl SparseHyperCsr {
+    /// Sparse matrix-vector step `y = alpha * W^T * x` (row-push over nonzeros of `x`),
+    /// pruning contributions below `min_mass`.
+    pub fn spmv_transpose_step(&self, alpha: f64, min_mass: f64, x: &[(u32, f64)], scratch: &mut FxMap<u32, f64>) -> Vec<(u32, f64)> {
+        scratch.clear();
+        for &(row, mass) in x {
+            let scaled = alpha * mass;
+            if scaled <= min_mass {
+                continue;
+            }
+            let r = row as usize;
+            let (start, end) = (self.row_ptr[r] as usize, self.row_ptr[r + 1] as usize);
+            for k in start..end {
+                let w = self.weights[k];
+                let contrib = scaled * w;
+                if contrib > min_mass {
+                    *scratch.entry(self.col_idx[k]).or_insert(0.0) += contrib;
+                }
+            }
+        }
+        let mut next: Vec<(u32, f64)> = scratch.drain().collect();
+        next.sort_unstable_by_key(|p| p.0);
+        next
+    }
+}
+
+/// Compressed Sparse Row matrix of active source-to-recipient normalized fingerprints `Pi_WM`,
+/// multiplying working-memory source vector `s_wm` via `y = Pi_WM^T * s_wm`.
+#[derive(Clone, Debug, Default)]
+pub struct ActiveFpCsr {
+    pub sources: Vec<u64>,
+    pub row_ptr: Vec<u32>,
+    pub recip_lti: Vec<u64>,
+    pub norm_prob: Vec<f64>,
+    pub dirty: bool,
+}
+
+impl ActiveFpCsr {
+    /// Sparse matrix-vector multiply `y = Pi_WM^T * s_wm` returning accumulated spread mass per recipient.
+    pub fn multiply_sources(&self, f_of: &dyn Fn(u64) -> f64, off: f64) -> FxMap<u64, f64> {
+        let mut out: FxMap<u64, f64> = fx::map();
+        for (ri, &src) in self.sources.iter().enumerate() {
+            let s_val = f_of(src);
+            let (start, end) = (self.row_ptr[ri] as usize, self.row_ptr[ri + 1] as usize);
+            for k in start..end {
+                let raw = s_val * self.norm_prob[k];
+                let add = if raw > off { raw } else { off };
+                *out.entry(self.recip_lti[k]).or_insert(0.0) += add;
+            }
+        }
+        out
+    }
+}
+
+/// Deterministic SplitMix64 PRNG for reproducible Monte Carlo random-walk fingerprinting.
+#[derive(Clone, Copy, Debug)]
+struct SplitMix64(u64);
+
+impl SplitMix64 {
+    #[inline]
+    fn seeded(source: u64, walk_id: u32, salt: u64) -> Self {
+        let s = source
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ ((walk_id as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9))
+            ^ salt.wrapping_mul(0x94d0_49bb_1331_11eb);
+        SplitMix64(s ^ 0x517c_c1b7_2722_0a95)
+    }
+
+    #[inline]
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    #[inline]
+    fn next_f64(&mut self) -> f64 {
+        ((self.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+    }
+}
+
+/// `Spread`: hash-indexed spreading activation state, CSR hyperedge operator, and
+/// Monte Carlo / PPR fingerprint tables.
+#[derive(Clone, Debug, Default)]
+pub struct Spread {
+    pub in_wm: FxMap<u64, u64>,
+    pub snap: Vec<(u64, u64)>,
+    pub links: Vec<(u64, u64)>,
+    pub adds: FxSet<u64>,
+    pub rems: FxSet<u64>,
+    pub traj: FxMap<u64, Vec<(Vec<u64>, bool)>>,
+    /// Inverted hash index: intermediate LTI `p` -> set of fingerprinted source LTIs whose trajectories traverse `p`.
+    pub traj_walkers: FxMap<u64, FxSet<u64>>,
+    pub like: FxMap<u64, Vec<(u64, f64)>>,
+    pub traj_num: FxMap<u64, f64>,
+    /// Hash-indexed active spread: recipient `r` -> sorted `Vec<(source, n, n_n)>`.
+    pub cur_by_recip: FxMap<u64, Vec<(u64, f64, f64)>>,
+    /// Hash-indexed reverse map: source `s` -> recipients currently fed by `s`.
+    pub cur_by_src: FxMap<u64, Vec<u64>>,
+    pub recip_cnt: FxMap<u64, u64>,
+    pub spread_to: FxSet<u64>,
+    pub fake: FxMap<u64, Fake>,
+    pub edge_upd: FxMap<u64, Vec<(u64, f64, u64)>>,
+    pub invalid: FxSet<u64>,
+    /// Monte Carlo random-walk fingerprint store: `source -> K walks` (each walk starts with `source`).
+    pub mc_walks: FxMap<u64, Vec<Vec<u64>>>,
+    /// Inverted hash index for O(1) incremental walk repair: `node -> {(source, walk_idx)}`.
+    pub mc_node_walkers: FxMap<u64, FxSet<(u64, u32)>>,
+    /// Pivot nodes whose outgoing hyperedge weights changed and whose traversing walks need suffix resampling.
+    pub mc_dirty_nodes: FxSet<u64>,
+    pub mc_gen: u64,
+    /// CSR sparse hyperedge transition matrix `W`.
+    pub csr: SparseHyperCsr,
+    /// CSR sparse active-source fingerprint matrix `Pi_WM`.
+    pub active_fp_csr: ActiveFpCsr,
+}
+
+/// Secondary hash indices over `SMemDB` so queries, expansions, and activation updates run in O(1).
+#[derive(Clone, Debug, Default)]
+pub struct SMemIndex {
+    pub lti_set: FxSet<u64>,
+    pub sym_rank: FxMap<Sym, u64>,
+    pub by_lti: FxMap<u64, Vec<usize>>,
+    pub by_attr: FxMap<Sym, Vec<usize>>,
+    pub by_attr_ltis: FxMap<Sym, FxSet<u64>>,
+    pub by_attr_val: FxMap<(Sym, LVal), Vec<usize>>,
+    pub by_val: FxMap<LVal, Vec<usize>>,
+    pub by_last_access: FxMap<u64, FxSet<u64>>,
+}
+
+/// `SMemDB`: the hash-indexed semantic store.
 #[derive(Clone, Debug)]
 pub struct SMemDB {
     pub edges: Vec<Edge>,
+    pub next_row_id: u64,
     pub ltis: Vec<u64>,
     pub counter: u64,
     pub clock: u64,
     pub syms: Vec<Sym>,
-    pub lti_act: Vec<(u64, f64)>,
+    pub lti_act: FxMap<u64, f64>,
     pub activate_on_query: bool,
     pub activate_on_add: bool,
     pub frequency: bool,
-    pub accesses: Vec<(u64, u64)>,
+    pub accesses: FxMap<u64, u64>,
     pub aliases: Vec<(String, u64)>,
+    pub alias_map: FxMap<String, u64>,
     pub base_level: bool,
     pub base_decay: f64,
     pub base_update: BaseUpdate,
@@ -85,11 +250,11 @@ pub struct SMemDB {
     pub base_offset: u64,
     pub base_inhibition: bool,
     pub thresh: u64,
-    pub acc_times: Vec<(u64, (u64, u64))>,
-    pub history: Vec<(u64, Vec<u64>)>,
-    pub prohib: Vec<(u64, bool)>,
-    pub prohib_rows: Vec<u64>,
-    pub lti_base: Vec<(u64, f64)>,
+    pub acc_times: FxMap<u64, (u64, u64)>,
+    pub history: FxMap<u64, Vec<u64>>,
+    pub prohib: FxMap<u64, bool>,
+    pub prohib_rows: FxSet<u64>,
+    pub lti_base: FxMap<u64, f64>,
     pub spreading: bool,
     pub sp_baseline: f64,
     pub sp_continue: f64,
@@ -99,23 +264,31 @@ pub struct SMemDB {
     pub sp_wma_source: bool,
     pub sp_edge_upd: bool,
     pub sp_edge_factor: f64,
+    pub sp_mode: SpMode,
+    pub sp_walks: u64,
     pub spread: Spread,
+    pub idx: SMemIndex,
 }
 
 impl Default for SMemDB {
     fn default() -> Self {
+        let mut s = Spread::default();
+        s.csr.dirty = true;
+        s.active_fp_csr.dirty = true;
         SMemDB {
             edges: vec![],
+            next_row_id: 1,
             ltis: vec![],
             counter: 0,
             clock: 1,
             syms: vec![],
-            lti_act: vec![],
+            lti_act: fx::map(),
             activate_on_query: true,
             activate_on_add: false,
             frequency: false,
-            accesses: vec![],
+            accesses: fx::map(),
             aliases: vec![],
+            alias_map: fx::map(),
             base_level: false,
             base_decay: 0.5,
             base_update: BaseUpdate::Stable,
@@ -123,11 +296,11 @@ impl Default for SMemDB {
             base_offset: 0,
             base_inhibition: false,
             thresh: 100,
-            acc_times: vec![],
-            history: vec![],
-            prohib: vec![],
-            prohib_rows: vec![],
-            lti_base: vec![],
+            acc_times: fx::map(),
+            history: fx::map(),
+            prohib: fx::map(),
+            prohib_rows: fx::set(),
+            lti_base: fx::map(),
             spreading: false,
             sp_baseline: 0.0001,
             sp_continue: 0.9,
@@ -137,53 +310,177 @@ impl Default for SMemDB {
             sp_wma_source: false,
             sp_edge_upd: false,
             sp_edge_factor: 0.99,
-            spread: Spread::default(),
+            sp_mode: SpMode::default_from_env(),
+            sp_walks: 300,
+            spread: s,
+            idx: SMemIndex::default(),
         }
     }
 }
 
+#[inline]
 fn nf(n: u64) -> f64 {
     n as f64
 }
 
 impl SMemDB {
-    pub fn next_row(&self) -> u64 {
-        self.edges.iter().map(|e| e.row).fold(0, u64::max) + 1
+    /// Rebuilds all hash indices from `edges`, `ltis`, `syms`, `aliases`, `acc_times`, and `spread.traj`.
+    pub fn rebuild_index(&mut self) {
+        let mut idx = SMemIndex::default();
+        for &l in &self.ltis {
+            idx.lti_set.insert(l);
+        }
+        for (i, sym) in self.syms.iter().enumerate() {
+            idx.sym_rank.entry(sym.clone()).or_insert(i as u64 + 1);
+        }
+        let mut max_row = 0u64;
+        for (ei, e) in self.edges.iter().enumerate() {
+            if e.row > max_row {
+                max_row = e.row;
+            }
+            idx.by_lti.entry(e.lti).or_default().push(ei);
+            idx.by_attr.entry(e.attr.clone()).or_default().push(ei);
+            idx.by_attr_ltis.entry(e.attr.clone()).or_default().insert(e.lti);
+            idx.by_attr_val.entry((e.attr.clone(), e.val.clone())).or_default().push(ei);
+            idx.by_val.entry(e.val.clone()).or_default().push(ei);
+        }
+        self.next_row_id = max_row + 1;
+        for (&lti, &(last, _)) in &self.acc_times {
+            if last > 0 {
+                idx.by_last_access.entry(last).or_default().insert(lti);
+            }
+        }
+        self.alias_map.clear();
+        for (a, l) in &self.aliases {
+            self.alias_map.insert(a.clone(), *l);
+        }
+        self.spread.traj_walkers.clear();
+        for (&src, rows) in &self.spread.traj {
+            for (path, valid) in rows {
+                if *valid {
+                    for &node in path.iter().take(10).take(path.len().saturating_sub(1)) {
+                        self.spread.traj_walkers.entry(node).or_default().insert(src);
+                    }
+                }
+            }
+        }
+        self.spread.csr.dirty = true;
+        self.spread.active_fp_csr.dirty = true;
+        self.idx = idx;
+    }
+
+    fn index_pushed_edge(&mut self, ei: usize) {
+        let e = &self.edges[ei];
+        self.idx.by_lti.entry(e.lti).or_default().push(ei);
+        self.idx.by_attr.entry(e.attr.clone()).or_default().push(ei);
+        self.idx.by_attr_ltis.entry(e.attr.clone()).or_default().insert(e.lti);
+        self.idx.by_attr_val.entry((e.attr.clone(), e.val.clone())).or_default().push(ei);
+        self.idx.by_val.entry(e.val.clone()).or_default().push(ei);
+    }
+
+    fn rebuild_edge_indices(&mut self) {
+        self.idx.by_lti.clear();
+        self.idx.by_attr.clear();
+        self.idx.by_attr_ltis.clear();
+        self.idx.by_attr_val.clear();
+        self.idx.by_val.clear();
+        for (ei, e) in self.edges.iter().enumerate() {
+            self.idx.by_lti.entry(e.lti).or_default().push(ei);
+            self.idx.by_attr.entry(e.attr.clone()).or_default().push(ei);
+            self.idx.by_attr_ltis.entry(e.attr.clone()).or_default().insert(e.lti);
+            self.idx.by_attr_val.entry((e.attr.clone(), e.val.clone())).or_default().push(ei);
+            self.idx.by_val.entry(e.val.clone()).or_default().push(ei);
+        }
+    }
+
+    #[inline]
+    pub fn has_lti(&self, n: u64) -> bool {
+        self.idx.lti_set.contains(&n)
+    }
+
+    #[inline]
+    pub fn has_sym(&self, s: &Sym) -> bool {
+        match s {
+            Sym::Id(n) => self.has_lti(*n),
+            _ => self.idx.sym_rank.contains_key(s),
+        }
+    }
+
+    #[inline]
+    pub fn act_of(&self, n: u64) -> f64 {
+        self.lti_act.get(&n).copied().unwrap_or(0.0)
+    }
+
+    #[inline]
+    pub fn effective_act(&self, n: u64) -> f64 {
+        match self.spread.fake.get(&n) {
+            Some(f) => f.value,
+            None => self.act_of(n),
+        }
+    }
+
+    #[inline]
+    pub fn spread_of(&self, n: u64) -> f64 {
+        self.spread.fake.get(&n).map(|f| f.spread).unwrap_or(0.0)
+    }
+
+    #[inline]
+    pub fn alias_of(&self, name: &str) -> Option<u64> {
+        self.alias_map.get(name).copied()
+    }
+
+    pub fn register_sym(&mut self, s: Sym) {
+        if matches!(s, Sym::Id(_)) {
+            return;
+        }
+        if !self.idx.sym_rank.contains_key(&s) {
+            let rank = self.syms.len() as u64 + 1;
+            self.idx.sym_rank.insert(s.clone(), rank);
+            self.syms.push(s);
+        }
+    }
+
+    pub fn next_row(&mut self) -> u64 {
+        let r = self.next_row_id;
+        self.next_row_id += 1;
+        r
     }
 
     /// `newLti`.
     pub fn new_lti(&mut self) -> u64 {
         let mut n = self.counter + 1;
-        for _ in 0..self.ltis.len() + 1 {
-            if self.ltis.contains(&n) {
-                n += 1;
-            } else {
-                break;
-            }
+        while self.idx.lti_set.contains(&n) {
+            n += 1;
         }
         self.counter = n;
         self.ltis.push(n);
+        self.idx.lti_set.insert(n);
         n
     }
 
     pub fn ensure_lti(&mut self, n: u64) {
-        if !self.ltis.contains(&n) {
+        if n != 0 && self.idx.lti_set.insert(n) {
             self.ltis.push(n);
         }
     }
 
     pub fn edges_of(&self, n: u64) -> Vec<&Edge> {
-        self.edges.iter().filter(|e| e.lti == n).collect()
+        match self.idx.by_lti.get(&n) {
+            Some(ixs) => ixs.iter().map(|&i| &self.edges[i]).collect(),
+            None => vec![],
+        }
     }
 
     pub fn n_edges(&self, n: u64) -> u64 {
-        self.edges.iter().filter(|e| e.lti == n).count() as u64
+        self.idx.by_lti.get(&n).map(|v| v.len() as u64).unwrap_or(0)
     }
 
     /// `setActs`.
     pub fn set_acts(&mut self, n: u64, a: f64) {
-        for e in self.edges.iter_mut().filter(|e| e.lti == n) {
-            e.act = a;
+        if let Some(ixs) = self.idx.by_lti.get(&n) {
+            for &i in ixs {
+                self.edges[i].act = a;
+            }
         }
     }
 
@@ -204,56 +501,68 @@ impl SMemDB {
     }
 
     pub fn hist_of(&self, n: u64) -> Option<Vec<u64>> {
-        al_get(&self.history, &n)
+        self.history.get(&n).cloned()
     }
     pub fn set_hist(&mut self, n: u64, h: Vec<u64>) {
-        al_put(&mut self.history, n, h);
+        self.history.insert(n, h);
     }
     pub fn hist_add(&mut self, n: u64, t: u64) {
-        if self.hist_of(n).is_none() {
-            self.set_hist(n, vec![t]);
-        }
+        self.history.entry(n).or_insert_with(|| vec![t]);
     }
     pub fn hist_push(&mut self, n: u64, t: u64) {
-        if let Some(mut h) = self.hist_of(n) {
+        if let Some(h) = self.history.get_mut(&n) {
             h.insert(0, t);
             h.truncate(10);
-            self.set_hist(n, h);
         }
     }
     pub fn hist_remove(&mut self, n: u64) {
-        if let Some(h) = self.hist_of(n) {
-            let t = if h.is_empty() { vec![] } else { h[1..].to_vec() };
-            self.set_hist(n, t);
+        if let Some(h) = self.history.get_mut(&n) {
+            if !h.is_empty() {
+                h.remove(0);
+            }
         }
     }
     pub fn hist_head(&self, n: u64) -> u64 {
-        match self.hist_of(n) {
+        match self.history.get(&n) {
             Some(h) if !h.is_empty() => 1,
             _ => 0,
         }
     }
     pub fn prohib_of(&self, n: u64) -> Option<bool> {
-        al_get(&self.prohib, &n)
+        self.prohib.get(&n).copied()
     }
     /// `accOf`: (accesses, last, first).
     pub fn acc_of(&self, n: u64) -> (u64, u64, u64) {
-        let c = al_get(&self.accesses, &n).unwrap_or(0);
-        let (l, f) = al_get(&self.acc_times, &n).unwrap_or((0, 0));
+        let c = self.accesses.get(&n).copied().unwrap_or(0);
+        let (l, f) = self.acc_times.get(&n).copied().unwrap_or((0, 0));
         (c, l, f)
     }
     pub fn set_acc(&mut self, n: u64, c: u64, l: u64, f: u64) {
-        al_put(&mut self.accesses, n, c);
-        al_put(&mut self.acc_times, n, (l, f));
+        if let Some(&(old_l, _)) = self.acc_times.get(&n) {
+            if old_l != l && old_l > 0 {
+                if let Some(s) = self.idx.by_last_access.get_mut(&old_l) {
+                    s.remove(&n);
+                    if s.is_empty() {
+                        self.idx.by_last_access.remove(&old_l);
+                    }
+                }
+            }
+        }
+        if l > 0 {
+            self.idx.by_last_access.entry(l).or_default().insert(n);
+        }
+        self.accesses.insert(n, c);
+        self.acc_times.insert(n, (l, f));
     }
 
     /// `calcBase`.
     pub fn calc_base(&self, n: u64, time_now: u64, n_acc: u64, first: u64) -> f64 {
         let d = self.base_decay;
-        let hist = self.hist_of(n).unwrap_or_default();
+        let empty = Vec::new();
+        let hist = self.history.get(&n).unwrap_or(&empty);
         let avail = hist.len() as u64;
         let mut sum0 = 0.0;
-        for t in &hist {
+        for t in hist {
             sum0 += nf(time_now.saturating_sub(*t)).powf(-d);
         }
         let recent = match hist.first() {
@@ -310,18 +619,14 @@ impl SMemDB {
             v
         };
         if self.spreading && self.spread.spread_to.contains(&n) {
-            let sp = self.spread.fake.iter().find(|x| x.0 == n).map(|x| x.1.spread).unwrap_or(0.0);
+            let sp = self.spread.fake.get(&n).map(|f| f.spread).unwrap_or(0.0);
             let off = self.sp_offset();
             let m = if sp == 0.0 || sp < off { 0.0 } else { sp.ln() - off.ln() };
-            for (k, f) in self.spread.fake.iter_mut() {
-                if *k == n {
-                    *f = Fake { base: v, spread: sp, value: base + m };
-                }
-            }
+            self.spread.fake.insert(n, Fake { base: v, spread: sp, value: base + m });
             return base + m;
         }
-        al_put(&mut self.lti_act, n, base);
-        al_put(&mut self.lti_base, n, v);
+        self.lti_act.insert(n, base);
+        self.lti_base.insert(n, v);
         self.set_acts(n, if num_edges < self.thresh { base } else { ACT_MAX });
         base
     }
@@ -362,7 +667,7 @@ impl SMemDB {
             Some(true) => {
                 let k = self.hist_head(n);
                 self.hist_remove(n);
-                al_put(&mut self.prohib, n, false);
+                self.prohib.insert(n, false);
                 (prev_n0.saturating_sub(k), true)
             }
             Some(false) => (prev_n0, true),
@@ -372,18 +677,22 @@ impl SMemDB {
         self.finish(n, clock, prev_n, prev_t, prev1, false, prohibited, num_edges)
     }
 
-    /// `refreshIncr`.
+    /// `refreshIncr` — O(1) lookup via `idx.by_last_access` instead of linear `acc_times` scan.
     fn refresh_incr(&mut self, time_now: u64) {
         if !(self.base_level && self.base_update == BaseUpdate::Incremental) {
             return;
         }
-        for b in self.base_threshes.clone() {
+        let threshes = self.base_threshes.clone();
+        for b in threshes {
             if b > 0 && time_now > b {
-                let mut ids: Vec<u64> = self.acc_times.iter().filter(|x| x.1 .0 == time_now - b).map(|x| x.0).collect();
-                qsort(&mut ids, &|a, b| a < b);
-                for m in ids {
-                    let ne = self.n_edges(m);
-                    self.activate_na(m, ne);
+                let target_last = time_now - b;
+                if let Some(set) = self.idx.by_last_access.get(&target_last) {
+                    let mut ids: Vec<u64> = set.iter().copied().collect();
+                    ids.sort_unstable();
+                    for m in ids {
+                        let ne = self.n_edges(m);
+                        self.activate_na(m, ne);
+                    }
                 }
             }
         }
@@ -399,7 +708,7 @@ impl SMemDB {
                 if dirty {
                     self.hist_remove(n);
                 }
-                self.prohib.retain(|x| x.0 != n);
+                self.prohib.remove(&n);
                 (prev_n0.saturating_sub(k), true)
             }
             None => (prev_n0, false),
@@ -424,48 +733,63 @@ impl SMemDB {
     }
 
     /// `appendEdge`.
-    pub fn append_edge(&mut self, n: u64, a: f64, xv: (Sym, LVal)) {
+    pub fn append_edge(&mut self, n: u64, a: f64, xv: (Sym, LVal)) -> usize {
         let row = self.next_row();
-        self.edges.push(Edge { row, lti: n, attr: xv.0, val: xv.1, act: a, weight: 0.0 });
+        let ei = self.edges.len();
+        self.edges.push(Edge { row, lti: n, attr: xv.0, val: xv.1, act: a, weight: 0.0, attr_weight: 0.0 });
+        self.index_pushed_edge(ei);
+        ei
     }
 
-    /// `setWeights`.
-    pub fn set_weights(&mut self, p: impl Fn(&Edge) -> bool, w: f64) {
-        for e in self.edges.iter_mut() {
-            if p(e) {
-                e.weight = w;
-            }
-        }
-    }
-
-    /// `invalidateFrom`.
+    /// `invalidateFrom` — O(affected) via inverted `traj_walkers` and `mc_node_walkers` hash indices.
     pub fn invalidate_from(&mut self, p: u64) {
-        let follows = |path: &Vec<u64>| path.iter().take(10).enumerate().any(|(i, x)| *x == p && i + 1 < path.len());
-        for (_, rows) in self.spread.traj.iter_mut() {
-            for (path, v) in rows.iter_mut() {
-                *v = *v && !follows(path);
+        let is_ppr = self.sp_mode == SpMode::PprMatrix;
+        if let Some(sources) = self.spread.traj_walkers.remove(&p) {
+            let follows = |path: &Vec<u64>| path.iter().take(10).enumerate().any(|(i, x)| *x == p && i + 1 < path.len());
+            for src in sources {
+                if let Some(rows) = self.spread.traj.get_mut(&src) {
+                    for (path, v) in rows.iter_mut() {
+                        *v = *v && !(is_ppr || follows(path));
+                    }
+                }
             }
         }
+        self.mc_invalidate_node(p);
+        self.spread.csr.dirty_rows.insert(p);
+        self.spread.active_fp_csr.dirty = true;
     }
 
-    /// `write`: `LTM_to_DB`.
+    /// `write`: `LTM_to_DB` with hash-index maintenance and hyperedge incidence fan-out.
     pub fn write(&mut self, n: u64, aug: &[(Sym, LVal)], remove_old: bool, act: bool) {
         self.ensure_lti(n);
-        if remove_old {
-            self.edges.retain(|e| e.lti != n);
-        }
-        let existing: Vec<Edge> = self.edges.iter().filter(|e| e.lti == n).cloned().collect();
-        let added_edges = aug.iter().any(|x| x.1.is_lti());
-        let existing_lti = existing.iter().filter(|e| e.val.is_lti()).count() as u64;
-        let aug: Vec<(Sym, LVal)> = crate::lean::erase_dups(aug)
+        let had_old_lti_edges = if remove_old {
+            let had = self.edges_of(n).iter().any(|e| e.lti_slot_count() > 0);
+            if self.n_edges(n) > 0 {
+                self.edges.retain(|e| e.lti != n);
+                self.rebuild_edge_indices();
+            }
+            had
+        } else {
+            false
+        };
+        let existing: Vec<Edge> = self.edges_of(n).into_iter().cloned().collect();
+        let existing_lti_slots: u64 = existing.iter().map(|e| e.lti_slot_count()).sum();
+        let aug: Vec<(Sym, LVal)> = erase_dups(aug)
             .into_iter()
             .filter(|(a, v)| !existing.iter().any(|e| e.attr == *a && e.val == *v))
             .collect();
-        let new_lti = aug.iter().filter(|x| x.1.is_lti()).count() as u64;
-        let fan = 1.0 / nf(existing_lti + new_lti);
-        let mut aug2: Vec<(Sym, LVal)> = aug.iter().filter(|x| !x.1.is_lti()).cloned().collect();
-        aug2.extend(aug.iter().filter(|x| x.1.is_lti()).cloned());
+        let new_lti_slots: u64 = aug
+            .iter()
+            .map(|(a, v)| (matches!(a, Sym::Id(x) if *x != 0) as u64) + (v.is_lti() as u64))
+            .sum();
+        let added_edges = new_lti_slots > 0;
+        let total_lti_slots = existing_lti_slots + new_lti_slots;
+        let fan = if total_lti_slots > 0 { 1.0 / nf(total_lti_slots) } else { 0.0 };
+
+        let mut aug2: Vec<(Sym, LVal)> = aug.iter().filter(|(a, v)| !a.is_id() && !v.is_lti()).cloned().collect();
+        aug2.extend(aug.iter().filter(|(a, v)| a.is_id() || v.is_lti()).cloned());
         let aug = aug2;
+
         let total = existing.len() as u64 + aug.len() as u64;
         let above = total >= self.thresh;
         if (existing.len() as u64) < self.thresh && above {
@@ -478,34 +802,46 @@ impl SMemDB {
             ACT_LOW
         };
         let web_act = if act && !above { pa } else { ACT_LOW };
-        let mut syms: Vec<Sym> = vec![];
+        self.prohib_rows.insert(n);
+
         for (x, v) in &aug {
-            syms.push(x.clone());
-            if let LVal::Const(c) = v {
-                syms.push(c.clone());
+            if let Sym::Id(ma) = x {
+                self.ensure_lti(*ma);
+            } else {
+                self.register_sym(x.clone());
+            }
+            match v {
+                LVal::Const(c) => self.register_sym(c.clone()),
+                LVal::Lti(mv) => self.ensure_lti(*mv),
             }
         }
-        if !self.prohib_rows.contains(&n) {
-            self.prohib_rows.push(n);
-        }
-        let new_syms: Vec<Sym> = syms.into_iter().filter(|y| !self.syms.contains(y)).collect();
-        self.syms.extend(new_syms);
-        for xv in aug.iter().cloned() {
+
+        let ex_rows: FxSet<u64> = existing.iter().map(|e| e.row).collect();
+        for xv in aug {
             self.append_edge(n, web_act, xv);
         }
-        let ex_rows: Vec<u64> = existing.iter().map(|e| e.row).collect();
-        self.set_weights(|e| e.lti == n && e.val.is_lti() && (added_edges || ex_rows.iter().all(|r| *r != e.row)), fan);
-        if self.spreading && new_lti > 0 {
-            self.invalidate_from(n);
-        }
-        for (_, v) in &aug {
-            if let LVal::Lti(m) = v {
-                self.ensure_lti(*m);
+        if let Some(ixs) = self.idx.by_lti.get(&n).cloned() {
+            for ei in ixs {
+                let e = &mut self.edges[ei];
+                let touch = added_edges || !ex_rows.contains(&e.row);
+                if touch {
+                    if e.val_lti().is_some() {
+                        e.weight = fan;
+                    }
+                    if e.attr_lti().is_some() {
+                        e.attr_weight = fan;
+                    }
+                }
             }
+        }
+        if added_edges || had_old_lti_edges {
+            self.spread.csr.dirty = true;
+        }
+        if self.spreading && (added_edges || had_old_lti_edges) {
+            self.invalidate_from(n);
         }
     }
 }
-
 
 // ---------------------------------------------------------------- queries
 
@@ -520,6 +856,13 @@ pub enum MathCond {
     Min,
 }
 
+/// `CueAttr`: exact constant/LTI attribute or wildcard variable attribute on hyperedges.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CueAttr {
+    Exact(Sym),
+    Any,
+}
+
 /// `CueKind`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CueKind {
@@ -532,9 +875,32 @@ pub enum CueKind {
 /// `CueEl`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CueEl {
-    pub attr: Sym,
+    pub attr: CueAttr,
     pub kind: CueKind,
     pub pos: bool,
+    pub attr_var: Option<u64>,
+    pub val_var: Option<u64>,
+    pub attr_is_root: bool,
+    pub val_is_root: bool,
+}
+
+impl CueEl {
+    pub fn exact(attr: Sym, kind: CueKind, pos: bool) -> Self {
+        CueEl {
+            attr: CueAttr::Exact(attr),
+            kind,
+            pos,
+            attr_var: None,
+            val_var: None,
+            attr_is_root: false,
+            val_is_root: false,
+        }
+    }
+
+    #[inline]
+    pub fn has_var_constraints(&self) -> bool {
+        self.attr_var.is_some() || self.val_var.is_some() || self.attr_is_root || self.val_is_root
+    }
 }
 
 /// libstdc++'s binary heap (`heapUp`): `lt a b` means `a` has lower priority.
@@ -654,42 +1020,212 @@ fn stage(is_max: bool, v: f64, b: Option<f64>) -> Option<f64> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum BoundSym {
+    Lti(u64),
+    Const(Sym),
+}
+
 impl SMemDB {
-    /// `weight`.
+    /// `weight` — O(1) via hash indices `by_attr_val`, `by_attr_ltis`, and `by_val`.
     pub fn weight(&self, el: &CueEl) -> u64 {
-        match &el.kind {
-            CueKind::Const(c) => self.edges.iter().filter(|e| e.attr == el.attr && e.val == LVal::Const(c.clone())).count() as u64,
-            CueKind::Lti(n) => self.edges.iter().filter(|e| e.attr == el.attr && e.val == LVal::Lti(*n)).count() as u64,
-            _ => {
-                let ls: Vec<u64> = self.edges.iter().filter(|e| e.attr == el.attr).map(|e| e.lti).collect();
-                dedup_first(&ls).len() as u64
-            }
+        match (&el.attr, &el.kind) {
+            (CueAttr::Exact(a), CueKind::Const(c)) => self
+                .idx
+                .by_attr_val
+                .get(&(a.clone(), LVal::Const(c.clone())))
+                .map(|v| v.len() as u64)
+                .unwrap_or(0),
+            (CueAttr::Exact(a), CueKind::Lti(n)) => self
+                .idx
+                .by_attr_val
+                .get(&(a.clone(), LVal::Lti(*n)))
+                .map(|v| v.len() as u64)
+                .unwrap_or(0),
+            (CueAttr::Exact(a), _) => self.idx.by_attr_ltis.get(a).map(|s| s.len() as u64).unwrap_or(0),
+            (CueAttr::Any, CueKind::Const(c)) => self.idx.by_val.get(&LVal::Const(c.clone())).map(|v| v.len() as u64).unwrap_or(0),
+            (CueAttr::Any, CueKind::Lti(n)) => self.idx.by_val.get(&LVal::Lti(*n)).map(|v| v.len() as u64).unwrap_or(0),
+            (CueAttr::Any, _) => self.idx.by_lti.len() as u64,
         }
     }
 
-    /// `rowsFor`.
+    /// `rowsFor` — O(1) hash-indexed slice lookup.
     pub fn rows_for(&self, el: &CueEl) -> Vec<&Edge> {
-        self.edges
-            .iter()
-            .filter(|e| {
-                e.attr == el.attr
-                    && match &el.kind {
-                        CueKind::Const(c) => e.val == LVal::Const(c.clone()),
-                        CueKind::Lti(n) => e.val == LVal::Lti(*n),
-                        _ => true,
-                    }
-            })
+        let base_edges: Vec<&Edge> = match (&el.attr, &el.kind) {
+            (CueAttr::Exact(a), CueKind::Const(c)) => self
+                .idx
+                .by_attr_val
+                .get(&(a.clone(), LVal::Const(c.clone())))
+                .map(|ixs| ixs.iter().map(|&i| &self.edges[i]).collect())
+                .unwrap_or_default(),
+            (CueAttr::Exact(a), CueKind::Lti(n)) => self
+                .idx
+                .by_attr_val
+                .get(&(a.clone(), LVal::Lti(*n)))
+                .map(|ixs| ixs.iter().map(|&i| &self.edges[i]).collect())
+                .unwrap_or_default(),
+            (CueAttr::Exact(a), _) => self
+                .idx
+                .by_attr
+                .get(a)
+                .map(|ixs| ixs.iter().map(|&i| &self.edges[i]).collect())
+                .unwrap_or_default(),
+            (CueAttr::Any, CueKind::Const(c)) => self
+                .idx
+                .by_val
+                .get(&LVal::Const(c.clone()))
+                .map(|ixs| ixs.iter().map(|&i| &self.edges[i]).collect())
+                .unwrap_or_default(),
+            (CueAttr::Any, CueKind::Lti(n)) => self
+                .idx
+                .by_val
+                .get(&LVal::Lti(*n))
+                .map(|ixs| ixs.iter().map(|&i| &self.edges[i]).collect())
+                .unwrap_or_default(),
+            (CueAttr::Any, _) => self.edges.iter().collect(),
+        };
+        if !el.attr_is_root && !el.val_is_root && !(el.attr_var.is_some() && el.attr_var == el.val_var) {
+            return base_edges;
+        }
+        base_edges
+            .into_iter()
+            .filter(|e| Self::edge_matches_self_constraints(e, e.lti, el))
             .collect()
     }
 
-    /// `numsOf`.
-    pub fn nums_of(&self, cand: u64, attr: &Sym) -> Vec<f64> {
-        self.edges
-            .iter()
-            .filter(|e| e.lti == cand && e.attr == *attr)
-            .filter_map(|e| match &e.val {
-                LVal::Const(c) => c.num(),
-                _ => None,
+    fn edge_matches_self_constraints(e: &Edge, cand: u64, el: &CueEl) -> bool {
+        if el.attr_is_root && e.attr != Sym::Id(cand) {
+            return false;
+        }
+        if el.val_is_root && e.val != LVal::Lti(cand) {
+            return false;
+        }
+        if let (Some(va), Some(vv)) = (el.attr_var, el.val_var) {
+            if va == vv {
+                let sa = match &e.attr {
+                    Sym::Id(l) => BoundSym::Lti(*l),
+                    c => BoundSym::Const(c.clone()),
+                };
+                let sv = match &e.val {
+                    LVal::Lti(l) => BoundSym::Lti(*l),
+                    LVal::Const(c) => BoundSym::Const(c.clone()),
+                };
+                if sa != sv {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn verify_cue_var_bindings(&self, cand: u64, pos_els: &[&CueEl]) -> bool {
+        let constrained: Vec<&CueEl> = pos_els.iter().copied().filter(|e| e.has_var_constraints()).collect();
+        if constrained.is_empty() {
+            return true;
+        }
+        let cand_edges = self.edges_of(cand);
+        let mut bindings: FxMap<u64, BoundSym> = fx::map();
+        Self::match_var_els(&cand_edges, cand, &constrained, 0, &mut bindings)
+    }
+
+    fn match_var_els(edges: &[&Edge], cand: u64, els: &[&CueEl], idx: usize, bindings: &mut FxMap<u64, BoundSym>) -> bool {
+        if idx >= els.len() {
+            return true;
+        }
+        let el = els[idx];
+        for &e in edges {
+            if let CueAttr::Exact(a) = &el.attr {
+                if &e.attr != a {
+                    continue;
+                }
+            }
+            match &el.kind {
+                CueKind::Const(c) if e.val != LVal::Const(c.clone()) => continue,
+                CueKind::Lti(l) if e.val != LVal::Lti(*l) => continue,
+                CueKind::Math(m) => {
+                    let Some(v) = (match &e.val {
+                        LVal::Const(c) => c.num(),
+                        _ => None,
+                    }) else {
+                        continue;
+                    };
+                    let ok = match m {
+                        MathCond::Less(x) => v < *x,
+                        MathCond::Greater(x) => v > *x,
+                        MathCond::LessEq(x) => v <= *x,
+                        MathCond::GreaterEq(x) => v >= *x,
+                        MathCond::Max | MathCond::Min => true,
+                    };
+                    if !ok {
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            if !Self::edge_matches_self_constraints(e, cand, el) {
+                continue;
+            }
+            let mut added_a = false;
+            if let Some(va) = el.attr_var {
+                let sym_a = match &e.attr {
+                    Sym::Id(l) => BoundSym::Lti(*l),
+                    c => BoundSym::Const(c.clone()),
+                };
+                if let Some(prev) = bindings.get(&va) {
+                    if *prev != sym_a {
+                        continue;
+                    }
+                } else {
+                    bindings.insert(va, sym_a);
+                    added_a = true;
+                }
+            }
+            let mut added_v = false;
+            if let Some(vv) = el.val_var {
+                let sym_v = match &e.val {
+                    LVal::Lti(l) => BoundSym::Lti(*l),
+                    LVal::Const(c) => BoundSym::Const(c.clone()),
+                };
+                if let Some(prev) = bindings.get(&vv) {
+                    if *prev != sym_v {
+                        if added_a {
+                            bindings.remove(&el.attr_var.unwrap());
+                        }
+                        continue;
+                    }
+                } else {
+                    bindings.insert(vv, sym_v);
+                    added_v = true;
+                }
+            }
+            if Self::match_var_els(edges, cand, els, idx + 1, bindings) {
+                return true;
+            }
+            if added_v {
+                bindings.remove(&el.val_var.unwrap());
+            }
+            if added_a {
+                bindings.remove(&el.attr_var.unwrap());
+            }
+        }
+        false
+    }
+
+    /// `numsOf` — O(deg(cand)) via `by_lti`.
+    pub fn nums_of(&self, cand: u64, attr: &CueAttr) -> Vec<f64> {
+        let Some(ixs) = self.idx.by_lti.get(&cand) else { return vec![] };
+        ixs.iter()
+            .filter_map(|&i| {
+                let e = &self.edges[i];
+                if let CueAttr::Exact(a) = attr {
+                    if &e.attr != a {
+                        return None;
+                    }
+                }
+                match &e.val {
+                    LVal::Const(c) => c.num(),
+                    _ => None,
+                }
             })
             .collect()
     }
@@ -700,25 +1236,24 @@ impl SMemDB {
         heap_order(&|a: &(u64, CueEl), b: &(u64, CueEl)| a.0 > b.0, xs).into_iter().map(|x| x.1).collect()
     }
 
-    /// `candOrder`.
+    /// `candOrder` — O(1) hash lookups for `fake` and `lti_act`.
     pub fn cand_order(&self, rows: Vec<&Edge>) -> Vec<u64> {
         let mut rows = rows;
         qsort(&mut rows, &|a: &&Edge, b: &&Edge| a.act > b.act || (a.act == b.act && a.row > b.row));
-        let fake_of = |l: u64| al_get(&self.spread.fake, &l);
         let (sp_rows, rows): (Vec<&Edge>, Vec<&Edge>) = if self.spreading {
-            let mut sp: Vec<&Edge> = rows.iter().filter(|e| fake_of(e.lti).is_some()).copied().collect();
+            let mut sp: Vec<&Edge> = rows.iter().filter(|e| self.spread.fake.contains_key(&e.lti)).copied().collect();
             sp.reverse();
-            (sp, rows.iter().filter(|e| fake_of(e.lti).is_none()).copied().collect())
+            (sp, rows.iter().filter(|e| !self.spread.fake.contains_key(&e.lti)).copied().collect())
         } else {
             (vec![], rows)
         };
         let nbig = rows.iter().take_while(|e| e.act == ACT_MAX).count();
         let mut q: Vec<(f64, u64)> = vec![];
         for e in &rows[..nbig] {
-            heap_push(&act_less, &mut q, (al_get(&self.lti_act, &e.lti).unwrap_or(0.0), e.lti));
+            heap_push(&act_less, &mut q, (self.act_of(e.lti), e.lti));
         }
         for e in &sp_rows {
-            heap_push(&act_less, &mut q, (fake_of(e.lti).map(|f| f.value).unwrap_or(0.0), e.lti));
+            heap_push(&act_less, &mut q, (self.spread.fake.get(&e.lti).map(|f| f.value).unwrap_or(0.0), e.lti));
         }
         let rest = &rows[nbig..];
         let mut out = vec![];
@@ -746,7 +1281,7 @@ impl SMemDB {
                 }
             }
         }
-        out
+        dedup_first(&out)
     }
 
     /// `query`: the retrieved LTI, if any.
@@ -754,18 +1289,19 @@ impl SMemDB {
         self.query_n(els, prohibit, full, 1).last().copied()
     }
 
-    /// The query's matches in the order found, stopping after `limit` unless `full`
-    /// (`process_query`'s `number_to_retrieve`, used by `smem --query`).
+    /// The query's matches in the order found, stopping after `limit` unless `full`.
     pub fn query_n(&self, els: &[CueEl], prohibit: &[u64], full: bool, limit: usize) -> Vec<u64> {
         let sorted = self.weighted(els);
         let Some(ci) = sorted.iter().position(|e| e.pos) else { return vec![] };
         let mut found: Vec<u64> = vec![];
         let cands = self.cand_order(self.rows_for(&sorted[ci]));
-        let feats: Vec<std::collections::HashSet<u64>> = sorted.iter().map(|el| self.rows_for(el).iter().map(|e| e.lti).collect()).collect();
+        let feats: Vec<FxSet<u64>> = sorted.iter().map(|el| self.rows_for(el).iter().map(|e| e.lti).collect()).collect();
+        let pos_refs: Vec<&CueEl> = sorted.iter().filter(|e| e.pos).collect();
+        let need_var_check = pos_refs.iter().any(|e| e.has_var_constraints());
         let mut matched = false;
-        let mut prohib: Vec<u64> = prohibit.to_vec();
+        let mut prohib: FxSet<u64> = prohibit.iter().copied().collect();
         let mut first = false;
-        let mut bounds: Vec<(usize, Bound)> = vec![];
+        let mut bounds: Vec<Bound> = vec![Bound::default(); sorted.len()];
         for cand in cands {
             if (!full && matched && found.len() >= limit) || prohib.contains(&cand) {
                 continue;
@@ -783,7 +1319,7 @@ impl SMemDB {
                 match &el.kind {
                     CueKind::Math(m) => {
                         let vs = self.nums_of(cand, &el.attr);
-                        let mut b = al_get(&bs, &i).unwrap_or_default();
+                        let mut b = bs[i];
                         let mut met = false;
                         for v in vs {
                             match m {
@@ -805,20 +1341,29 @@ impl SMemDB {
                                 }
                             }
                         }
-                        al_put(&mut bs, i, b);
+                        bs[i] = b;
                         ok = met;
                     }
                     _ => ok = if el.pos { feats[i].contains(&cand) } else { !feats[i].contains(&cand) },
                 }
             }
+            if ok && need_var_check && !self.verify_cue_var_bindings(cand, &pos_refs) {
+                ok = false;
+            }
             if ok {
-                bounds = bs.into_iter().map(|(i, b)| (i, Bound { committed: b.staged, ..b })).collect();
+                for b in &mut bs {
+                    b.committed = b.staged;
+                }
+                bounds = bs;
                 matched = true;
                 found.push(cand);
-                prohib.push(cand);
+                prohib.insert(cand);
                 first = true;
             } else if first {
-                bounds = bs.into_iter().map(|(i, b)| (i, Bound { staged: b.committed, ..b })).collect();
+                for b in &mut bs {
+                    b.staged = b.committed;
+                }
+                bounds = bs;
             } else {
                 bounds = bs;
             }
@@ -834,9 +1379,9 @@ impl SMemDB {
 
     /// `markProhibits`.
     pub fn mark_prohibits(&mut self, ps: &[u64]) {
-        for p in ps {
-            if self.prohib_rows.contains(p) && !self.prohib.iter().any(|x| x.0 == *p) {
-                self.prohib.push((*p, true));
+        for &p in ps {
+            if self.prohib_rows.contains(&p) {
+                self.prohib.entry(p).or_insert(true);
             }
         }
     }
@@ -848,8 +1393,8 @@ impl SMemDB {
         }
         if let Some(cs) = self.cand_elem(els) {
             let ls: Vec<u64> = self.rows_for(&cs).iter().map(|e| e.lti).collect();
-            let mut ids = crate::lean::erase_dups(&ls);
-            qsort(&mut ids, &|a, b| a < b);
+            let mut ids = erase_dups(&ls);
+            ids.sort_unstable();
             for m in ids {
                 let ne = self.n_edges(m);
                 self.activate_na(m, ne);
@@ -857,121 +1402,287 @@ impl SMemDB {
         }
     }
 
-    /// An LTI's augmentations in the row order of Soar's `web_expand` query, which reads the
-    /// covering index (lti, attribute, constant, value lti): symbols by their hash id (the order
-    /// the store first saw them), constants after the LTI-valued rows of an attribute.
+    /// An LTI's augmentations in the row order of Soar's `web_expand` query:
+    /// LTI-attributed hyperedges first (ordered by `-attr_lti`), then constant attributes
+    /// ordered by their `sym_rank` (O(1) hash lookup), with LTI values before constant values.
     pub fn expand_soar(&self, n: u64) -> Vec<(Sym, LVal)> {
-        let rank = |s: &Sym| self.syms.iter().position(|y| y == s).map(|k| k as u64 + 1).unwrap_or(u64::MAX);
+        let attr_key = |s: &Sym| -> (u8, u64) {
+            match s {
+                Sym::Id(l) => (0, u64::MAX - *l),
+                _ => (1, self.idx.sym_rank.get(s).copied().unwrap_or(u64::MAX)),
+            }
+        };
+        let const_rank = |s: &Sym| self.idx.sym_rank.get(s).copied().unwrap_or(u64::MAX);
         let mut kids = self.expand(n);
         kids.sort_by_key(|(a, v)| match v {
-            LVal::Const(c) => (rank(a), rank(c), 0),
-            LVal::Lti(l) => (rank(a), 0, *l),
+            LVal::Lti(l) => (attr_key(a), 0u8, *l),
+            LVal::Const(c) => (attr_key(a), 1u8, const_rank(c)),
         });
         kids
     }
 
-    /// `expand`: an LTI's augmentations in row order.
+    /// `expand`: an LTI's augmentations in row order via O(1) `by_lti`.
     pub fn expand(&self, n: u64) -> Vec<(Sym, LVal)> {
-        self.edges.iter().filter(|e| e.lti == n).map(|e| (e.attr.clone(), e.val.clone())).collect()
+        self.edges_of(n).into_iter().map(|e| (e.attr.clone(), e.val.clone())).collect()
     }
 }
 
-// ---------------------------------------------------------------- spreading activation
+// ---------------------------------------------------------------- spreading activation:
+// hyperedges + Hebbian plasticity + CSR sparse matrix + Personalized PageRank + Monte Carlo fingerprinting
 
-/// `mset`: association lists kept in increasing key order (`std::map`).
+/// `mset`: association lists kept in increasing key order.
 pub fn mset(m: &mut Vec<(u64, f64)>, k: u64, v: f64) {
-    if let Some(e) = m.iter_mut().find(|e| e.0 == k) {
-        e.1 = v;
-        return;
+    match m.binary_search_by_key(&k, |e| e.0) {
+        Ok(i) => m[i].1 = v,
+        Err(i) => m.insert(i, (k, v)),
     }
-    let pos = m.iter().position(|e| e.0 > k).unwrap_or(m.len());
-    m.insert(pos, (k, v));
 }
 
 type HeapItem = (f64, Vec<(u64, f64)>);
 
 impl SMemDB {
-    /// `spChildren`.
-    pub fn sp_children(&self, x: u64) -> Vec<(u64, f64)> {
-        let mut rows: Vec<(u64, f64, u64)> = self
-            .edges
-            .iter()
-            .filter_map(|e| match e.val {
-                LVal::Lti(c) if e.lti == x => Some((c, e.weight, e.row)),
-                _ => None,
-            })
-            .collect();
-        qsort(&mut rows, &|a, b| a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2))));
-        rows.into_iter().map(|(c, w, _)| (c, w)).collect()
+    /// Records a WMA-driven Hebbian touch on edge `(parent -> child)` at cycle `t`.
+    pub fn record_edge_upd(&mut self, parent: u64, child: u64, touches: f64, cycle: u64) {
+        if !self.sp_edge_upd || parent == 0 || child == 0 {
+            return;
+        }
+        self.spread.edge_upd.entry(parent).or_default().push((child, touches, cycle));
+        self.spread.invalid.insert(parent);
     }
 
-    /// `applyEdgeUpd`.
+    /// `spChildren` — O(deg(x)) via `by_lti`, emitting both value-LTI and attribute-LTI hyperedge endpoints.
+    pub fn sp_children(&self, x: u64) -> Vec<(u64, f64)> {
+        let Some(ixs) = self.idx.by_lti.get(&x) else { return vec![] };
+        let mut rows: Vec<(u64, f64, u64, u8)> = Vec::with_capacity(ixs.len() * 2);
+        for &ei in ixs {
+            let e = &self.edges[ei];
+            if let LVal::Lti(c) = e.val {
+                if c != 0 {
+                    rows.push((c, e.weight, e.row, 0));
+                }
+            }
+            if let Sym::Id(a) = e.attr {
+                if a != 0 {
+                    rows.push((a, e.attr_weight, e.row, 1));
+                }
+            }
+        }
+        qsort(&mut rows, &|a, b| {
+            a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && (a.2 < b.2 || (a.2 == b.2 && a.3 < b.3)))))
+        });
+        rows.into_iter().map(|(c, w, _, _)| (c, w)).collect()
+    }
+
+    /// `applyEdgeUpd` — O(deg(p)) Hebbian reinforcement & multiplicative sibling decay across
+    /// both value-LTI and attribute-LTI hyperedge incidences of `p`.
     pub fn apply_edge_upd(&mut self, p: u64) {
-        let Some(us) = al_get(&self.spread.edge_upd, &p) else { return };
+        let Some(us) = self.spread.edge_upd.remove(&p) else { return };
         let u = self.sp_edge_factor;
-        let fin = |old: &Vec<(u64, f64)>, upd: &Vec<(u64, f64)>, tt: f64| -> Vec<(u64, f64)> {
-            let mut o2 = vec![];
+        let fin = |old: &FxMap<u64, f64>, upd: &FxMap<u64, f64>, tt: f64| -> FxMap<u64, f64> {
+            let mut o2: FxMap<u64, f64> = fx::map();
             let mut sum = 0.0;
-            for (ch, w) in old {
-                let w2 = match al_get(upd, ch) {
-                    None => u.powf(tt) * w,
-                    Some(d) => w + d,
+            let decay = u.powf(tt);
+            for (&ch, &w) in old {
+                let w2 = match upd.get(&ch) {
+                    None => decay * w,
+                    Some(&d) => w + d,
                 };
-                o2.push((*ch, w2));
+                o2.insert(ch, w2);
                 sum += w2;
             }
-            o2.into_iter().map(|(ch, w)| (ch, w / sum)).collect()
+            if sum > 0.0 {
+                for v in o2.values_mut() {
+                    *v /= sum;
+                }
+            }
+            o2
         };
+
         let kids = self.sp_children(p);
-        let mut old: Vec<(u64, f64)> = vec![];
-        let mut upd: Vec<(u64, f64)> = vec![];
+        let mut slot_counts: FxMap<u64, u32> = fx::map();
+        let mut init_weights: FxMap<u64, f64> = fx::map();
+        for &(c, w) in &kids {
+            *slot_counts.entry(c).or_insert(0) += 1;
+            *init_weights.entry(c).or_insert(0.0) += w;
+        }
+
+        let mut old: FxMap<u64, f64> = fx::map();
+        let mut upd: FxMap<u64, f64> = fx::map();
         let mut tt = 0.0;
         let mut first = true;
         let mut prev_t = 0u64;
         for (ch, n, t) in us {
             if t != prev_t && !first {
                 old = fin(&old, &upd, tt);
-                upd = vec![];
+                upd.clear();
                 tt = 0.0;
             }
             if first {
-                for (c, w) in &kids {
-                    mset(&mut old, *c, *w);
-                    mset(&mut upd, *c, 0.0);
+                for (&c, &w) in &init_weights {
+                    old.insert(c, w);
+                    upd.insert(c, 0.0);
                 }
             }
             tt += n;
             let nn = if n >= 0.0 { n as u64 } else { 0 };
-            for k in 0..nn + 1 {
-                let k = k + 1;
+            let oldv = old.get(&ch).copied().unwrap_or(0.0);
+            old.entry(ch).or_insert(0.0);
+            for k in 1..=nn {
                 if (k as f64) <= n {
-                    let oldv = al_get(&old, &ch).unwrap_or(0.0);
-                    if al_get(&old, &ch).is_none() {
-                        mset(&mut old, ch, 0.0);
-                    }
-                    match al_get(&upd, &ch) {
-                        Some(d) => mset(&mut upd, ch, d + ((1.0 - oldv) * (1.0 - u)) * u.powf(k as f64 - 1.0)),
-                        None => mset(&mut upd, ch, 0.0 + (1.0 - oldv) * (1.0 - u)),
-                    }
+                    let delta = (1.0 - oldv) * (1.0 - u) * u.powf(k as f64 - 1.0);
+                    *upd.entry(ch).or_insert(0.0) += delta;
                 }
             }
             first = false;
             prev_t = t;
         }
-        let old = fin(&old, &upd, tt);
-        for e in self.edges.iter_mut() {
-            if let LVal::Lti(c) = e.val {
-                if e.lti == p {
-                    if let Some(w) = al_get(&old, &c) {
-                        e.weight = w;
+        let updated = fin(&old, &upd, tt);
+        if let Some(ixs) = self.idx.by_lti.get(&p).cloned() {
+            for ei in ixs {
+                let e = &mut self.edges[ei];
+                if let LVal::Lti(c) = e.val {
+                    if let Some(&w_tot) = updated.get(&c) {
+                        let mult = slot_counts.get(&c).copied().unwrap_or(1) as f64;
+                        e.weight = w_tot / mult;
+                    }
+                }
+                if let Sym::Id(a) = e.attr {
+                    if let Some(&w_tot) = updated.get(&a) {
+                        let mult = slot_counts.get(&a).copied().unwrap_or(1) as f64;
+                        e.attr_weight = w_tot / mult;
                     }
                 }
             }
         }
-        self.spread.edge_upd.retain(|x| x.0 != p);
+        self.spread.csr.dirty_rows.insert(p);
     }
 
-    /// `construct`: a source's fingerprint.
+    fn flush_all_edge_updates(&mut self) {
+        if self.spread.edge_upd.is_empty() {
+            return;
+        }
+        let mut pending: Vec<u64> = self.spread.edge_upd.keys().copied().collect();
+        pending.sort_unstable();
+        for p in pending {
+            self.apply_edge_upd(p);
+        }
+    }
+
+    fn compute_row_weights(&self, u: u64, row_accum: &mut FxMap<u64, f64>) {
+        row_accum.clear();
+        let b = self.sp_baseline;
+        let avoid_self = self.sp_loop;
+        if let Some(ixs) = self.idx.by_lti.get(&u) {
+            for &ei in ixs {
+                let e = &self.edges[ei];
+                if let LVal::Lti(c) = e.val {
+                    if c != 0 && !(avoid_self && c == u) {
+                        let w = if e.weight >= b { e.weight } else { 0.0 };
+                        *row_accum.entry(c).or_insert(0.0) += w;
+                    }
+                }
+                if let Sym::Id(a) = e.attr {
+                    if a != 0 && !(avoid_self && a == u) {
+                        let w = if e.attr_weight >= b { e.attr_weight } else { 0.0 };
+                        *row_accum.entry(a).or_insert(0.0) += w;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Rebuilds the Compressed Sparse Row hyperedge transition matrix `W` when structurally dirty,
+    /// or updates only Hebbian-modified rows in place in `O(deg(u))`.
+    pub fn ensure_csr(&mut self) {
+        self.flush_all_edge_updates();
+        if !self.spread.csr.dirty {
+            if self.spread.csr.dirty_rows.is_empty() {
+                return;
+            }
+            let dirty_rows: Vec<u64> = self.spread.csr.dirty_rows.drain().collect();
+            let mut row_accum: FxMap<u64, f64> = fx::map();
+            for u in dirty_rows {
+                let Some(&ri) = self.spread.csr.node_to_dense.get(&u) else { continue };
+                let (start, end) = (self.spread.csr.row_ptr[ri as usize] as usize, self.spread.csr.row_ptr[ri as usize + 1] as usize);
+                if start >= end {
+                    continue;
+                }
+                self.compute_row_weights(u, &mut row_accum);
+                let mut row_sum = 0.0;
+                for k in start..end {
+                    let c_lti = self.spread.csr.col_lti[k];
+                    let w = row_accum.get(&c_lti).copied().unwrap_or(0.0);
+                    self.spread.csr.weights[k] = w;
+                    row_sum += w;
+                }
+                let mut running = 0.0;
+                if row_sum > 0.0 {
+                    for k in start..end {
+                        let prob = self.spread.csr.weights[k] / row_sum;
+                        running += prob;
+                        self.spread.csr.weights[k] = prob;
+                        self.spread.csr.cdf[k] = running;
+                    }
+                } else {
+                    for k in start..end {
+                        self.spread.csr.weights[k] = 0.0;
+                        self.spread.csr.cdf[k] = 0.0;
+                    }
+                }
+            }
+            return;
+        }
+        let mut nodes = self.ltis.clone();
+        nodes.sort_unstable();
+        let mut node_to_dense: FxMap<u64, u32> = fx::map();
+        for (i, &lti) in nodes.iter().enumerate() {
+            node_to_dense.insert(lti, i as u32);
+        }
+        let mut row_ptr: Vec<u32> = Vec::with_capacity(nodes.len() + 1);
+        let mut col_idx: Vec<u32> = Vec::new();
+        let mut col_lti: Vec<u64> = Vec::new();
+        let mut weights: Vec<f64> = Vec::new();
+        let mut cdf: Vec<f64> = Vec::new();
+        row_ptr.push(0);
+
+        let mut row_accum: FxMap<u64, f64> = fx::map();
+
+        for &u in &nodes {
+            self.compute_row_weights(u, &mut row_accum);
+            let mut entries: Vec<(u32, u64, f64)> = row_accum
+                .iter()
+                .filter_map(|(&c, &w)| node_to_dense.get(&c).map(|&ci| (ci, c, w)))
+                .collect();
+            entries.sort_unstable_by_key(|x| x.0);
+            let row_sum: f64 = entries.iter().map(|x| x.2).sum();
+            let mut running = 0.0;
+            for (ci, c_lti, w) in entries {
+                let prob = if row_sum > 0.0 { w / row_sum } else { 0.0 };
+                running += prob;
+                col_idx.push(ci);
+                col_lti.push(c_lti);
+                weights.push(prob);
+                cdf.push(running);
+            }
+            row_ptr.push(col_idx.len() as u32);
+        }
+
+        self.spread.csr = SparseHyperCsr {
+            nodes,
+            node_to_dense,
+            row_ptr,
+            col_idx,
+            col_lti,
+            weights,
+            cdf,
+            dirty: false,
+            dirty_rows: fx::set(),
+        };
+    }
+
+    // ---------------------------------------------------------------- Mode 1: Deterministic (Soar 9.6.6 exact parity over hash-indexed DB)
+
+    /// `construct`: deterministic priority-first bounded walk from source `s`.
     pub fn construct(&mut self, s: u64) {
         let p = self.sp_continue;
         let b = self.sp_baseline;
@@ -1003,10 +1714,8 @@ impl SMemDB {
                 let mut newp = path.clone();
                 newp.push((c, w));
                 let contrib = ia * w;
-                match al_get(&sp, &c) {
-                    Some(v) => mset(&mut sp, c, v + contrib),
-                    None => mset(&mut sp, c, contrib),
-                }
+                let cur_v = sp.binary_search_by_key(&c, |e| e.0).ok().map(|i| sp[i].1).unwrap_or(0.0);
+                mset(&mut sp, c, cur_v + contrib);
                 rows.push(newp.iter().map(|x| x.0).take(11).collect());
                 count += 1;
                 if (newp.len() as u64) < dl + 1 && count < lm && (p * ia) * w > b {
@@ -1015,8 +1724,327 @@ impl SMemDB {
             }
         }
         let rows: Vec<(Vec<u64>, bool)> = if rows.is_empty() { vec![(vec![s], true)] } else { rows.into_iter().map(|r| (r, true)).collect() };
-        al_put(&mut self.spread.traj, s, rows);
-        al_put(&mut self.spread.like, s, sp);
+        for (path, _) in &rows {
+            for &node in path.iter().take(10).take(path.len().saturating_sub(1)) {
+                self.spread.traj_walkers.entry(node).or_default().insert(s);
+            }
+        }
+        self.spread.traj.insert(s, rows);
+        self.spread.like.insert(s, sp);
+        self.spread.active_fp_csr.dirty = true;
+    }
+
+    // ---------------------------------------------------------------- Mode 2: Monte Carlo Personalized PageRank Fingerprinting
+
+    fn sample_mc_walk_suffix(&self, walk: &mut Vec<u64>, rng: &mut SplitMix64) {
+        let alpha = self.sp_continue;
+        let max_len = (self.sp_depth as usize) + 1;
+        let avoid_loops = self.sp_loop;
+        let csr = &self.spread.csr;
+        while walk.len() < max_len {
+            if rng.next_f64() >= alpha {
+                break;
+            }
+            let cur = *walk.last().unwrap();
+            let Some(&ri) = csr.node_to_dense.get(&cur) else { break };
+            let (start, end) = (csr.row_ptr[ri as usize] as usize, csr.row_ptr[ri as usize + 1] as usize);
+            if start >= end {
+                break;
+            }
+            let total_mass = csr.cdf[end - 1];
+            if total_mass <= 0.0 {
+                break;
+            }
+            let target = rng.next_f64() * total_mass;
+            let rel = csr.cdf[start..end].partition_point(|&c| c < target).min(end - start - 1);
+            let next_lti = csr.col_lti[start + rel];
+            if avoid_loops && walk.contains(&next_lti) {
+                break;
+            }
+            walk.push(next_lti);
+        }
+    }
+
+    fn register_mc_walk(&mut self, s: u64, walk_idx: u32, walk: &[u64]) {
+        for &node in walk.iter().take(walk.len().saturating_sub(1)) {
+            self.spread.mc_node_walkers.entry(node).or_default().insert((s, walk_idx));
+        }
+    }
+
+    fn build_mc_fingerprint(&mut self, s: u64) {
+        self.ensure_csr();
+        if let Some(old_walks) = self.spread.mc_walks.remove(&s) {
+            for (wi, w) in old_walks.iter().enumerate() {
+                for &node in w.iter().take(w.len().saturating_sub(1)) {
+                    if let Some(set) = self.spread.mc_node_walkers.get_mut(&node) {
+                        set.remove(&(s, wi as u32));
+                    }
+                }
+            }
+        }
+        let k_walks = self.sp_walks.max(1) as u32;
+        let gen = self.spread.mc_gen;
+        let mut walks: Vec<Vec<u64>> = Vec::with_capacity(k_walks as usize);
+        for wi in 0..k_walks {
+            let mut rng = SplitMix64::seeded(s, wi, gen);
+            let mut w = Vec::with_capacity((self.sp_depth as usize).min(16) + 1);
+            w.push(s);
+            self.sample_mc_walk_suffix(&mut w, &mut rng);
+            walks.push(w);
+        }
+        for (wi, w) in walks.iter().enumerate() {
+            self.register_mc_walk(s, wi as u32, w);
+        }
+        self.spread.mc_walks.insert(s, walks);
+        self.recompute_mc_like_from_walks(s);
+    }
+
+    fn recompute_mc_like_from_walks(&mut self, s: u64) {
+        let mut counts: FxMap<u64, u64> = fx::map();
+        if let Some(walks) = self.spread.mc_walks.get(&s) {
+            for w in walks {
+                for &r in w.iter().skip(1) {
+                    *counts.entry(r).or_insert(0) += 1;
+                }
+            }
+        }
+        let k_norm = self.sp_walks.max(1) as f64;
+        let mut sp: Vec<(u64, f64)> = counts.into_iter().map(|(r, c)| (r, (c as f64) / k_norm)).collect();
+        sp.sort_unstable_by_key(|x| x.0);
+        let total: f64 = sp.iter().map(|x| x.1).sum();
+        if total > 0.0 {
+            self.spread.traj_num.insert(s, total);
+        } else {
+            self.spread.traj_num.remove(&s);
+        }
+        self.spread.like.insert(s, sp);
+        self.spread.active_fp_csr.dirty = true;
+    }
+
+    fn mc_invalidate_node(&mut self, p: u64) {
+        if self.spread.mc_node_walkers.contains_key(&p) {
+            self.spread.mc_dirty_nodes.insert(p);
+        }
+    }
+
+    fn mc_repair_dirty_nodes(&mut self) {
+        if self.spread.mc_dirty_nodes.is_empty() {
+            return;
+        }
+        self.ensure_csr();
+        self.spread.mc_gen = self.spread.mc_gen.wrapping_add(1);
+        let gen = self.spread.mc_gen;
+        let mut changed_pivots: Vec<u64> = self.spread.mc_dirty_nodes.drain().collect();
+        changed_pivots.sort_unstable();
+        let mut touched_sources: FxSet<u64> = fx::set();
+
+        for p in changed_pivots {
+            let Some(affected) = self.spread.mc_node_walkers.remove(&p) else { continue };
+            let mut pairs: Vec<(u64, u32)> = affected.into_iter().collect();
+            pairs.sort_unstable();
+            for (s, wi) in pairs {
+                let Some(pos_and_tail) = self.spread.mc_walks.get(&s).and_then(|ws| {
+                    let w = ws.get(wi as usize)?;
+                    let pos = w.iter().position(|&x| x == p)?;
+                    if pos + 1 >= w.len() {
+                        return None;
+                    }
+                    Some((pos, w[pos + 1..].to_vec()))
+                }) else {
+                    continue;
+                };
+                let (pos, old_tail) = pos_and_tail;
+                for &old_node in &old_tail {
+                    if old_node != p {
+                        if let Some(set) = self.spread.mc_node_walkers.get_mut(&old_node) {
+                            set.remove(&(s, wi));
+                        }
+                    }
+                }
+                let mut resampled = {
+                    let w = &self.spread.mc_walks[&s][wi as usize];
+                    w[..=pos].to_vec()
+                };
+                let mut rng = SplitMix64::seeded(s, wi, gen ^ p);
+                // `walk[pos] == p` was already reached; sample at least the step out of `p`
+                // directly from the updated row of `p`, then continue geometrically with `alpha`.
+                let alpha = self.sp_continue;
+                let max_len = (self.sp_depth as usize) + 1;
+                let avoid_loops = self.sp_loop;
+                let mut first_from_pivot = true;
+                while resampled.len() < max_len {
+                    if !first_from_pivot && rng.next_f64() >= alpha {
+                        break;
+                    }
+                    first_from_pivot = false;
+                    let cur = *resampled.last().unwrap();
+                    let Some(&ri) = self.spread.csr.node_to_dense.get(&cur) else { break };
+                    let (start, end) = (self.spread.csr.row_ptr[ri as usize] as usize, self.spread.csr.row_ptr[ri as usize + 1] as usize);
+                    if start >= end {
+                        break;
+                    }
+                    let total_mass = self.spread.csr.cdf[end - 1];
+                    if total_mass <= 0.0 {
+                        break;
+                    }
+                    let target = rng.next_f64() * total_mass;
+                    let rel = self.spread.csr.cdf[start..end].partition_point(|&c| c < target).min(end - start - 1);
+                    let next_lti = self.spread.csr.col_lti[start + rel];
+                    if avoid_loops && resampled.contains(&next_lti) {
+                        break;
+                    }
+                    resampled.push(next_lti);
+                }
+                for &node in resampled[pos..].iter().take(resampled[pos..].len().saturating_sub(1)) {
+                    self.spread.mc_node_walkers.entry(node).or_default().insert((s, wi));
+                }
+                if let Some(ws) = self.spread.mc_walks.get_mut(&s) {
+                    ws[wi as usize] = resampled;
+                }
+                touched_sources.insert(s);
+            }
+        }
+
+        for s in touched_sources {
+            self.recompute_mc_like_from_walks(s);
+            if self.spread.in_wm.contains_key(&s) {
+                self.refresh_active_source_row(s);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- Mode 3: CSR Sparse Matrix Personalized PageRank (`SpMode::PprMatrix`)
+
+    fn build_ppr_matrix_fingerprint(&mut self, s: u64) {
+        self.ensure_csr();
+        let Some(&s_dense) = self.spread.csr.node_to_dense.get(&s) else {
+            self.spread.like.insert(s, vec![]);
+            self.spread.traj_num.remove(&s);
+            return;
+        };
+        let alpha = self.sp_continue;
+        let min_mass = self.sp_baseline;
+        let max_depth = self.sp_depth;
+        let mut frontier: Vec<(u32, f64)> = vec![(s_dense, 1.0)];
+        let mut accum: FxMap<u32, f64> = fx::map();
+        let mut visited_interiors: FxSet<u64> = fx::set();
+        let mut scratch: FxMap<u32, f64> = fx::map();
+
+        for _ in 0..max_depth {
+            if frontier.is_empty() {
+                break;
+            }
+            for &(u_dense, _) in &frontier {
+                visited_interiors.insert(self.spread.csr.nodes[u_dense as usize]);
+            }
+            frontier = self.spread.csr.spmv_transpose_step(alpha, min_mass, &frontier, &mut scratch);
+            for &(v_dense, mass) in &frontier {
+                *accum.entry(v_dense).or_insert(0.0) += mass;
+            }
+        }
+
+        for node in visited_interiors {
+            self.spread.traj_walkers.entry(node).or_default().insert(s);
+        }
+        let mut sp: Vec<(u64, f64)> = accum
+            .into_iter()
+            .map(|(di, mass)| (self.spread.csr.nodes[di as usize], mass))
+            .collect();
+        sp.sort_unstable_by_key(|x| x.0);
+        let total: f64 = sp.iter().map(|x| x.1).sum();
+        if total > 0.0 {
+            self.spread.traj_num.insert(s, total);
+        } else {
+            self.spread.traj_num.remove(&s);
+        }
+        self.spread.traj.insert(s, vec![(vec![s], true)]);
+        self.spread.like.insert(s, sp);
+        self.spread.active_fp_csr.dirty = true;
+    }
+
+    fn refresh_active_source_row(&mut self, s: u64) {
+        if let Some(old_rs) = self.spread.cur_by_src.remove(&s) {
+            for r in old_rs {
+                if let Some(v) = self.spread.cur_by_recip.get_mut(&r) {
+                    v.retain(|x| x.0 != s);
+                    if v.is_empty() {
+                        self.spread.cur_by_recip.remove(&r);
+                    }
+                }
+                self.sp_remove_reach(r);
+            }
+        }
+        if let Some(&n_n) = self.spread.traj_num.get(&s) {
+            if let Some(lk) = self.spread.like.get(&s).cloned() {
+                for (r, n) in lk {
+                    self.sp_enter_row(s, n_n, r, n);
+                }
+            }
+        }
+        self.spread.active_fp_csr.dirty = true;
+    }
+
+    fn ensure_active_fp_csr(&mut self) {
+        if !self.spread.active_fp_csr.dirty {
+            return;
+        }
+        let mut sources: Vec<u64> = self.spread.cur_by_src.keys().copied().collect();
+        sources.sort_unstable();
+        let mut row_ptr: Vec<u32> = Vec::with_capacity(sources.len() + 1);
+        let mut recip_lti: Vec<u64> = Vec::new();
+        let mut norm_prob: Vec<f64> = Vec::new();
+        row_ptr.push(0);
+        for &s in &sources {
+            if let (Some(&n_n), Some(lk)) = (self.spread.traj_num.get(&s), self.spread.like.get(&s)) {
+                if n_n > 0.0 {
+                    for &(r, n) in lk {
+                        if n > 0.0 {
+                            recip_lti.push(r);
+                            norm_prob.push(n / n_n);
+                        }
+                    }
+                }
+            }
+            row_ptr.push(recip_lti.len() as u32);
+        }
+        self.spread.active_fp_csr = ActiveFpCsr {
+            sources,
+            row_ptr,
+            recip_lti,
+            norm_prob,
+            dirty: false,
+        };
+    }
+
+    /// Precalculates CSR hyperedge transition weights and source fingerprints across all LTIs.
+    pub fn precalculate(&mut self) {
+        let mut all = self.ltis.clone();
+        all.sort_unstable();
+        match self.sp_mode {
+            SpMode::Deterministic => {
+                for s in all {
+                    if self.n_edges(s) > 0 {
+                        self.sp_fingerprint1(s);
+                    }
+                }
+            }
+            SpMode::MonteCarlo => {
+                self.ensure_csr();
+                for s in all {
+                    if self.n_edges(s) > 0 {
+                        self.build_mc_fingerprint(s);
+                    }
+                }
+            }
+            SpMode::PprMatrix => {
+                self.ensure_csr();
+                for s in all {
+                    if self.n_edges(s) > 0 {
+                        self.build_ppr_matrix_fingerprint(s);
+                    }
+                }
+            }
+        }
     }
 
     /// `spInvalidate`.
@@ -1024,70 +2052,88 @@ impl SMemDB {
         if self.spread.invalid.is_empty() {
             return;
         }
-        let mut inv = self.spread.invalid.clone();
-        qsort(&mut inv, &|a, b| a < b);
+        let mut inv: Vec<u64> = self.spread.invalid.drain().collect();
+        inv.sort_unstable();
         for p in inv {
             self.invalidate_from(p);
         }
-        self.spread.invalid.clear();
     }
 
     /// `spAdds`.
     pub fn sp_adds(&self) -> Vec<u64> {
-        let mut a = self.spread.adds.clone();
-        qsort(&mut a, &|a, b| a < b);
+        let mut a: Vec<u64> = self.spread.adds.iter().copied().collect();
+        a.sort_unstable();
         a
     }
 
     fn sp_fp_num(&mut self, s: u64) {
-        let lk = al_get(&self.spread.like, &s).unwrap_or_default();
+        let Some(lk) = self.spread.like.get(&s) else { return };
         if lk.is_empty() {
             return;
         }
-        let mut t = 0.0;
-        for (_, v) in &lk {
-            t += v;
-        }
-        al_put(&mut self.spread.traj_num, s, t);
+        let t: f64 = lk.iter().map(|(_, v)| *v).sum();
+        self.spread.traj_num.insert(s, t);
     }
 
     /// `spFingerprint1`.
     fn sp_fingerprint1(&mut self, s: u64) {
-        let rows = al_get(&self.spread.traj, &s).unwrap_or_default();
-        let was_invalid = rows.iter().any(|r| !r.1);
-        let no_traj = !rows.iter().any(|r| r.1);
-        if was_invalid || no_traj {
-            if was_invalid {
-                self.spread.like.retain(|x| x.0 != s);
-                self.spread.traj_num.retain(|x| x.0 != s);
+        match self.sp_mode {
+            SpMode::Deterministic => {
+                let (was_invalid, no_traj) = match self.spread.traj.get(&s) {
+                    Some(rows) => (rows.iter().any(|r| !r.1), !rows.iter().any(|r| r.1)),
+                    None => (false, true),
+                };
+                if was_invalid || no_traj {
+                    if was_invalid {
+                        self.spread.like.remove(&s);
+                        self.spread.traj_num.remove(&s);
+                    }
+                    self.construct(s);
+                    self.sp_fp_num(s);
+                }
             }
-            self.construct(s);
-            self.sp_fp_num(s);
+            SpMode::MonteCarlo => {
+                if !self.spread.mc_walks.contains_key(&s) {
+                    self.build_mc_fingerprint(s);
+                }
+            }
+            SpMode::PprMatrix => {
+                let needs = match self.spread.traj.get(&s) {
+                    Some(rows) => rows.iter().any(|r| !r.1) || !rows.iter().any(|r| r.1),
+                    None => true,
+                };
+                if needs {
+                    self.build_ppr_matrix_fingerprint(s);
+                }
+            }
         }
     }
 
     /// `spEnterRow`.
     fn sp_enter_row(&mut self, s: u64, n_n: f64, r: u64, n: f64) {
         let sp = &mut self.spread;
-        if !sp.cur.iter().any(|x| x.0 == (s, r)) {
-            sp.cur.push(((s, r), (n, n_n)));
+        let recip_vec = sp.cur_by_recip.entry(r).or_default();
+        if let Err(pos) = recip_vec.binary_search_by_key(&s, |x| x.0) {
+            recip_vec.insert(pos, (s, n, n_n));
+        } else {
+            return;
         }
-        let mut rs = al_get(&sp.recips, &s).unwrap_or_default();
+        let rs = sp.cur_by_src.entry(s).or_default();
         if !rs.contains(&r) {
             rs.push(r);
         }
-        al_put(&mut sp.recips, s, rs);
-        let c = al_get(&sp.recip_cnt, &r).unwrap_or(0);
-        al_put(&mut sp.recip_cnt, r, c + 1);
+        *sp.recip_cnt.entry(r).or_insert(0) += 1;
+        sp.active_fp_csr.dirty = true;
     }
 
     /// `spEnter`.
     fn sp_enter(&mut self, adds: &[u64]) {
-        for s in adds {
-            if let Some(n_n) = al_get(&self.spread.traj_num, s) {
-                let lk = al_get(&self.spread.like, s).unwrap_or_default();
-                for (r, n) in lk {
-                    self.sp_enter_row(*s, n_n, r, n);
+        for &s in adds {
+            if let Some(&n_n) = self.spread.traj_num.get(&s) {
+                if let Some(lk) = self.spread.like.get(&s).cloned() {
+                    for (r, n) in lk {
+                        self.sp_enter_row(s, n_n, r, n);
+                    }
                 }
             }
         }
@@ -1096,11 +2142,10 @@ impl SMemDB {
 
     /// `spMigrate`.
     fn sp_migrate(&mut self, r: u64, augs: bool) {
-        let pb = self.spread.fake.iter().find(|x| x.0 == r).map(|x| x.1.base).unwrap_or(0.0);
-        self.spread.fake.retain(|x| x.0 != r);
-        self.spread.spread_to.retain(|x| *x != r);
-        al_put(&mut self.lti_base, r, if pb == 0.0 { ACT_LOW } else { pb });
-        al_put(&mut self.lti_act, r, pb);
+        let pb = self.spread.fake.remove(&r).map(|f| f.base).unwrap_or(0.0);
+        self.spread.spread_to.remove(&r);
+        self.lti_base.insert(r, if pb == 0.0 { ACT_LOW } else { pb });
+        self.lti_act.insert(r, pb);
         if augs {
             self.set_acts(r, pb);
         }
@@ -1108,58 +2153,61 @@ impl SMemDB {
 
     /// `spRemoveReach`.
     fn sp_remove_reach(&mut self, r: u64) {
-        let c = self.spread.recip_cnt.iter().find(|x| x.0 == r).map(|x| x.1).unwrap_or(0);
-        if c == 1 {
-            self.spread.recip_cnt.retain(|x| x.0 != r);
+        let c = self.spread.recip_cnt.get(&r).copied().unwrap_or(0);
+        if c <= 1 {
+            self.spread.recip_cnt.remove(&r);
             if self.spread.spread_to.contains(&r) {
                 self.sp_migrate(r, true);
             }
-        } else {
-            for x in self.spread.recip_cnt.iter_mut() {
-                if x.0 == r {
-                    x.1 = x.1.saturating_sub(1);
-                }
-            }
+        } else if let Some(cnt) = self.spread.recip_cnt.get_mut(&r) {
+            *cnt = cnt.saturating_sub(1);
         }
     }
 
-    /// `spRemove`.
+    /// `spRemove` — O(deg_fp(s)) via `cur_by_src` & `cur_by_recip`.
     fn sp_remove(&mut self) {
-        let mut rems = self.spread.rems.clone();
-        qsort(&mut rems, &|a, b| a < b);
+        if self.spread.rems.is_empty() {
+            return;
+        }
+        let mut rems: Vec<u64> = self.spread.rems.drain().collect();
+        rems.sort_unstable();
         for s in rems {
-            if let Some(rs) = self.spread.recips.iter().find(|x| x.0 == s).map(|x| x.1.clone()) {
-                let mut rs = rs;
-                qsort(&mut rs, &|a, b| a < b);
+            if let Some(mut rs) = self.spread.cur_by_src.remove(&s) {
+                rs.sort_unstable();
                 for r in rs {
+                    if let Some(v) = self.spread.cur_by_recip.get_mut(&r) {
+                        if let Ok(pos) = v.binary_search_by_key(&s, |x| x.0) {
+                            v.remove(pos);
+                        }
+                        if v.is_empty() {
+                            self.spread.cur_by_recip.remove(&r);
+                        }
+                    }
                     self.sp_remove_reach(r);
                 }
-                self.spread.recips.retain(|x| x.0 != s);
             }
-            self.spread.cur.retain(|x| x.0 .0 != s);
         }
-        self.spread.rems.clear();
+        self.spread.active_fp_csr.dirty = true;
     }
 
-    /// `spCand1`.
+    /// `spCand1` — O(active sources reaching `c`) via `cur_by_recip`.
     fn sp_cand1(&mut self, off: f64, age: f64, f_of: &dyn Fn(u64) -> f64, c: u64) {
         if self.spread.spread_to.contains(&c) {
             self.sp_migrate(c, false);
         }
-        let mut rows: Vec<((u64, u64), (f64, f64))> = self.spread.cur.iter().filter(|x| x.0 .1 == c).cloned().collect();
-        qsort(&mut rows, &|a, b| a.0 .0 < b.0 .0);
+        let Some(rows) = self.spread.cur_by_recip.get(&c).cloned() else { return };
         let mut stop = false;
         let mut updated = false;
-        for ((s, _), (n, n_n)) in rows {
+        for (s, n, n_n) in rows {
             if stop || n == 0.0 {
                 stop = true;
                 continue;
             }
             let (prev_base, spr0) = if self.spread.spread_to.contains(&c) {
-                let f = self.spread.fake.iter().find(|x| x.0 == c).map(|x| x.1);
+                let f = self.spread.fake.get(&c).copied();
                 (f.map(|f| f.base).unwrap_or(0.0), f.map(|f| f.spread).unwrap_or(0.0))
             } else {
-                (al_get(&self.lti_base, &c).unwrap_or(0.0), 0.0)
+                (self.lti_base.get(&c).copied().unwrap_or(0.0), 0.0)
             };
             let spr0 = if updated { spr0 } else { 0.0 };
             let raw = f_of(s) * (n / n_n);
@@ -1169,15 +2217,15 @@ impl SMemDB {
             let nb = if prev_base == ACT_LOW || prev_base == 0.0 { age } else { prev_base };
             let stored = if prev_base == 0.0 { ACT_LOW } else { prev_base };
             let f = Fake { base: stored, spread: spr, value: m + nb };
-            if !self.spread.spread_to.contains(&c) {
-                self.spread.spread_to.push(c);
-            }
-            al_put(&mut self.spread.fake, c, f);
+            self.spread.spread_to.insert(c);
+            self.spread.fake.insert(c, f);
             updated = true;
         }
     }
 
-    /// `spCands`.
+    /// `spCands`: in `MonteCarlo` and `PprMatrix` modes, evaluates spread via CSR sparse
+    /// matrix-vector multiplication `Pi_WM^T * s_wm` (`ActiveFpCsr::multiply_sources`), while
+    /// `Deterministic` preserves Soar 9.6.6's exact candidate loop.
     pub fn sp_cands(&mut self, cands: &[u64], pre: &dyn Fn(u64) -> Option<f64>) {
         let off = self.sp_offset();
         let age = self.age_base(self.clock);
@@ -1200,26 +2248,63 @@ impl SMemDB {
                 None => dflt(),
             }
         };
-        let mut cs = crate::lean::erase_dups(cands);
-        qsort(&mut cs, &|a, b| a < b);
+        let mut cs = erase_dups(cands);
+        cs.sort_unstable();
+        if self.sp_mode == SpMode::Deterministic {
+            for c in cs {
+                self.sp_cand1(off, age, &f_of, c);
+            }
+            return;
+        }
+
+        self.ensure_active_fp_csr();
+        let sp_vec = self.spread.active_fp_csr.multiply_sources(&f_of, off);
+        let off_ln = off.ln();
         for c in cs {
-            self.sp_cand1(off, age, &f_of, c);
+            if self.spread.spread_to.contains(&c) {
+                self.sp_migrate(c, false);
+            }
+            let Some(&spr) = sp_vec.get(&c) else { continue };
+            if spr <= 0.0 {
+                continue;
+            }
+            let prev_base = self.lti_base.get(&c).copied().unwrap_or(0.0);
+            let m = (spr.ln() - off_ln).max(0.0);
+            let nb = if prev_base == ACT_LOW || prev_base == 0.0 { age } else { prev_base };
+            let stored = if prev_base == 0.0 { ACT_LOW } else { prev_base };
+            self.spread.spread_to.insert(c);
+            self.spread.fake.insert(c, Fake { base: stored, spread: spr, value: m + nb });
         }
     }
 
     /// `calcSpread`.
     pub fn calc_spread(&mut self, cands: &[u64], pre: &dyn Fn(u64) -> Option<f64>, crawl: Option<&CueEl>) {
         self.sp_invalidate();
+        if self.sp_mode == SpMode::MonteCarlo {
+            self.mc_repair_dirty_nodes();
+        } else if self.sp_mode == SpMode::PprMatrix {
+            let stale_active: Vec<u64> = self
+                .spread
+                .in_wm
+                .keys()
+                .copied()
+                .filter(|s| self.spread.traj.get(s).map(|rs| rs.iter().any(|r| !r.1)).unwrap_or(false))
+                .collect();
+            for s in stale_active {
+                self.build_ppr_matrix_fingerprint(s);
+                self.refresh_active_source_row(s);
+            }
+        }
         let adds = self.sp_adds();
-        for s in &adds {
-            self.sp_fingerprint1(*s);
+        for &s in &adds {
+            self.sp_fingerprint1(s);
         }
         self.sp_enter(&adds);
         self.sp_remove();
         let cands: Vec<u64> = match crawl {
             Some(cs) => {
-                let feat: std::collections::HashSet<u64> = self.rows_for(cs).iter().map(|e| e.lti).collect();
-                self.spread.cur.iter().map(|x| x.0 .1).filter(|l| feat.contains(l)).collect()
+                let feat: FxSet<u64> = self.rows_for(cs).iter().map(|e| e.lti).collect();
+                self.spread.cur_by_recip.keys().copied().filter(|l| feat.contains(l)).collect()
             }
             None => cands.to_vec(),
         };
@@ -1243,18 +2328,18 @@ impl SMemDB {
         }
     }
 
-    /// `spSync`: the working-memory hooks.
+    /// `spSync`: working-memory hooks (`working-memory-contents-as-sources`).
     pub fn sp_sync(&mut self, now: &[(u64, u64)], lti_of: &dyn Fn(u64) -> u64) {
         let mut sp = std::mem::take(&mut self.spread);
-        let old_links: std::collections::HashMap<u64, u64> = sp.links.iter().cloned().collect();
-        let mut per_id: Vec<(u64, u64)> = vec![];
-        for (_, i) in &sp.snap {
-            match per_id.iter_mut().find(|x| x.0 == *i) {
-                Some(x) => x.1 += 1,
-                None => per_id.push((*i, 1)),
-            }
+        let old_links: FxMap<u64, u64> = sp.links.iter().copied().collect();
+        let mut per_id: FxMap<u64, u64> = fx::map();
+        for &(_, i) in &sp.snap {
+            *per_id.entry(i).or_insert(0) += 1;
         }
-        for (i, n) in per_id {
+        let mut id_keys: Vec<u64> = per_id.keys().copied().collect();
+        id_keys.sort_unstable();
+        for i in id_keys {
+            let n = per_id[&i];
             let o = old_links.get(&i).copied().unwrap_or(0);
             let l = lti_of(i);
             if o != l {
@@ -1263,8 +2348,7 @@ impl SMemDB {
             }
         }
         let mut now_s: Vec<(u64, u64)> = now.to_vec();
-        qsort(&mut now_s, &|a, b| a.0 < b.0);
-        // merge of two lists sorted by timetag: (arrived, departed)
+        now_s.sort_unstable_by_key(|a| a.0);
         let (mut added, mut removed) = (vec![], vec![]);
         let (mut i, mut j) = (0, 0);
         while i < now_s.len() || j < sp.snap.len() {
@@ -1285,7 +2369,7 @@ impl SMemDB {
                 j += 1;
             }
         }
-        let ids: Vec<u64> = crate::lean::erase_dups(&now_s.iter().map(|x| x.1).collect::<Vec<_>>());
+        let ids: Vec<u64> = erase_dups(&now_s.iter().map(|x| x.1).collect::<Vec<_>>());
         let links: Vec<(u64, u64)> = ids.into_iter().map(|i| (i, lti_of(i))).collect();
         if added.is_empty() && removed.is_empty() {
             sp.links = links;
@@ -1294,17 +2378,15 @@ impl SMemDB {
         }
         for (_, i) in &added {
             let l = lti_of(*i);
-            if l == 0 {
-                continue;
+            if l != 0 {
+                sp_count(&mut sp, l, 1);
             }
-            sp_count(&mut sp, l, 1);
         }
         for (_, i) in &removed {
             let l = lti_of(*i);
-            if l == 0 {
-                continue;
+            if l != 0 {
+                sp_count(&mut sp, l, -1);
             }
-            sp_count(&mut sp, l, -1);
         }
         sp.snap = now_s;
         sp.links = links;
@@ -1312,45 +2394,33 @@ impl SMemDB {
     }
 }
 
-/// `spCount`.
+/// `spCount` — O(1) hash-indexed working-memory source reference counting.
 pub fn sp_count(sp: &mut Spread, l: u64, delta: i64) {
     if l == 0 || delta == 0 {
         return;
     }
-    let c = al_get(&sp.in_wm, &l).unwrap_or(0);
+    let c = sp.in_wm.get(&l).copied().unwrap_or(0);
     if delta > 0 {
         let d = delta as u64;
         if c == 0 {
-            sp.in_wm.push((l, d));
-            if !sp.adds.contains(&l) {
-                sp.adds.push(l);
-            }
-            sp.rems.retain(|x| *x != l);
+            sp.in_wm.insert(l, d);
+            sp.adds.insert(l);
+            sp.rems.remove(&l);
         } else {
-            for x in sp.in_wm.iter_mut().filter(|x| x.0 == l) {
-                x.1 += d;
-            }
+            sp.in_wm.insert(l, c + d);
         }
     } else if c == 0 {
     } else if c <= (-delta) as u64 {
-        sp.in_wm.retain(|x| x.0 != l);
-        if sp.adds.contains(&l) {
-            sp.adds.retain(|x| *x != l);
-        } else if !sp.rems.contains(&l) {
-            sp.rems.push(l);
+        sp.in_wm.remove(&l);
+        if !sp.adds.remove(&l) {
+            sp.rems.insert(l);
         }
     } else {
-        let d = (-delta) as u64;
-        for x in sp.in_wm.iter_mut().filter(|x| x.0 == l) {
-            x.1 -= d;
-        }
+        sp.in_wm.insert(l, c - (-delta) as u64);
     }
 }
 
 // ---------------------------------------------------------------- command-line operations
-
-use crate::config::SMemConfig;
-use crate::parse::{AddClause, AddRef, CliVal, SMemOp};
 
 impl SMemDB {
     /// `smemInit`: the empty store with the settings read from the file.
@@ -1375,54 +2445,79 @@ impl SMemDB {
             sp_wma_source: cfg.sp_wma_source,
             sp_edge_upd: cfg.sp_edge_upd,
             sp_edge_factor: cfg.sp_edge_factor,
+            sp_mode: cfg.sp_mode,
+            sp_walks: cfg.sp_walks,
             ..SMemDB::default()
         }
     }
 
-    /// `addClauses`: `smem --add`.
+    /// `addClauses`: `smem --add` (including LTI/variable/alias hyperedge attributes).
     pub fn add_clauses(&mut self, cls: &[AddClause]) {
-        let mut names: Vec<(String, u64)> = vec![];
+        let mut names: FxMap<String, u64> = fx::map();
         for cl in cls {
             let mut refs: Vec<&AddRef> = vec![&cl.id];
-            for (p, _, v) in &cl.augs {
+            for (p, a, v) in &cl.augs {
                 refs.push(p);
+                if let AddAttr::Ref(ar) = a {
+                    refs.push(ar);
+                }
                 refs.push(v);
             }
             for r in refs {
                 if let AddRef::Alias(a) = r {
-                    if !self.aliases.iter().any(|x| x.0 == *a) {
+                    if !self.alias_map.contains_key(a) {
                         let n = self.new_lti();
                         self.aliases.push((a.clone(), n));
+                        self.alias_map.insert(a.clone(), n);
                     }
                 }
             }
-            let mut order: Vec<&AddRef> = cl.augs.iter().map(|x| &x.2).collect();
+            let mut order: Vec<&AddRef> = Vec::new();
+            for (_, a, v) in &cl.augs {
+                if let AddAttr::Ref(ar) = a {
+                    order.push(ar);
+                }
+                order.push(v);
+            }
             order.push(&cl.id);
             for r in order {
                 match r {
                     AddRef::Var(v) => {
-                        if !names.iter().any(|x| x.0 == *v) {
+                        if !names.contains_key(v) {
                             let n = self.new_lti();
-                            names.push((v.clone(), n));
+                            names.insert(v.clone(), n);
                         }
                     }
                     AddRef::Lti(n) => self.ensure_lti(*n),
                     _ => {}
                 }
             }
-            let resolve = |db: &SMemDB, r: &AddRef| -> Option<LVal> {
+            let resolve_val = |db: &SMemDB, r: &AddRef| -> Option<LVal> {
                 match r {
-                    AddRef::Var(v) => names.iter().find(|x| x.0 == *v).map(|p| LVal::Lti(p.1)),
+                    AddRef::Var(v) => names.get(v).map(|&id| LVal::Lti(id)),
                     AddRef::Lti(n) => Some(LVal::Lti(*n)),
-                    AddRef::Alias(a) => db.aliases.iter().find(|x| x.0 == *a).map(|p| LVal::Lti(p.1)),
+                    AddRef::Alias(a) => db.alias_of(a).map(LVal::Lti),
                     AddRef::Const(c) => Some(LVal::Const(c.clone())),
                 }
             };
-            let parents = crate::lean::erase_dups(&cl.augs.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
+            let resolve_attr = |db: &SMemDB, a: &AddAttr| -> Option<Sym> {
+                match a {
+                    AddAttr::Const(c) => Some(c.clone()),
+                    AddAttr::Ref(r) => match resolve_val(db, r)? {
+                        LVal::Lti(id) => Some(Sym::Id(id)),
+                        LVal::Const(c) => Some(c),
+                    },
+                }
+            };
+            let parents = erase_dups(&cl.augs.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
             for par in parents {
-                if let Some(LVal::Lti(n)) = resolve(self, &par) {
-                    let augs: Vec<(Sym, LVal)> =
-                        cl.augs.iter().filter(|x| x.0 == par).filter_map(|(_, a, v)| resolve(self, v).map(|y| (a.clone(), y))).collect();
+                if let Some(LVal::Lti(n)) = resolve_val(self, &par) {
+                    let augs: Vec<(Sym, LVal)> = cl
+                        .augs
+                        .iter()
+                        .filter(|x| x.0 == par)
+                        .filter_map(|(_, a, v)| Some((resolve_attr(self, a)?, resolve_val(self, v)?)))
+                        .collect();
                     self.write(n, &augs, false, false);
                 }
             }
@@ -1433,15 +2528,24 @@ impl SMemDB {
     pub fn cli_lti(&self, v: &CliVal) -> Option<u64> {
         match v {
             CliVal::Lti(n) => Some(*n),
-            CliVal::Alias(a) => al_get(&self.aliases, a),
+            CliVal::Alias(a) => self.alias_of(a),
             _ => None,
         }
     }
 
+    pub fn cli_attr_sym(&self, a: &CliAttr) -> Option<Option<Sym>> {
+        match a {
+            CliAttr::Const(c) => Some(Some(c.clone())),
+            CliAttr::Any => Some(None),
+            CliAttr::Lti(n) => self.has_lti(*n).then_some(Some(Sym::Id(*n))),
+            CliAttr::Alias(s) => self.alias_of(s).filter(|&n| self.has_lti(n)).map(|n| Some(Sym::Id(n))),
+        }
+    }
+
     /// `cliRemove`: `smem --remove`.
-    pub fn cli_remove(&mut self, r: &CliVal, attrs: &[(Sym, Vec<CliVal>)], agent_sym: &dyn Fn(&Sym) -> bool) {
+    pub fn cli_remove(&mut self, r: &CliVal, attrs: &[(CliAttr, Vec<CliVal>)], agent_sym: &dyn Fn(&Sym) -> bool) {
         let Some(n) = self.cli_lti(r) else { return };
-        if !self.ltis.contains(&n) {
+        if !self.has_lti(n) {
             return;
         }
         let mut ch: Vec<(Sym, LVal)> = if attrs.is_empty() { vec![] } else { self.expand(n) };
@@ -1450,12 +2554,19 @@ impl SMemDB {
                 ch.remove(i);
             }
         };
-        for (a, vs) in attrs {
-            if !agent_sym(a) && !ch.iter().any(|x| x.0 == *a) {
+        for (a_raw, vs) in attrs {
+            let Some(a_opt) = self.cli_attr_sym(a_raw) else { return };
+            let Some(a) = a_opt else {
+                if vs.is_empty() {
+                    ch.clear();
+                }
+                continue;
+            };
+            if !matches!(a, Sym::Id(_)) && !agent_sym(&a) && !ch.iter().any(|x| x.0 == a) {
                 return;
             }
             if vs.is_empty() {
-                ch.retain(|x| x.0 != *a);
+                ch.retain(|x| x.0 != a);
             } else {
                 for v in vs {
                     match v {
@@ -1473,29 +2584,47 @@ impl SMemDB {
     }
 
     /// `cliQuery`: `smem --query`.
-    pub fn cli_query(&mut self, els: &[(Sym, CliVal, bool)]) {
-        let bad_lti = els.iter().any(|(_, v, _)| match v {
-            CliVal::Lti(_) | CliVal::Alias(_) => match self.cli_lti(v) {
-                Some(m) => !self.ltis.contains(&m),
-                None => true,
-            },
-            _ => false,
+    pub fn cli_query(&mut self, els: &[(CliAttr, CliVal, bool)]) {
+        let bad_lti = els.iter().any(|(a, v, _)| {
+            let bad_v = match v {
+                CliVal::Lti(_) | CliVal::Alias(_) => !self.cli_lti(v).map(|m| self.has_lti(m)).unwrap_or(false),
+                _ => false,
+            };
+            let bad_a = matches!(a, CliAttr::Lti(_) | CliAttr::Alias(_)) && self.cli_attr_sym(a).is_none();
+            bad_v || bad_a
         });
         if bad_lti {
             return;
         }
-        let known = |x: &Sym| self.syms.contains(x);
-        let el = |a: &Sym, v: &CliVal, pos: bool| -> Option<CueEl> {
-            match v {
-                CliVal::Any => Some(CueEl { attr: a.clone(), kind: CueKind::Any, pos }),
-                CliVal::Const(c) => Some(CueEl { attr: a.clone(), kind: CueKind::Const(c.clone()), pos }),
-                v => self.cli_lti(v).map(|m| CueEl { attr: a.clone(), kind: CueKind::Lti(m), pos }),
-            }
+        let el = |a: &CliAttr, v: &CliVal, pos: bool| -> Option<CueEl> {
+            let ca = match self.cli_attr_sym(a)? {
+                Some(sym) => {
+                    if !self.has_sym(&sym) {
+                        return None;
+                    }
+                    CueAttr::Exact(sym)
+                }
+                None => CueAttr::Any,
+            };
+            let kind = match v {
+                CliVal::Any => CueKind::Any,
+                CliVal::Const(c) => CueKind::Const(c.clone()),
+                v => CueKind::Lti(self.cli_lti(v)?),
+            };
+            Some(CueEl {
+                attr: ca,
+                kind,
+                pos,
+                attr_var: None,
+                val_var: None,
+                attr_is_root: false,
+                val_is_root: false,
+            })
         };
         let pos_els: Vec<Option<CueEl>> = els
             .iter()
             .filter(|x| x.2)
-            .map(|(a, v, _)| el(a, v, true).filter(|e| known(a) && self.weight(e) > 0))
+            .map(|(a, v, _)| el(a, v, true).filter(|e| self.weight(e) > 0))
             .collect();
         if pos_els.is_empty() || pos_els.iter().any(|x| x.is_none()) {
             return;
@@ -1505,12 +2634,10 @@ impl SMemDB {
             .filter(|x| !x.2)
             .filter_map(|(a, v, _)| {
                 el(a, v, false).filter(|e| {
-                    known(a)
-                        && (match &e.kind {
-                            CueKind::Const(c) => known(c),
-                            _ => true,
-                        })
-                        && self.weight(e) > 0
+                    (match &e.kind {
+                        CueKind::Const(c) => self.has_sym(c),
+                        _ => true,
+                    }) && self.weight(e) > 0
                 })
             })
             .collect();
@@ -1522,6 +2649,7 @@ impl SMemDB {
     /// `clearStore`.
     pub fn clear_store(&mut self) {
         self.edges.clear();
+        self.next_row_id = 1;
         self.ltis.clear();
         self.counter = 0;
         self.clock = 1;
@@ -1529,12 +2657,17 @@ impl SMemDB {
         self.lti_act.clear();
         self.accesses.clear();
         self.aliases.clear();
+        self.alias_map.clear();
         self.acc_times.clear();
         self.history.clear();
         self.prohib.clear();
         self.prohib_rows.clear();
         self.lti_base.clear();
-        self.spread = Spread::default();
+        let mut s = Spread::default();
+        s.csr.dirty = true;
+        s.active_fp_csr.dirty = true;
+        self.spread = s;
+        self.idx = SMemIndex::default();
     }
 
     /// `runOp`.
@@ -1551,8 +2684,9 @@ impl SMemDB {
     /// `reopen`: the store a new agent finds in a file database with `append` on.
     pub fn reopen(stored: &SMemDB, fresh: &SMemDB) -> SMemDB {
         let m = stored.ltis.iter().copied().fold(0, u64::max);
-        SMemDB {
+        let mut out = SMemDB {
             edges: stored.edges.clone(),
+            next_row_id: stored.next_row_id,
             ltis: stored.ltis.clone(),
             counter: if m > 1 { m } else { 0 },
             clock: stored.clock,
@@ -1560,6 +2694,7 @@ impl SMemDB {
             lti_act: stored.lti_act.clone(),
             accesses: stored.accesses.clone(),
             aliases: stored.aliases.clone(),
+            alias_map: stored.alias_map.clone(),
             acc_times: stored.acc_times.clone(),
             history: stored.history.clone(),
             prohib: stored.prohib.clone(),
@@ -1573,9 +2708,15 @@ impl SMemDB {
                 like: stored.spread.like.clone(),
                 traj_num: stored.spread.traj_num.clone(),
                 invalid: stored.spread.invalid.clone(),
+                mc_walks: stored.spread.mc_walks.clone(),
+                mc_node_walkers: stored.spread.mc_node_walkers.clone(),
+                mc_dirty_nodes: stored.spread.mc_dirty_nodes.clone(),
+                mc_gen: stored.spread.mc_gen,
                 ..Spread::default()
             },
             ..fresh.clone()
-        }
+        };
+        out.rebuild_index();
+        out
     }
 }

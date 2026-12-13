@@ -520,29 +520,31 @@ impl Kernel {
     }
 
     /// `wma_activate_wme`'s spreading edge update: a reference to an element from one LTI to
-    /// another (with `spreading-edge-updating`) updates that edge and invalidates the parent's
-    /// spread.
+    /// another (via value LTI or hyperedge attribute LTI, with `spreading-edge-updating`)
+    /// updates those hyperedge transitions and invalidates the parent's spread.
     fn wma_edge_update(&mut self, w: u32, n: u64) {
-        let (id, val) = (self.wmes.get(w).id, self.wmes.get(w).val);
+        let (id, attr, val) = (self.wmes.get(w).id, self.wmes.get(w).attr, self.wmes.get(w).val);
         let p = self.lti_id_of(id);
         if p == 0 {
             return;
         }
-        let ch = self.lti_id_of(val);
+        let ch_val = self.lti_id_of(val);
+        let ch_attr = self.lti_id_of(attr);
+        if ch_val == 0 && ch_attr == 0 {
+            return;
+        }
         let t = self.wma.d_cycle_count;
         let Some(db) = self.smem_db.as_mut() else {
             return;
         };
-        if !db.sp_edge_upd || ch == 0 {
+        if !db.sp_edge_upd {
             return;
         }
-        let sp = &mut db.spread;
-        match sp.edge_upd.iter_mut().find(|x| x.0 == p) {
-            Some(x) => x.1.push((ch, n as f64, t)),
-            None => sp.edge_upd.push((p, vec![(ch, n as f64, t)])),
+        if ch_val != 0 {
+            db.record_edge_upd(p, ch_val, n as f64, t);
         }
-        if !sp.invalid.contains(&p) {
-            sp.invalid.push(p);
+        if ch_attr != 0 {
+            db.record_edge_upd(p, ch_attr, n as f64, t);
         }
     }
 
@@ -555,18 +557,32 @@ impl Kernel {
         if !self.wma_on() || !self.smem_db.as_ref().map(|d| d.sp_wma_source).unwrap_or(false) {
             return out;
         }
-        let mut els: Vec<&DecayEl> = self.wma.el_of.values().map(|&e| &self.wma.els.items[e as usize]).filter(|e| e.lti != 0 && !e.just_removed).collect();
+        let mut els: Vec<&DecayEl> = self
+            .wma
+            .el_of
+            .values()
+            .map(|&e| &self.wma.els.items[e as usize])
+            .filter(|e| !e.just_removed && (e.lti != 0 || self.lti_id_of(self.wmes.get(e.w).attr) != 0))
+            .collect();
         els.sort_by(|a, b| b.born.cmp(&a.born));
         for e in els {
-            let mut acc = *out.get(&e.lti).unwrap_or(&0.0);
+            let mut delta = 0.0;
             let mut c = e.history_ct;
             while c > 0 {
                 let (n, dc) = e.hist[c - 1];
                 let diff = self.wma.d_cycle_count.wrapping_sub(dc) as i32;
-                acc += n as f64 * if diff >= 0 && (diff as usize) < self.wma.power.len() { self.wma.power[diff as usize] } else { (diff as f64).powf(self.wma.p.decay_rate) };
+                delta += n as f64 * if diff >= 0 && (diff as usize) < self.wma.power.len() { self.wma.power[diff as usize] } else { (diff as f64).powf(self.wma.p.decay_rate) };
                 c -= 1;
             }
-            out.insert(e.lti, acc);
+            if e.lti != 0 {
+                let acc = *out.get(&e.lti).unwrap_or(&0.0) + delta;
+                out.insert(e.lti, acc);
+            }
+            let attr_lti = self.lti_id_of(self.wmes.get(e.w).attr);
+            if attr_lti != 0 && attr_lti != e.lti {
+                let acc = *out.get(&attr_lti).unwrap_or(&0.0) + delta;
+                out.insert(attr_lti, acc);
+            }
         }
         out
     }

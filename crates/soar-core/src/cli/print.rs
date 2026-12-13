@@ -242,7 +242,7 @@ impl Agent {
                         None
                     } else {
                         let k = t.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0);
-                        let n = if k != 0 { Some(k).filter(|k| d.ltis.contains(k)) } else { d.cli_lti(&crate::parse::CliVal::Alias(t.to_string())) };
+                        let n = if k != 0 { Some(k).filter(|k| d.has_lti(*k)) } else { d.cli_lti(&crate::parse::CliVal::Alias(t.to_string())) };
                         if n.is_none() {
                             self.print(&format!("LTI {} not found in semantic memory.", arg));
                             return Ok(String::new());

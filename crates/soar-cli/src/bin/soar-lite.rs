@@ -172,17 +172,18 @@ fn write_smem_file(f: &str, db: &soar_core::smem::SMemDB) {
     let mut ls: Vec<String> = vec![];
     for l in &db.ltis {
         for e in db.edges_of(*l) {
+            let a_str = match &e.attr {
+                Sym::Id(ma) => format!("@{}", ma),
+                a => a.to_soar(),
+            };
             let v = match &e.val {
                 LVal::Const(Sym::Float(b)) => fmt_float(f64::from_bits(*b)),
                 LVal::Const(c) => c.to_soar(),
                 LVal::Lti(m) => format!("@{}", m),
             };
-            ls.push(format!("{} {} {}", l, e.attr.to_soar(), v));
+            ls.push(format!("{} {} {}", l, a_str, v));
         }
-        let act = match db.spread.fake.iter().find(|x| x.0 == *l) {
-            Some((_, f)) => f.value,
-            None => db.lti_act.iter().find(|x| x.0 == *l).map(|x| x.1).unwrap_or(0.0),
-        };
+        let act = db.effective_act(*l);
         ls.push(format!("{} ACT {}", l, fixed_str_bits(act.to_bits(), 6)));
     }
     std::fs::write(f, ls.join("\n")).expect("cannot write the smem file");

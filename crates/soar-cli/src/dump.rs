@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use soar_core::config::{Reducible, Reduction};
-use soar_core::parse::{AddRef, CliVal, SMemOp};
+use soar_core::parse::{AddAttr, AddRef, CliAttr, CliVal, SMemOp};
 use soar_core::*;
 
 pub fn q(s: &str) -> String {
@@ -143,14 +143,28 @@ pub fn cli_val(v: &CliVal) -> String {
         CliVal::Alias(a) => format!("(alias {})", q(a)),
     }
 }
+pub fn add_attr(a: &AddAttr) -> String {
+    match a {
+        AddAttr::Const(c) => sym(c),
+        AddAttr::Ref(r) => add_ref(r),
+    }
+}
+pub fn cli_attr(a: &CliAttr) -> String {
+    match a {
+        CliAttr::Const(c) => sym(c),
+        CliAttr::Any => "any".into(),
+        CliAttr::Lti(n) => format!("(lti {})", n),
+        CliAttr::Alias(s) => format!("(alias {})", q(s)),
+    }
+}
 pub fn smem_op(o: &SMemOp) -> String {
     match o {
         SMemOp::Add(cls) => format!(
             "(add {})",
-            lst(|c: &parse::AddClause| format!("({} {})", add_ref(&c.id), lst(|(p, a, v): &(AddRef, Sym, AddRef)| format!("({} {} {})", add_ref(p), sym(a), add_ref(v)), &c.augs)), cls)
+            lst(|c: &parse::AddClause| format!("({} {})", add_ref(&c.id), lst(|(p, a, v): &(AddRef, AddAttr, AddRef)| format!("({} {} {})", add_ref(p), add_attr(a), add_ref(v)), &c.augs)), cls)
         ),
-        SMemOp::Remove(l, a) => format!("(remove {} {})", cli_val(l), lst(|(a, vs): &(Sym, Vec<CliVal>)| format!("({} {})", sym(a), lst(cli_val, vs)), a)),
-        SMemOp::Query(els) => format!("(query {})", lst(|(a, v, p): &(Sym, CliVal, bool)| format!("({} {} {})", sym(a), cli_val(v), b(*p)), els)),
+        SMemOp::Remove(l, a) => format!("(remove {} {})", cli_val(l), lst(|(a, vs): &(CliAttr, Vec<CliVal>)| format!("({} {})", cli_attr(a), lst(cli_val, vs)), a)),
+        SMemOp::Query(els) => format!("(query {})", lst(|(a, v, p): &(CliAttr, CliVal, bool)| format!("({} {} {})", cli_attr(a), cli_val(v), b(*p)), els)),
         SMemOp::Clear => "(clear)".into(),
         SMemOp::Backup(f) => format!("(backup {})", q(f)),
         SMemOp::Init => "(init)".into(),

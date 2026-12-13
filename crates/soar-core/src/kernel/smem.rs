@@ -8,7 +8,7 @@ use super::fx;
 use super::list::{self as dl, NIL};
 use super::sym::Sym;
 use super::wm::PrefAG;
-use crate::smem::{CueEl, CueKind, LVal, MathCond, SMemDB};
+use crate::smem::{CueAttr, CueEl, CueKind, LVal, MathCond, SMemDB};
 use crate::sym::Sym as SSym;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -348,17 +348,20 @@ impl Kernel {
         r
     }
 
-    /// `STM_to_LTM` (store_level: the identifier's own augmentations).
+    /// `STM_to_LTM` (store_level: the identifier's own augmentations, including LTI-linked
+    /// hyperedge attributes `(id ^@rel val)`).
     fn smem_stm_to_ltm(&mut self, sti: Sym, lookup: bool, overwrite: bool) {
         let children = self.direct_augs(sti, 0);
         let l = self.smem_lti_for_sti(sti, lookup, overwrite);
         let mut augs: Vec<(SSym, LVal)> = vec![];
         for w in children {
             let (a, v) = (self.wmes.get(w).attr, self.wmes.get(w).val);
-            if self.is_id(a) {
-                continue;
-            }
-            let attr = self.syms.sym(a).clone();
+            let attr = if self.is_id(a) {
+                let ma = self.smem_lti_for_sti(a, lookup, overwrite);
+                SSym::Id(ma)
+            } else {
+                self.syms.sym(a).clone()
+            };
             if self.is_id(v) {
                 let m = self.smem_lti_for_sti(v, lookup, overwrite);
                 augs.push((attr, LVal::Lti(m)));
@@ -384,7 +387,15 @@ impl Kernel {
         let mut cur = Some((root, depth));
         let mut qi = 0;
         while let Some((m, d)) = cur {
-            for (_, v) in db.expand(m) {
+            for (a, v) in db.expand(m) {
+                if let SSym::Id(ma) = a {
+                    if !order.contains(&ma) {
+                        order.push(ma);
+                    }
+                    if d > 1 {
+                        queue.push((ma, d - 1));
+                    }
+                }
                 if let LVal::Lti(m2) = v {
                     if !order.contains(&m2) {
                         order.push(m2);
@@ -460,7 +471,16 @@ impl Kernel {
         let rows = if self.spec_compat { db.expand(lti) } else { db.expand_soar(lti) };
         let lvl = self.level(sti);
         for (a, v) in rows {
-            let attr = self.syms.intern(&a);
+            let attr = match a {
+                SSym::Id(ma) => {
+                    let sa = self.smem_sti_for_lti(ma, lvl);
+                    if depth > 1 {
+                        queue.push_back((sa, depth - 1));
+                    }
+                    sa
+                }
+                _ => self.syms.intern(&a),
+            };
             let val = match v {
                 LVal::Const(c) => self.syms.intern(&c),
                 LVal::Lti(m) => {
@@ -475,25 +495,52 @@ impl Kernel {
         }
     }
 
-    /// `St.cueElements` over the kernel's working memory.
+    /// `St.cueElements` over the kernel's working memory, supporting hyperedge LTI attributes
+    /// (`^@rel`) and unlinked-STI attribute variables (`^<rel>`).
     fn smem_cue_elements(&mut self, q: Sym, neg: Sym, math: Sym) -> Option<Vec<CueEl>> {
+        let qa = self.direct_augs(q, 0);
+        let mut hyper_vars: fx::FxSet<Sym> = fx::set();
+        for &w in &qa {
+            let a = self.wmes.get(w).attr;
+            if self.is_id(a) && self.syms.get(a).lti == 0 {
+                hyper_vars.insert(a);
+            }
+        }
         let el_of = |k: &Kernel, w: u32, pos: bool| -> CueEl {
             let x = k.wmes.get(w);
-            let attr = k.syms.sym(x.attr).clone();
-            if k.is_id(x.val) {
-                let l = k.syms.get(x.val).lti;
-                CueEl { attr, kind: if l != 0 { CueKind::Lti(l) } else { CueKind::Any }, pos }
+            let (attr, attr_var, attr_is_root) = if k.is_id(x.attr) {
+                let la = k.syms.get(x.attr).lti;
+                if la != 0 {
+                    (CueAttr::Exact(SSym::Id(la)), None, false)
+                } else {
+                    (CueAttr::Any, pos.then_some(x.attr as u64), pos && x.attr == q)
+                }
             } else {
-                CueEl { attr, kind: CueKind::Const(k.syms.sym(x.val).clone()), pos }
-            }
+                (CueAttr::Exact(k.syms.sym(x.attr).clone()), None, false)
+            };
+            let (kind, val_var, val_is_root) = if k.is_id(x.val) {
+                let lv = k.syms.get(x.val).lti;
+                if lv != 0 {
+                    (CueKind::Lti(lv), None, false)
+                } else {
+                    let unify = pos && (x.val == q || hyper_vars.contains(&x.val));
+                    (CueKind::Any, unify.then_some(x.val as u64), pos && x.val == q)
+                }
+            } else {
+                (CueKind::Const(k.syms.sym(x.val).clone()), None, false)
+            };
+            CueEl { attr, kind, pos, attr_var, val_var, attr_is_root, val_is_root }
         };
-        let qa = self.direct_augs(q, 0);
+        let attr_known = |ca: &CueAttr, db: &SMemDB| match ca {
+            CueAttr::Any => !db.edges.is_empty(),
+            CueAttr::Exact(s) => db.has_sym(s),
+        };
         let mut pos_els = vec![];
         {
             let db = self.smem_db.as_ref().unwrap();
             for &w in &qa {
                 let e = el_of(self, w, true);
-                if db.syms.contains(&e.attr) && db.weight(&e) > 0 {
+                if attr_known(&e.attr, db) && db.weight(&e) > 0 {
                     pos_els.push(e);
                 } else {
                     return None;
@@ -514,8 +561,22 @@ impl Kernel {
                         None
                     } else {
                         let mcs: Option<Vec<Option<MathCond>>> = cs.iter().map(|&c| math_cond_of(self.syms.sym(self.wmes.get(c).attr), self.syms.sym(self.wmes.get(c).val))).collect();
-                        let an = self.syms.sym(a).clone();
-                        mcs.map(|l| l.into_iter().flatten().map(|mc| CueEl { attr: an.clone(), kind: CueKind::Math(mc), pos: true }).collect())
+                        let (ca, av, ar) = if self.is_id(a) {
+                            let la = self.syms.get(a).lti;
+                            if la != 0 {
+                                (CueAttr::Exact(SSym::Id(la)), None, false)
+                            } else {
+                                (CueAttr::Any, hyper_vars.contains(&a).then_some(a as u64), a == q)
+                            }
+                        } else {
+                            (CueAttr::Exact(self.syms.sym(a).clone()), None, false)
+                        };
+                        mcs.map(|l| {
+                            l.into_iter()
+                                .flatten()
+                                .map(|mc| CueEl { attr: ca.clone(), kind: CueKind::Math(mc), pos: true, attr_var: av, val_var: None, attr_is_root: ar, val_is_root: false })
+                                .collect()
+                        })
                     }
                 } else {
                     None
@@ -537,7 +598,7 @@ impl Kernel {
         let me_all = math_els.as_ref().unwrap_or(&empty);
         let maxes = me_all.iter().filter(|e| e.kind == CueKind::Math(MathCond::Max)).count();
         let mins = me_all.iter().filter(|e| e.kind == CueKind::Math(MathCond::Min)).count();
-        let me: Vec<CueEl> = math_els?.into_iter().filter(|e| db.syms.contains(&e.attr) && db.weight(e) > 0).collect();
+        let me: Vec<CueEl> = math_els?.into_iter().filter(|e| attr_known(&e.attr, db) && db.weight(e) > 0).collect();
         if maxes > 1 || mins > 1 {
             return None;
         }
@@ -546,9 +607,9 @@ impl Kernel {
             for w in self.direct_augs(neg, 0) {
                 let e = el_of(self, w, false);
                 let db = self.smem_db.as_ref().unwrap();
-                let ok = db.syms.contains(&e.attr)
+                let ok = attr_known(&e.attr, db)
                     && (match &e.kind {
-                        CueKind::Const(c) => db.syms.contains(c),
+                        CueKind::Const(c) => db.has_sym(c),
                         _ => true,
                     })
                     && db.weight(&e) > 0;
@@ -667,14 +728,16 @@ impl Kernel {
                 continue;
             }
             if strip {
-                let (i, v) = (self.prefs.get(p).id, self.prefs.get(p).value);
+                let (i, a, v) = (self.prefs.get(p).id, self.prefs.get(p).attr, self.prefs.get(p).value);
                 self.set_lti_link(i, 0);
+                self.set_lti_link(a, 0);
                 self.set_lti_link(v, 0);
             }
         }
     }
 
-    /// `St.spSync`: spreading's view of which memories are in working memory.
+    /// `St.spSync`: spreading's view of which memories are in working memory (including
+    /// hyperedge LTI attributes `(id ^@rel val)`).
     fn smem_sp_sync(&mut self) {
         if !self.smem_db.as_ref().map(|d| d.spreading).unwrap_or(false) {
             return;
@@ -686,10 +749,18 @@ impl Kernel {
                 continue;
             }
             let g = self.idd(w.id).gnum;
-            now.push((w.tt, g));
+            now.push((w.tt * 2, g));
             let l = self.syms.get(w.id).lti;
             if l != 0 {
                 lti_of.insert(g, l);
+            }
+            if self.is_id(w.attr) {
+                let ga = self.idd(w.attr).gnum;
+                now.push((w.tt * 2 + 1, ga));
+                let la = self.syms.get(w.attr).lti;
+                if la != 0 {
+                    lti_of.insert(ga, la);
+                }
             }
         }
         let f = move |i: u64| lti_of.get(&i).copied().unwrap_or(0);

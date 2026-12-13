@@ -14,6 +14,38 @@ pub enum BaseUpdate {
     Incremental,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SpMode {
+    #[default]
+    Deterministic,
+    MonteCarlo,
+    PprMatrix,
+}
+
+impl SpMode {
+    pub fn parse(s: &str) -> Option<SpMode> {
+        match s {
+            "deterministic" => Some(SpMode::Deterministic),
+            "monte-carlo" => Some(SpMode::MonteCarlo),
+            "ppr-matrix" => Some(SpMode::PprMatrix),
+            _ => None,
+        }
+    }
+    pub fn default_from_env() -> SpMode {
+        match std::env::var("KSPMODE").ok().as_deref() {
+            Some(s) => SpMode::parse(s).unwrap_or(SpMode::Deterministic),
+            None => SpMode::Deterministic,
+        }
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SpMode::Deterministic => "deterministic",
+            SpMode::MonteCarlo => "monte-carlo",
+            SpMode::PprMatrix => "ppr-matrix",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SMemConfig {
     pub enabled: bool,
@@ -37,6 +69,8 @@ pub struct SMemConfig {
     pub sp_wma_source: bool,
     pub sp_edge_upd: bool,
     pub sp_edge_factor: f64,
+    pub sp_mode: SpMode,
+    pub sp_walks: u64,
     pub database: String,
     pub path: String,
     pub append: bool,
@@ -66,6 +100,8 @@ impl Default for SMemConfig {
             sp_wma_source: false,
             sp_edge_upd: false,
             sp_edge_factor: 0.99,
+            sp_mode: SpMode::default_from_env(),
+            sp_walks: 300,
             database: "memory".into(),
             path: String::new(),
             append: true,
@@ -205,6 +241,18 @@ pub fn smem_config(src: &str) -> Result<SMemConfig, String> {
                 if let Some(x) = num(v) {
                     if x > 0.0 {
                         cfg.sp_edge_factor = x;
+                    }
+                }
+            }
+            ["smem", "--set", "spreading-mode", v, ..] => {
+                if let Some(m) = SpMode::parse(v) {
+                    cfg.sp_mode = m;
+                }
+            }
+            ["smem", "--set", "spreading-walks", v, ..] => {
+                if let Some(w) = lean::to_nat(v) {
+                    if w > 0 {
+                        cfg.sp_walks = w;
                     }
                 }
             }
