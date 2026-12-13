@@ -5,8 +5,25 @@
 use crate::lean::{self, trim, words};
 use crate::parse::parse_file;
 
+thread_local! {
+    /// A text that stands in for one file while a part of it is loaded (`source` that runs
+    /// a file's commands in order).
+    static OVERRIDE: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Read `path` as `text` while `f` runs.
+pub fn with_override<R>(path: &str, text: String, f: impl FnOnce() -> R) -> R {
+    let old = OVERRIDE.with(|o| o.borrow_mut().replace((path.to_string(), text)));
+    let r = f();
+    OVERRIDE.with(|o| *o.borrow_mut() = old);
+    r
+}
+
 /// `readSource`: UTF-8 if valid, otherwise Latin-1 byte by byte.
 pub fn read_source(path: &str) -> std::io::Result<String> {
+    if let Some(t) = OVERRIDE.with(|o| o.borrow().as_ref().filter(|(p, _)| p == path).map(|(_, t)| t.clone())) {
+        return Ok(t);
+    }
     let bs = std::fs::read(path)?;
     let t = match String::from_utf8(bs) {
         Ok(t) => t,
@@ -57,19 +74,20 @@ pub fn unquote_productions(t: &str) -> String {
 pub fn brace_delta(l: &str) -> i64 {
     let mut d = 0i64;
     let mut in_bar = false;
-    let mut prev = ' ';
-    for c in l.chars() {
+    // (bytes: every character tested is ASCII, which no byte of a longer character equals)
+    let mut prev = b' ';
+    for &c in l.as_bytes() {
         if in_bar {
-            if c == '|' && prev != '\\' {
+            if c == b'|' && prev != b'\\' {
                 in_bar = false;
             }
-        } else if c == '|' {
+        } else if c == b'|' {
             in_bar = true;
-        } else if c == '#' && (prev == ' ' || prev == '\t') && d == 0 {
+        } else if c == b'#' && (prev == b' ' || prev == b'\t') && d == 0 {
             break;
-        } else if c == '{' {
+        } else if c == b'{' {
             d += 1;
-        } else if c == '}' {
+        } else if c == b'}' {
             d -= 1;
         }
         prev = c;
@@ -290,14 +308,26 @@ pub struct Loaded {
 
 /// Load `file` as soar-lean's `main` does, up to the text it parses.
 pub fn load(file: &str) -> Result<Loaded, String> {
+    let (src, warnings) = load_text(file)?;
+    Ok(load_parsed(src, warnings, None))
+}
+
+/// The loaded text of a file (its sources expanded, excises and settings applied) and the
+/// warnings printed, before it is parsed.
+pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
     let src = read_source(file).map_err(|e| format!("{}: {}", file, e))?;
     let mut warnings = Vec::new();
     let dir = path_parent(file).unwrap_or_else(|| ".".into());
     let (src, _, _, _) = expand_source(&dir, &src, 64, &mut warnings)?;
-    let src = normalize_set_option(&apply_excise(&src));
+    Ok((normalize_set_option(&apply_excise(&src)), warnings))
+}
+
+/// `load` from the loaded text, given its parse when it was already made (`Some(Err)` = the
+/// parse failed there).
+pub fn load_parsed(src: String, mut warnings: Vec<String>, parsed: Option<Result<Vec<crate::syntax::Production>, String>>) -> Loaded {
     let mut cut = None;
     let mut prods = None;
-    let src = match parse_file(&src) {
+    let src = match parsed.unwrap_or_else(|| parse_file(&src)) {
         Err(e) => {
             let last = e.split("in production ").last().unwrap_or("");
             let n = last.split(':').next().unwrap_or("").to_string();
@@ -324,7 +354,7 @@ pub fn load(file: &str) -> Result<Loaded, String> {
         }
     };
     let _ = lean::trim;
-    Ok(Loaded { src, cut, warnings, prods })
+    Loaded { src, cut, warnings, prods }
 }
 
 /// The first word of a line as `words` splits it ("" for none).

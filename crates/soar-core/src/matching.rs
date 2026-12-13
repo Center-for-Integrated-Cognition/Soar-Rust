@@ -918,6 +918,10 @@ pub mod reorder {
     }
 
     const KC: u32 = 0x8000_0000;
+    type V2 = smallvec::SmallVec<[u32; 2]>;
+    type V4 = smallvec::SmallVec<[u32; 4]>;
+    /// `order_fast` keeps cost buckets only for rules with more conditions than this.
+    const FLAT_MAX: usize = 48;
 
     struct CItem {
         pos: bool,
@@ -931,9 +935,9 @@ pub mod reorder {
         attr_multi: u64,
         simple: bool,
         // per field: an equality test of a constant, and the equality-tested variables
-        cov: [(bool, Vec<u32>); 3],
-        vars: Vec<u32>,
-        req: Vec<u32>,
+        cov: [(bool, V2); 3],
+        vars: V4,
+        req: V4,
         rank_attr: u64,
         rank_val: u64,
     }
@@ -941,18 +945,61 @@ pub mod reorder {
     struct Ctx<'a> {
         vars: crate::kernel::fx::FxMap<&'a str, u32>,
         consts: crate::kernel::fx::FxMap<&'a Sym, u32>,
+        /// (each name's text address and length: the parser shares one copy of each name)
+        at: crate::kernel::fx::FxMap<(usize, usize), u32>,
+        /// (the same, scanned while short)
+        few: Vec<(usize, usize, u32)>,
+        /// (the constants, scanned while short)
+        cfew: Vec<(&'a Sym, u32)>,
     }
 
     impl<'a> Ctx<'a> {
         fn var(&mut self, v: &'a str) -> u32 {
-            if let Some(&k) = self.vars.get(v) {
+            let a = (v.as_ptr() as usize, v.len());
+            if self.few.len() < 48 {
+                if let Some(x) = self.few.iter().find(|x| x.0 == a.0 && x.1 == a.1) {
+                    return x.2;
+                }
+            } else if let Some(&k) = self.at.get(&a) {
                 return k;
             }
-            let n = self.vars.len() as u32;
-            self.vars.insert(v, n);
-            n
+            let k = match self.vars.get(v) {
+                Some(&k) => k,
+                None => {
+                    let n = self.vars.len() as u32;
+                    self.vars.insert(v, n);
+                    n
+                }
+            };
+            if self.few.len() < 48 {
+                self.few.push((a.0, a.1, k));
+                if self.few.len() == 48 {
+                    self.at.extend(self.few.iter().map(|x| ((x.0, x.1), x.2)));
+                }
+            } else {
+                self.at.insert(a, k);
+            }
+            k
         }
         fn konst(&mut self, c: &'a Sym) -> u32 {
+            if self.cfew.len() < 48 {
+                let same = |a: &Sym| match (a, c) {
+                    (Sym::Str(x), Sym::Str(y)) => {
+                        let (x, y) = (x.as_str(), y.as_str());
+                        x.len() == y.len() && (x.as_ptr() == y.as_ptr() || x == y)
+                    }
+                    (a, c) => a == c,
+                };
+                if let Some(x) = self.cfew.iter().find(|x| same(x.0)) {
+                    return KC | x.1;
+                }
+                let n = self.cfew.len() as u32;
+                self.cfew.push((c, n));
+                if self.cfew.len() == 48 {
+                    self.consts.extend(self.cfew.iter().map(|x| (x.0, x.1)));
+                }
+                return KC | n;
+            }
             if let Some(&k) = self.consts.get(c) {
                 return KC | k;
             }
@@ -971,9 +1018,9 @@ pub mod reorder {
     }
 
     /// Whether a test has a constant, and its variables.
-    fn cov_of<'a>(cx: &mut Ctx<'a>, t: &'a Test) -> (bool, Vec<u32>) {
+    fn cov_of<'a>(cx: &mut Ctx<'a>, t: &'a Test) -> (bool, V2) {
         let mut k = false;
-        let mut vs = vec![];
+        let mut vs = V2::new();
         for st in t {
             match st {
                 STest::Var(x) => vs.push(cx.var(x)),
@@ -994,7 +1041,7 @@ pub mod reorder {
     }
 
     fn order_fast(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], roots: Vec<IStr>, bound: Vec<IStr>, rest: Vec<Item>, acc: Vec<Item>) -> Vec<Item> {
-        let mut cx = Ctx { vars: Default::default(), consts: Default::default() };
+        let mut cx = Ctx { vars: Default::default(), consts: Default::default(), at: Default::default(), few: Vec::with_capacity(48), cfew: Vec::new() };
         let dummy = cx.var("");
         let items: Vec<CItem> = rest
             .iter()
@@ -1013,7 +1060,7 @@ pub mod reorder {
                         _ => 1,
                     };
                     let cov = [cov_of(&mut cx, &p.id), cov_of(&mut cx, &p.attr), cov_of(&mut cx, &p.val)];
-                    let mut vars: Vec<u32> = Vec::new();
+                    let mut vars = V4::new();
                     for st in [&p.id, &p.attr, &p.val].into_iter().flat_map(|t| t.iter()) {
                         if let Some(v) = stest_eq_vars(st) {
                             vars.push(cx.var(v));
@@ -1032,7 +1079,7 @@ pub mod reorder {
                         simple,
                         cov,
                         vars,
-                        req: vec![],
+                        req: V4::new(),
                         rank_attr: rk(ac),
                         rank_val: rk(eq_const(&p.val)),
                     }
@@ -1047,8 +1094,8 @@ pub mod reorder {
                     attr_str: false,
                     attr_multi: 1,
                     simple: true,
-                    cov: [(false, vec![]), (false, vec![]), (false, vec![])],
-                    vars: vec![],
+                    cov: [(false, V2::new()), (false, V2::new()), (false, V2::new())],
+                    vars: V4::new(),
                     req: req.iter().map(|v| cx.var(v)).collect(),
                     rank_attr: 0,
                     rank_val: 0,
@@ -1079,7 +1126,7 @@ pub mod reorder {
                 let r = if tb(bs, c.attr) { if c.attr_str { c.attr_multi } else { 1 } } else { 8 };
                 if tb(bs, c.val) { r } else { r * 8 }
             } else {
-                let cov = |f: &(bool, Vec<u32>)| f.0 || f.1.iter().any(|&x| bs[x as usize] || (ron && rset[x as usize]));
+                let cov = |f: &(bool, V2)| f.0 || f.1.iter().any(|&x| bs[x as usize] || (ron && rset[x as usize]));
                 if !cov(&c.cov[0]) {
                     return MAX_COST;
                 }
@@ -1122,28 +1169,48 @@ pub mod reorder {
         };
         // (each condition's cost is kept until a variable it tests becomes bound, so a chunk
         // of thousands of conditions is ordered without costing every condition each step)
-        let mut var_items: Vec<Vec<u32>> = vec![vec![]; nv];
-        for (k, c) in items.iter().enumerate() {
-            let mut add = |v: u32| {
-                if v & KC == 0 && (v as usize) < nv {
-                    let l = &mut var_items[v as usize];
-                    if l.last() != Some(&(k as u32)) {
-                        l.push(k as u32);
-                    }
-                }
-            };
-            add(c.id);
-            add(c.attr);
-            add(c.val);
-            for f in &c.cov {
-                for &v in &f.1 {
-                    add(v);
+        // (flat: the conditions of variable v are var_list[var_at[v]..var_at[v + 1]])
+        let each_var = |c: &CItem, f: &mut dyn FnMut(u32)| {
+            for v in [c.id, c.attr, c.val] {
+                f(v);
+            }
+            for fl in &c.cov {
+                for &v in &fl.1 {
+                    f(v);
                 }
             }
             for &v in &c.req {
-                add(v);
+                f(v);
+            }
+        };
+        let mut var_at: Vec<u32> = vec![0; nv + 1];
+        let mut last: Vec<u32> = vec![u32::MAX; nv];
+        for (k, c) in items.iter().enumerate() {
+            each_var(c, &mut |v| {
+                if v & KC == 0 && (v as usize) < nv && last[v as usize] != k as u32 {
+                    last[v as usize] = k as u32;
+                    var_at[v as usize + 1] += 1;
+                }
+            });
+        }
+        for v in 0..nv {
+            var_at[v + 1] += var_at[v];
+        }
+        let mut var_list: Vec<u32> = vec![0; var_at[nv] as usize];
+        {
+            let mut fill: Vec<u32> = var_at[..nv].to_vec();
+            last.iter_mut().for_each(|x| *x = u32::MAX);
+            for (k, c) in items.iter().enumerate() {
+                each_var(c, &mut |v| {
+                    if v & KC == 0 && (v as usize) < nv && last[v as usize] != k as u32 {
+                        last[v as usize] = k as u32;
+                        var_list[fill[v as usize] as usize] = k as u32;
+                        fill[v as usize] += 1;
+                    }
+                });
             }
         }
+        let var_items = |v: u32| &var_list[var_at[v as usize] as usize..var_at[v as usize + 1] as usize];
         // (the remaining conditions sit in buckets by cost, kept up to date as variables
         // become bound; the rest's order is the conditions' order, and Soar's tie list is
         // that order reversed)
@@ -1154,8 +1221,13 @@ pub mod reorder {
             neg: std::collections::BTreeSet<u32>,
             pos: std::collections::BTreeSet<(Reverse<u64>, Reverse<u64>, Reverse<u32>)>,
         }
+        // (a rule of a few dozen conditions keeps no buckets: each step scans the costs)
+        let flat = items.len() <= FLAT_MAX;
         let mut buckets: std::collections::BTreeMap<u64, Bucket> = Default::default();
         let put = |buckets: &mut std::collections::BTreeMap<u64, Bucket>, k: usize, c: u64| {
+            if flat {
+                return;
+            }
             let b = buckets.entry(c).or_default();
             b.all.insert(k as u32);
             let it = &items[k];
@@ -1166,6 +1238,9 @@ pub mod reorder {
             }
         };
         let take = |buckets: &mut std::collections::BTreeMap<u64, Bucket>, k: usize, c: u64| {
+            if flat {
+                return;
+            }
             if let Some(b) = buckets.get_mut(&c) {
                 b.all.remove(&(k as u32));
                 let it = &items[k];
@@ -1191,20 +1266,62 @@ pub mod reorder {
         let mut out_ix: Vec<usize> = vec![];
         let mut set: Vec<usize> = vec![];
         let mut newly: Vec<u32> = vec![];
-        while let Some((&min_c, b)) = buckets.iter().next() {
+        let mut ties: Vec<usize> = vec![];
+        let mut add: Vec<u32> = vec![];
+        let mut direct: Option<usize>;
+        loop {
+            direct = None;
+            // (the cheapest cost and its conditions, in condition order)
+            ties.clear();
+            let min_c = if flat {
+                let mut m = u64::MAX;
+                for x in 0..items.len() {
+                    if in_rest[x] {
+                        if cc[x] < m {
+                            m = cc[x];
+                            ties.clear();
+                        }
+                        if cc[x] == m {
+                            ties.push(x);
+                        }
+                    }
+                }
+                if ties.is_empty() {
+                    break;
+                }
+                m
+            } else {
+                match buckets.iter().next() {
+                    Some((&c, b)) => {
+                        if b.all.len() > 1 && c <= 1 {
+                            // (as below, from the bucket's own sets)
+                            direct = Some(match b.neg.iter().next_back() {
+                                Some(&x) => x as usize,
+                                None => b.pos.iter().next().unwrap().2 .0 as usize,
+                            });
+                        } else {
+                            ties.extend(b.all.iter().map(|&x| x as usize));
+                        }
+                        c
+                    }
+                    None => break,
+                }
+            };
             // `choose`
-            let k = if b.all.len() == 1 {
-                *b.all.iter().next().unwrap() as usize
+            let k = if let Some(k) = direct {
+                k
+            } else if ties.len() == 1 {
+                ties[0]
             } else if min_c <= 1 {
                 // (the first negation in the tie list, else its positive condition of the
                 // greatest canonical rank)
-                match b.neg.iter().next_back() {
-                    Some(&x) => x as usize,
-                    None => b.pos.iter().next().unwrap().2 .0 as usize,
+                match ties.iter().rev().find(|&&x| !items[x].pos) {
+                    Some(&x) => x,
+                    None => *ties.iter().max_by_key(|&&x| (items[x].rank_attr, items[x].rank_val, x)).unwrap(),
                 }
             } else {
                 set.clear();
-                set.extend(b.all.iter().rev().map(|&x| x as usize));
+                set.extend(ties.iter().rev().copied());
                 let mut acc: Option<(usize, u64)> = None;
                 for &me in &set {
                     // (the cheapest other condition once this one's variables are bound: the
@@ -1217,14 +1334,14 @@ pub mod reorder {
                         if !bset[v as usize] {
                             bset[v as usize] = true;
                             newly.push(v);
-                            for &x in &var_items[v as usize] {
+                            for &x in var_items(v) {
                                 aff[x as usize] = stamp;
                             }
                         }
                     }
                     let mut m = MAX_COST + 1;
                     for &v in &newly {
-                        for &x in &var_items[v as usize] {
+                        for &x in var_items(v) {
                             let x = x as usize;
                             if x != me && in_rest[x] && done[x] != stamp {
                                 done[x] = stamp;
@@ -1236,15 +1353,23 @@ pub mod reorder {
                         if set.iter().any(|&t| t != me && aff[t] != stamp) {
                             m = min_c;
                         } else {
-                            'scan: for (&c, bk) in buckets.iter() {
-                                if c >= m {
-                                    break;
+                            if flat {
+                                for x in 0..items.len() {
+                                    if in_rest[x] && cc[x] < m && x != me && aff[x] != stamp {
+                                        m = cc[x];
+                                    }
                                 }
-                                for &x in bk.all.iter() {
-                                    let x = x as usize;
-                                    if x != me && aff[x] != stamp {
-                                        m = c;
-                                        break 'scan;
+                            } else {
+                                'scan: for (&c, bk) in buckets.iter() {
+                                    if c >= m {
+                                        break;
+                                    }
+                                    for &x in bk.all.iter() {
+                                        let x = x as usize;
+                                        if x != me && aff[x] != stamp {
+                                            m = c;
+                                            break 'scan;
+                                        }
                                     }
                                 }
                             }
@@ -1282,7 +1407,8 @@ pub mod reorder {
                 gcount[group[k] as usize] -= 1;
             }
             out_ix.push(k);
-            let add: Vec<u32> = items[k].vars.iter().copied().filter(|&v| !bset[v as usize]).collect();
+            add.clear();
+            add.extend(items[k].vars.iter().copied().filter(|&v| !bset[v as usize]));
             for &v in &add {
                 bset[v as usize] = true;
             }
@@ -1302,7 +1428,7 @@ pub mod reorder {
             } else {
                 stamp += 1;
                 for &v in &add {
-                    for &x in &var_items[v as usize] {
+                    for &x in var_items(v) {
                         let x = x as usize;
                         if in_rest[x] && done[x] != stamp {
                             done[x] = stamp;
@@ -1316,7 +1442,7 @@ pub mod reorder {
                     }
                 }
             }
-            blist.extend(add);
+            blist.extend_from_slice(&add);
         }
         let mut slots: Vec<Option<Item>> = rest.into_iter().map(Some).collect();
         let mut acc = acc;
@@ -1371,8 +1497,17 @@ pub mod reorder {
         (t, keep)
     }
 
-    /// `place_field` with the saved tests updated in place.
-    fn place_field_mut(bound: &[IStr], saved: &mut Vec<(Term, STest)>, t: Test) -> Test {
+    /// A term's hash (never 0), for a quick filter before comparing terms.
+    fn term_key(t: &Term) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = crate::kernel::fx::FxHasher::default();
+        t.hash(&mut h);
+        h.finish() | 1
+    }
+
+    /// `place_field` with the saved tests updated in place (`keys` = each saved test's
+    /// term and referent keys, 0 for no referent).
+    fn place_field_mut(bound: &[IStr], saved: &mut Vec<(Term, STest)>, keys: &mut Vec<(u64, u64)>, t: Test) -> Test {
         if saved.is_empty() {
             return t;
         }
@@ -1380,6 +1515,7 @@ pub mod reorder {
             None => return t,
             Some(e) => e,
         };
+        let ek = term_key(&e);
         let mut t = t;
         let add = |t: &mut Test, x: STest| {
             if !t.contains(&x) {
@@ -1389,6 +1525,11 @@ pub mod reorder {
         // 0 keep, 1 add as is, 2 add with the referent swapped (inverted relation)
         let mut i = 0;
         while i < saved.len() {
+            let (svk, rfk) = keys[i];
+            if svk != ek && rfk != ek {
+                i += 1;
+                continue;
+            }
             let (sv, st) = &saved[i];
             let how = match st {
                 STest::Rel(_, rf) | STest::LtiRel(_, rf) => {
@@ -1413,6 +1554,7 @@ pub mod reorder {
                 continue;
             }
             let (sv, st) = saved.remove(i);
+            keys.remove(i);
             match (how, st) {
                 (2, STest::Rel(r, _)) => add(&mut t, STest::Rel(rel_inv(r), sv)),
                 (2, STest::LtiRel(b, _)) => add(&mut t, STest::LtiRel(b, sv)),
@@ -1424,9 +1566,19 @@ pub mod reorder {
 
     /// `restore`.
     pub fn restore(saved: Vec<(Term, STest)>, ps: Vec<(usize, Pat)>) -> Vec<(usize, Pat)> {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(ps.len());
         let mut bound: Vec<IStr> = vec![];
         let mut saved = saved;
+        let mut keys: Vec<(u64, u64)> = saved
+            .iter()
+            .map(|(sv, st)| {
+                let rk = match st {
+                    STest::Rel(_, rf) | STest::LtiRel(_, rf) => term_key(rf),
+                    _ => 0,
+                };
+                (term_key(sv), rk)
+            })
+            .collect();
         for (i, p) in ps {
             let push_vars = |bound: &mut Vec<IStr>, t: &Test| {
                 for s in t {
@@ -1435,11 +1587,11 @@ pub mod reorder {
                     }
                 }
             };
-            let it = place_field_mut(&bound, &mut saved, p.id);
+            let it = place_field_mut(&bound, &mut saved, &mut keys, p.id);
             push_vars(&mut bound, &it);
-            let at = place_field_mut(&bound, &mut saved, p.attr);
+            let at = place_field_mut(&bound, &mut saved, &mut keys, p.attr);
             push_vars(&mut bound, &at);
-            let vt = place_field_mut(&bound, &mut saved, p.val);
+            let vt = place_field_mut(&bound, &mut saved, &mut keys, p.val);
             push_vars(&mut bound, &vt);
             out.push((i, Pat { id: it, attr: at, val: vt, acc: p.acc, goal: p.goal }));
         }

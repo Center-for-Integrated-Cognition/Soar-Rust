@@ -16,9 +16,9 @@ use crate::syntax::*;
 /// Where each variable of a rule is first bound: (condition index in network order, field).
 /// `reorder_action_list`: repeatedly take the first remaining action whose identifier (and
 /// function calls' arguments) are bound by the LHS or by actions already taken.
-fn rhs_action_order(acts: &[Action], mut bound: std::collections::HashSet<String>) -> Vec<usize> {
+fn rhs_action_order(acts: &[Action], mut bound: crate::kernel::fx::FxSet<String>) -> Vec<usize> {
     use crate::rhs::rval_vars;
-    let call_ok = |bound: &std::collections::HashSet<String>, r: &RVal| match r {
+    let call_ok = |bound: &crate::kernel::fx::FxSet<String>, r: &RVal| match r {
         RVal::Call(..) => rval_vars(r).iter().all(|v| bound.contains(v)),
         _ => true,
     };
@@ -42,15 +42,15 @@ fn rhs_action_order(acts: &[Action], mut bound: std::collections::HashSet<String
     out
 }
 
-fn var_locations(conds: &[(Option<usize>, Cond)]) -> Vec<(String, usize, u8)> {
-    let mut out: Vec<(String, usize, u8)> = vec![];
+fn var_locations(conds: &[(Option<usize>, Cond)]) -> Vec<(crate::sym::IStr, usize, u8)> {
+    let mut out: Vec<(crate::sym::IStr, usize, u8)> = vec![];
     for (k, (_, c)) in conds.iter().enumerate() {
         if let Cond::Pos(p) = c {
             for (f, t) in [(0u8, &p.id), (1, &p.attr), (2, &p.val)] {
                 for st in t {
                     if let STest::Var(v) = st {
-                        if !out.iter().any(|x| x.0 == *v) {
-                            out.push((v.clone().to_string(), k, f));
+                        if !out.iter().any(|x| crate::sym::str_eq(&x.0, v)) {
+                            out.push((v.clone(), k, f));
                         }
                     }
                 }
@@ -65,10 +65,10 @@ fn var_letter(v: &str) -> u8 {
 }
 
 impl Kernel {
-    fn compile_rv(&mut self, r: &RVal, locs: &[(String, usize, u8)], n: usize, unbound: &mut Vec<String>) -> RhsV {
+    fn compile_rv(&mut self, r: &RVal, locs: &[(crate::sym::IStr, usize, u8)], n: usize, unbound: &mut Vec<String>) -> RhsV {
         match r {
             RVal::Sym(s) => RhsV::Sym(self.syms.intern(s)),
-            RVal::Var(v) => match locs.iter().find(|x| x.0 == *v) {
+            RVal::Var(v) => match locs.iter().find(|x| crate::sym::str_eq(&x.0, v)) {
                 Some((_, k, f)) => RhsV::Loc((n - 1 - k) as u32, *f),
                 None => {
                     let i = match unbound.iter().position(|x| x == v) {
@@ -129,7 +129,8 @@ impl Kernel {
                 PrefKind::NumericIndiff => BINARY_INDIFFERENT,
             }
         };
-        let calls: Vec<RVal> = if p.acts.iter().any(|a| matches!(a, Action::Cmd(ws) if ws.is_empty() || (cfg!(feature = "epmem") && ws[0] == "epmem"))) {
+        let special = |w: &str| ["interrupt", "force-learn", "dont-learn", "link-stm-to-ltm"].contains(&w);
+        let calls: Vec<RVal> = if p.acts.iter().any(|a| matches!(a, Action::Cmd(ws) if ws.is_empty() || (cfg!(feature = "epmem") && ws[0] == "epmem") || !ws.iter().find(|w| !w.is_empty()).is_some_and(|w| special(w)))) {
             crate::parse::prod_meta(&p.name).calls
         } else {
             vec![]
@@ -143,7 +144,7 @@ impl Kernel {
             }
             cis[k] = ci;
         }
-        let lhs_bound: std::collections::HashSet<String> = locs.iter().map(|x| x.0.clone()).collect();
+        let lhs_bound: crate::kernel::fx::FxSet<String> = locs.iter().map(|x| x.0.to_string()).collect();
         for k in rhs_action_order(&p.acts, lhs_bound) {
             let a = &p.acts[k];
             let ci = cis[k];
@@ -193,6 +194,12 @@ impl Kernel {
                         actions.push(RAction::Call(RhsV::Call(ws[0].clone(), vec![a])));
                     } else if ws.iter().find(|w| !w.is_empty()).map(|w| w.as_str()) == Some("interrupt") {
                         actions.push(RAction::Call(RhsV::Call("interrupt".into(), vec![])));
+                    } else if let Some(c @ RVal::Call(f, _)) = calls.get(ci - 1).filter(|c| matches!(c, RVal::Call(f, _) if f == "cmd")) {
+                        // (a command run for its effect: `CmdRhsFunction`, its result dropped)
+                        let _ = f;
+                        let c = self.compile_rv(c, &locs, n, &mut unbound);
+                        let quiet = RhsV::Sym(self.syms.intern(&SSym::Str("\u{6}".into())));
+                        actions.push(RAction::Call(RhsV::Call("write".into(), vec![quiet, c])));
                     } else if ws.len() == 3 && ws[0] == "link-stm-to-ltm" {
                         let v = ws[1].trim_start_matches('<').trim_end_matches('>').to_string();
                         if let Some(k) = crate::lean::to_nat(&ws[2]) {
@@ -205,6 +212,7 @@ impl Kernel {
             }
         }
         let sname = self.syms.intern(&SSym::Str(crate::sym::IStr::from(p.name.clone())));
+        actions.shrink_to_fit();
         let declared_support = match p.support {
             Some(true) => 1,
             Some(false) => 2,
@@ -453,6 +461,18 @@ impl Kernel {
                 // a stop after the current phase, without a kernel reason)
                 self.sml_interrupt = true;
                 return NIL;
+            }
+            // `ExecRhsFunction`: the host's function, given the other arguments run together
+            "exec" if !args.is_empty() => {
+                let text = |k: &Self, a: Sym| match k.syms.sym(a) {
+                    SSym::Str(t) => t.to_string(),
+                    x => x.to_soar(),
+                };
+                let name = text(self, args[0]);
+                let arg: String = args[1..].iter().map(|a| text(self, *a)).collect();
+                let r = self.ext_rhs.clone().and_then(|h| (h.borrow_mut())(&name, &arg));
+                let r = r.unwrap_or_else(|| format!("Error: Nobody was registered to implement rhs function {}", name));
+                return self.syms.intern(&SSym::Str(crate::sym::IStr::from(r)));
             }
             "halt" => {
                 self.system_halted = true;

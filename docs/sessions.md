@@ -719,3 +719,95 @@ Debug env (Rust and /tmp/soarsrc Soar build): KMSC=DC, DBGTT=tt, DBGAM, KORD=pro
 - Run-time memory with chunking: `EField` (an explained condition's field tests) is a SmallVec with one test inline (was a Vec: 3 heap blocks of capacity 4 per condition). kenken-4-5 original, CLI `chunk always; run 3000`: heap peak 27 -> 15.6 MB, process peak 36 -> 24 MB. Chunk sets 151/152 x2, RL 151/151.
 - Families, chunk always, merge-justifications on (results-families-chunk-2026-12-11-mem.jsonl, build 1d7eb80): 124/124 same behaviour; kernel time 0.90x Soar (original 0.85, world-lean 0.94), process CPU 0.61x, peak memory 1.18x (original 1.05, world-lean 1.33). Outliers rerun on 4b0eb19 (…-mem-outliers.jsonl): kenken-6-2 world-lean 268 -> 192 MB (Soar 170), kenken-6-1 249 -> 185 (152). World-lean's extra ~8 MB: the 876-rule library load (heap peak 7 MB; the rest is allocator/code pages; MIMALLOC_PURGE_DELAY=0 gives -2 MB at a time cost).
 - Release 0.0.2 built with PGO (Dec 11 ~15:40 UTC): soar-lite-0.0.2-{linux-x86_64.tar.gz,windows-x86_64.zip} and soar-rust-0.0.2-{…} in /mnt/project-files/soar-lite/release/. pgo.sh takes PGO_FEAT/PGO_CHUNK; Soar-Rust trains its own build with learning on (skipping towers-of-hanoi-recursive and graph-search, which run for many minutes with learning on, Soar 9.6.6 included). Smoke: release Linux soar-lite runcmp '^(rhs|explore)' 126/126; release soar-rust chunk 151/152, RL 151/151; Python modules report their versions. Windows binaries untested here (Wine crashes in the container).
+
+## 2026-12-11 (follow-ups 1: docs)
+- README.md describes both products (features, builds, the merge-justifications setting,
+  Soar-Rust speed/memory numbers and check rows). PLAN.md: phase 16 (tuning + 0.0.2) and the
+  follow-up list (docs, load speed, memory, SVS).
+- Release READMEs: the scope paragraph is per product (`#L `/`#R ` line markers, picked by the
+  build scripts' sed); the 0.0.2 archives were built before this fix.
+
+## 2026-12-11 (follow-ups 2-4: load speed, memory, SVS)
+- Load speed (da59121): content keys by a folded-multiply 128-bit hasher (`fx::Key128`, was
+  SipHash per char: 14% of BW-RL load), `order_fast` scans costs for rules of <= 48 conditions
+  instead of keeping BTree buckets (KORDCHK=1 clean on chunk, justfuzz, fuzz, rhs, explore sets),
+  one body key per parsed rule, byte-wise brace scan. BW-RL load 5.30G -> 3.97G instructions
+  (Soar 1.88G); world-lean water-jug 414M -> 393M (Soar 151M). The rest is spread over the
+  loader's passes (expand, symbol_order, parse, Soar-order reorder + kernel build, output pass);
+  closing it needs the single-pass loader. Check set, trace-3 sweep (3,192/3,194) at baseline.
+- Memory: chunking leaked explanation identities (`Ebc::ids` grew by two per substate and one per
+  explained identity; Soar frees them by reference count). `ebc_maybe_gc_identities` (between
+  decisions, when the live count doubles): marks identities referenced by live WMEs
+  (`ss_ident`), live prefs (`PrefEbc` idents and RHS funcs), live insts (`ec`, NCCs), the
+  identity map and the dirty list, plus joined/merged closure; the rest go on `free_ids`.
+  KEBCGC=0 off, KEBCGC=stress every decision (chunk3/chunkp 151/152, RL 151/151 stressed).
+  blocks-world-operator-subgoaling-relevant original: 171 MB -> 33 MB (Soar 31); flat 11.6 MB
+  over 500-3000 CLI decisions. Families chunk always rerun (/tmp/fam-gc.jsonl, machine busy so
+  times noisy): 124/124 same, peak memory 1.12x (original 0.98, world-lean 1.27).
+- SVS: kernel/svs/cli.rs: the `svs` proxy tree (root, states, scene, world/nodes, properties,
+  sgel, draw, clear, filters/commands tables from kernel/svs/tables.rs, connect/disconnect
+  viewer; `help`/`dir`), table_printer, world transforms as `to_prs` (polar decomposition +
+  Eigen's quaternion), svs_query (`scene::parse_query`) for SML (`svs_query` in soar-sml) and
+  Python (`Agent.SVSQuery`), and the viewer (`drawer`: TCP port or Unix socket, the same lines
+  as Soar's, node changes before a node is attached unannounced). tools/svscli/svsclicmp.py:
+  80/80 svs commands, the viewer stream (66 lines) and query replies identical.
+- Found: in Soar-Rust (and Soar-Lite) a `run` inside a sourced file is not executed (the output
+  pass replays command output; soar-lean semantics). John chose to match Soar (next entry).
+
+## 2026-12-11 (source runs a file's commands in order)
+- John (12:27 PM ET): a sourced file's `run`/`print` must execute, as in Soar. A file (or a file
+  it sources) holding a command that acts on the agent (run and its aliases, print, init-soar,
+  stats, preferences, matches/firing-counts, wm add/remove, a `soar` setting query, ...) is now
+  sourced command by command (`seq_file`): the rules and settings between two such commands load
+  as one part through the whole-file loader (`loader::with_override` gives the part's lines,
+  line numbers kept, earlier pushd/cd kept), then the command runs (trace to the print stream,
+  result after the marks so far, as Soar's CLI). Files without such commands load as before.
+- Fixed on the way (also for a plain second `source`): its settings (`srand`, `decide ...`,
+  `soar max-elaborations` etc.) now act as typed; `excise` of a rule an earlier source loaded
+  removes it; a rule duplicating one already loaded under another name is ignored (it was added);
+  the newline after a file follows Soar's single counter (`m_NumProductionsSourced`, cleared as
+  each file ends); `run`/`smem` unknown options say "No such option: x".
+- Reproduced Soar 9.6.6 defect: `init-soar` inside a sourced file restores the result so far with
+  `ostringstream::str(old)`, so its message and what follows overwrite that result from the
+  start (leftover tail shown after the summary).
+- tools/srccmp/srccmp.py: 20 cases (nested, pushd, errors, init-soar, settings, aliases, smem,
+  multi-attributes, duplicates) identical to Soar 9.6.6 in both builds.
+- Soar rejects production names its lexer does not read as symbols (identifiers such as `p1`,
+  numbers, variables): "Expected symbol for production name". John (12:52 PM ET) chose to match
+  Soar: `parse::soar_name_ok` in parse_block (soar-lean accepts them; no test file uses one:
+  parsecmp unchanged). srccmp 23/23; check set, clicmp, trace-3 sweep at baseline.
+- John (1:09 PM ET): a sourced file's multi-attributes declarations should apply to all its rules
+  (on by default in a release, off for comparisons). `production optimize-attribute
+  --whole-file on|off` (alias `multi-attributes --whole-file`), Agent::ma_first, env KMAFIRST=0
+  default off; comparers set KMAFIRST=0 next to KJMERGE=0, benchmarks keep it on. In a file
+  sourced in parts (run/print...), it covers each part; the switch itself acts where it stands.
+- Sourced settings lines that fail in Soar now fail here too and stop the source where they stand
+  (rules after them are not loaded): unknown commands, bad `decide`/`soar`/`smem`/
+  `multi-attributes` options and values (and `chunk`/`epmem`/`rl`/`wm activation` in Soar-Rust).
+  `src_executes` tries such a line on a scratch agent; an error there sends the file down the
+  command-by-command path, where the line runs on the real agent and reports Soar's message.
+  Also: `soar max-*` values read with atoi as Soar does ("5x" = 5, "x"/-3 = 0 for
+  max-elaborations), `srand x` = seed 0, decide's unknown options say "No such option: x" plus
+  Soar's usage line, and `soar max-elaborations -3` no longer recurses forever (stack overflow:
+  a negative number was taken for an option). srccmp 37/37 both builds; check set, clicmp,
+  trace-3 sweep at baseline; load cost +0.3%.
+- Load speed round 2 (BW-RL load 3.96G -> 3.65G instructions, world-lean water-jug 405M ->
+  375M; Soar 1.88G / 151M; BW-RL 0.35 s CPU vs Soar 0.14 s): the output pass finds each parsed
+  rule by a key of its raw bytes (no char conversion), the parser's body key travels with the
+  rule (`SrcText.1`, used by PmRule and the duplicate check), Fx hashing for the symbol interner
+  and rule metadata, sized token and block buffers. Remaining: parse ~33% (char-based tokenizer,
+  String tokens), Soar condition order ~35% (spec-style strip/order/restore on Pat values), Rete
+  build ~17%.
+
+- 2026-12-11 (load speed 2b): parser tokens Tok::Var/Sym hold interned IStr (const_of_i); BW-RL load 3.65G -> 3.50G instr, world-lean water-jug 368M. All standing checks at baseline (sweep 858/860, 1167, 1167; clicmp 674 both builds; srccmp 37/37).
+- 2026-12-11 (load speed 2c): IStr equality compares short names in line (sym::str_eq, also kernel compile/var_locations/unconnected_roots); reorder Ctx maps names by text address and scans short lists; restore filters saved tests by term hash; gp expansion and fresh variables without format!; env_flag without a SipHash map; kadd_with hands a text-kept rule's conditions to the kernel (no clone). BW-RL load 3.50G -> 3.05G instr (Soar 1.88G), world-lean water-jug 368M -> 352M (Soar 151M). All standing checks at baseline (chunkp 150 once under load, 151 on rerun).
+- 2026-12-11 (load speed 2d): order_fast keeps each variable's conditions in one flat list and reuses its step buffer; parse_attr_group appends to the caller's list (SmallVec attrs/values); parse_simple returns a Test (no Vec per test); kernel var_locations holds IStr, rhs_action_order an FxSet. BW-RL load 3.05G -> 2.74G instr (Soar 1.88G), world-lean water-jug 352M -> 334M (Soar 151M). Checks at baseline; chunkp's ltm-links can differ only when run beside other smem programs (passes alone, 6/6).
+- 2026-12-11 (memory, John chose "move to memory gaps"): count-in-substate gap is gone on the current build (families: Rust 0.44x/0.53x Soar peak); kenken world-lean gap = fixed ~9 MB from load + allocator. BW-RL load peak 56.6 -> 45.4 MB (Soar 20): gp expansion streamed (each_block: gp-only text scanned per generated sp; mixed text scanned in pieces when that gives the whole expansion's block keys), parsed rules' cond/action vectors shrunk, kernel actions shrunk, PInfo depths as Box<[u32]>. Checks at baseline (srccmp 36/37 once, 37/37 on 5 reruns).
+- 2026-12-11 (memory 2): John chose to leave held parsed rules unpacked (packing: -5.5 MB peak, +15% load time; patch in project files soar-lite/pack-held-conds.patch). After a source: kernel nodes/prods/pinfo and pm shrink to fit; source pass's duplicate index freed. BW-RL live heap after load 23.4 -> 18.5 MB (glibc DHAT; Soar process 20 MB total). Checks at baseline.
+- 2026-12-11 (THOR-Soar, John: "I want to be able run this with Thor-Soar"): THOR-Soar's repo (Center-for-Integrated-Cognition/THOR-Soar) is private and not reachable from the session yet; it drives Soar through pysoarlib (public), so the Python module now covers what pysoarlib uses. soar-py: the agent can run in another Python thread (pyclass no longer unsendable; a run releases the GIL; the kernel is entered by one thread at a time, reentrant for handlers; embed::Io is behind a Mutex (IoCell) so input, output reads and stops work from other threads). sml.py: AddOutputHandler/RemoveOutputHandler, output notification, UnregisterForRunEvent, agent events (created/destroyed/before+after init-soar), input-link Refresh after init-soar (Io::reinit clears client ids; the client re-adds its tree), Kernel.AddRhsFunction for (exec ...) (kernel ext_rhs), GetLastCommandLineResult (Cli::last_err), Identifier.Create*WME, element Update/DestroyWME/Convert*, SetAutoCommit, CreateRemoteConnection gives HadError, python/Python_sml_ClientInterface.py shim (also in the Linux release). Kernel/CLI fixes found on the way, both builds: `soar stop`/StopSelf stops at the end of the run's step (Soar's sml_STOP_AFTER_DECISION_CYCLE; was after the phase) and such a run ends "completed" (no "Run stopped (interrupted)."); a standalone (cmd ...) action now runs its command (was ignored); init-soar's new top-state trace goes to a host's print event. soar-sml clears the client's id map on init-soar. Check: tools/thor/thorcmp.py (thor-mini.soar via thordrive.py: connector, run in pysoarlib's thread, stop from the connector, full_init, SVS distance): Soar-Rust in-process, soar-sml remote and Soar remote all identical to Soar 9.6.6 in-process (139 lines). Standing checks at baseline (sweep 858/860, 1167, 1167; clicmp 674 both; srccmp 37/37; pycmp SAME; chunkp/srccmp dip only when run under load).
+- 2026-12-11 (comparison vs Soar 9.6.6, John asked for correctness, timing and memory): write-up in a Claude Doc. All check sets at baseline; families 126/126 (learning off) and 124/124 (on) same, release agents 36/36 same. Kernel time 0.80x (families off), 0.95x (on), 0.86x (release agents >= 50 ms); run memory 0.88x-1.12x; load of large rule sets still behind (BW-RL 0.26 s / 46 MB vs 0.14 s / 20 MB). agentscmp.py: PEAK=helper measures peak RSS with tools/bench/peak.c (fork/exec/wait4 ru_maxrss), memory = max over reps. The Windows Python module change (pyo3 generate-import-lib) is held while John paused that work (patch in project files soar-lite/windows-pyo3-importlib.patch).
+- 2026-12-11 (release 0.0.3, John: "Generate all four Rust versions"): version 0.0.3; Windows zips now hold the Python module (python\soarlite\_soarlite.pyd built with pyo3 generate-import-lib, needs 64-bit Python 3.8+; plus sml.py and Python_sml_ClientInterface.py), both READMEs say how to use it with pysoarlib. Four PGO archives built by the /tmp/rel.sh sequence, copied to project files soar-lite/release/.
+- 2026-12-12 (Soar-Lite vs Soar-Rust, John asked for speed and memory on Soar-Lite tasks; section added to the comparison doc): 0.0.3 release binaries. Families learning off, the 118 runs where Soar-Lite = Soar (RL families excluded): Rust/Lite kernel 0.99 (runs >= 50 ms), process 1.02, memory 1.02, behaviour same 118/118. Release agents (31 in scope): kernel 1.00 after dividing by each pass's Soar time (Soar drifted 9%), memory 1.07 = fixed ~0.6 MB extra, visible only on 6-9 MB agents. Load identical for both builds. Raw agent data in tools/bench/results-release-agents-2026-12-12-{lite,rust}.jsonl.
+- 2026-12-13 (memory, John: "anything you can do to bring down the memory cost of Soar rust?"): Soar-Rust's fixed cost over Soar-Lite is ~0.25 MB of code (bare-agent heap the same); the 0.6-1.3 MB seen on small release agents is chunking at work (15 agents set chunk always in _firstload.soar; Soar-Lite ignores it). Real gap = loading large rule sets. A first load now streams: once a file has shown 256 rules, the agent (kernel + settings, small before a first load) is saved and each further rule goes to the kernel as it is parsed (Agent::stream_first_load/stream_add, parse::parse_file_stream); a name given twice, a parse error or smem commands that read the rules put the agent back and take the whole-file path; smaller files keep the whole-file path (parse::dedup_prods = parse_file's replacement/duplicate rules on the held list). KNOSTREAM=1 off, KSTREAMALL=1 streams every first load (test). BW-RL load peak 46.2 -> 34.9 MB (Soar 20.4), load time unchanged. All standing checks at baseline, also with KSTREAMALL=1 (sweep, srccmp, clicmp). John: stop producing Soar-Lite release builds; keep it as a compile-time option.
+- 2026-12-13 (token counts, John chose "table plus live debugger chart"): `stats --track/--stop-track/--cycle/--cycle-csv/--sort` as Soar 9.6.6 (rows identical to 9.6.6 on water-jug-look-ahead; sort ties as sqlite's index order) with a Soar-Rust tokens column (live Rete tokens = Kernel::live_tokens, the token store's live slots, free to read). soar-sml now serves client RHS functions (register_for_event rhs-user-function + name; `event` call with function/value, the response's result): (exec) over a remote connection matches Soar 9.6.6 (tools/sml/rhscmp.py). `stats --graph FN|off`: after each decision cycle the token count goes to the host's RHS function FN as `addvalue <dc> <dc> tokens 1 <n>` (the Java debugger's RHS Bar Chart View; also Python AddRhsFunction handlers); off costs one Option check per cycle. Checked in the Java debugger under Xvfb: the 9.6.6 release does not ship JFreeChart, so the chart view fails to load; with jfreechart 1.0.9 + jcommon 1.0.12 + jfreechart-swt 1.0.9 (1.0.13 breaks SWTGraphics2D) on the classpath it graphs the tokens. Release launch scripts use tools/release/jfree.sh's jars (jfree/, LGPL) when present. All standing checks at baseline; thorcmp same.
+- 2026-12-13 (John: a Soar-Rust build to share with CIC, not an official release): version 0.0.4, Soar-Rust only, Linux + Windows (PGO, jfree/ chart jars). Release README now ends with tools/release/GUIDE-rust.txt (how it connects: soar-sml for the debugger and any SML client's remote connection, in-process Python incl. pysoarlib, CLI; caveats: tie-order differences, merge-justifications and multi-attributes --whole-file on by default, own smem/epmem file format (not SQLite), load time/memory on large rule sets, soar-sml listens on all interfaces, unsigned Windows programs, Windows chart launch untested). Launch scripts named per product. Smoke test of the Linux archive: thorcmp all same, rhscmp same.

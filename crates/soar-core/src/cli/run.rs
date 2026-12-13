@@ -108,6 +108,9 @@ impl Agent {
                 _ => None,
             };
             let a = long.unwrap_or(a.as_str());
+            if let Some(l) = a.strip_prefix("--") {
+                return Err(format!("No such option: {}", l));
+            }
             if let Some(f) = a.strip_prefix('-') {
                 if f.parse::<i64>().is_ok() {
                     return Err("Count must be positive.".into());
@@ -124,7 +127,7 @@ impl Agent {
                         }
                         's' | 'u' | 'n' | 'g' => {}
                         'f' => count = None,
-                        _ => return Err(format!("Invalid option: {}", a)),
+                        _ => return Err(format!("No such option: {}", c)),
                     }
                 }
             } else {
@@ -166,7 +169,14 @@ impl Agent {
         self.out_nil = 0;
         self.pending_out = false;
         self.hook(RunEv::Start);
+        // (a stop the host or `soar stop` asked for ends the run as completed: SML's
+        // `sml_STOP_AFTER_DECISION_CYCLE` interrupt)
+        let mut requested = false;
         while k < n {
+            if std::mem::take(&mut self.stop_pending) {
+                self.k.stop_soar = true;
+                requested = true;
+            }
             if self.k.system_halted || self.k.stop_soar {
                 break;
             }
@@ -230,9 +240,12 @@ impl Agent {
             tail = "\nAn agent halted during the run.";
         } else if self.k.stop_soar {
             self.simple_xml("Interrupt received.");
-            tail = "\nRun stopped (interrupted).";
+            if !requested {
+                tail = "\nRun stopped (interrupted).";
+            }
         }
         self.k.stop_soar = false;
+        self.stop_pending = false;
         self.k.reason_for_stopping.clear();
         // (`AgentSML::FireRunEvent(smlEVENT_AFTER_RUN_ENDS)` sends the XML trace)
         self.xml_flush();
@@ -351,8 +364,21 @@ impl Agent {
             if fc - m.start_fire > m.fire.0 {
                 m.fire = (fc - m.start_fire, dc0);
             }
+            let (dwm, dfire) = (wc - m.start_wm, fc - m.start_fire);
             m.start_wm = wc;
             m.start_fire = fc;
+            // (`stats --track`: a cycle already in the table, after init-soar, is not stored
+            // again, as Soar's insert under the same key fails)
+            if let Some(t) = &mut self.track {
+                let us = ((self.timer_kernel - self.track_t0).max(0.0) * 1e6) as u64;
+                t.entry(dc0).or_insert([us, dwm, dfire, self.k.live_tokens()]);
+            }
+            self.track_t0 = self.timer_kernel;
+            if let Some(f) = &self.graph_fn {
+                if let Some(h) = self.k.ext_rhs.clone() {
+                    let _ = (h.borrow_mut())(f, &format!("addvalue {} {} tokens 1 {}", dc0, dc0, self.k.live_tokens()));
+                }
+            }
             // (`output_link_changed`: an element added on the output link since the last
             // output phase)
             let out = self.output_wmes();
@@ -459,6 +485,17 @@ impl Agent {
                     } else {
                         None
                     };
+                    // (a `cmd` action on its own: the command runs, and what it gives is dropped)
+                    if matches!(vs.first(), Some(crate::sym::Sym::Str(t)) if t == "\u{6}") {
+                        if let Some(crate::sym::Sym::Str(t)) = vs.get(1) {
+                            if let Some(c) = t.strip_prefix('\u{2}') {
+                                let saved = std::mem::take(&mut self.out);
+                                let _ = self.execute(c);
+                                self.out = saved;
+                            }
+                        }
+                        continue;
+                    }
                     // (`output agent-writes off` silences `write`, not the functions' messages)
                     let is_msg = matches!(vs.first(), Some(crate::sym::Sym::Str(t)) if t.starts_with('\u{1}') || t.starts_with('\u{5}'));
                     if !self.output_params.agent_writes && !is_msg {

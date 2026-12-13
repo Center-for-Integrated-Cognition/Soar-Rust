@@ -1,0 +1,16 @@
+# Downloads
+
+Builds handed out for testing and experimenting. None of these is an official Soar release.
+Each archive unpacks to one folder (SoarLite or SoarRust) with its own README.txt.
+
+| Version | Build | Linux x86-64 | Windows x86-64 | Notes |
+|---|---|---|---|---|
+| 0.0.4 | Soar-Rust | [tar.gz](soar-rust-0.0.4-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.4-windows-x86_64.zip) | Preview shared with CIC. README with how it connects to other programs and its differences from 9.6.6: [soar-rust-0.0.4-README.txt](soar-rust-0.0.4-README.txt). Debugger chart jars (jfree/) included. |
+| 0.0.3 | Soar-Rust | [tar.gz](soar-rust-0.0.3-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.3-windows-x86_64.zip) | Windows zip gains the Python module. |
+| 0.0.3 | Soar-Lite | [tar.gz](soar-lite-0.0.3-linux-x86_64.tar.gz) | [zip](soar-lite-0.0.3-windows-x86_64.zip) | Last Soar-Lite build (Soar-Lite stays a compile-time option). |
+| 0.0.2 | Soar-Rust | [tar.gz](soar-rust-0.0.2-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.2-windows-x86_64.zip) | |
+| 0.0.2 | Soar-Lite | [tar.gz](soar-lite-0.0.2-linux-x86_64.tar.gz) | [zip](soar-lite-0.0.2-windows-x86_64.zip) | |
+| 0.0.1 | Soar-Lite | [tar.gz](soar-lite-0.0.1-linux-x86_64.tar.gz) | [zip](soar-lite-0.0.1-windows-x86_64.zip) | First debugger build. |
+
+All builds use profile-guided optimization. They are made with `tools/release/build-linux.sh`
+and `tools/release/build-win.sh` (`PRODUCT=rust` for Soar-Rust).
