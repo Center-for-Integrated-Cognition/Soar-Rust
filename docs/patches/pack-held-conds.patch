@@ -1,0 +1,232 @@
+diff --git a/crates/soar-core/src/cli/mod.rs b/crates/soar-core/src/cli/mod.rs
+index 942a8ab..9a90a95 100644
+--- a/crates/soar-core/src/cli/mod.rs
++++ b/crates/soar-core/src/cli/mod.rs
+@@ -596,9 +596,23 @@ impl Agent {
+     /// Load `file` (or the part of it that `loader::with_override` gives) and add what
+     /// sourcing it prints to `out`. Returns false when an error stopped the sourcing.
+     pub(crate) fn load_part(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
++        // (the file's parsed rules are held with their conditions packed until each goes to
++        // the kernel)
++        crate::parse::with_packing(|| self.load_part_held(file, seg, out, tot))
++    }
++
++    fn load_part_held(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
+         let t0 = std::time::Instant::now();
+         let lp = env_flag("LOADPROF");
+         let mut ld = loader::load(file)?;
++        // (the smem commands of a file look at its rules: those are held whole)
++        if crate::config::smem_config(&ld.src).map(|c| !c.ops.is_empty()).unwrap_or(true) {
++            for p in ld.prods.iter_mut().flatten() {
++                if let Some(c) = crate::parse::packed_conds(p) {
++                    p.conds = c;
++                }
++            }
++        }
+         if lp { eprintln!("LOADPROF {} MB load {:?}", Self::heap_mb(), t0.elapsed()); }
+         let b = session::build_with(&ld.src, &self.settings, &self.db, ld.prods.take())?;
+         if lp { eprintln!("LOADPROF {} MB build {:?}", Self::heap_mb(), t0.elapsed()); }
+@@ -670,6 +684,9 @@ impl Agent {
+         let keep = cfg.as_ref().is_some_and(|c| !c.ops.is_empty());
+         let mut added = vec![];
+         for mut p in b.pm {
++            if let Some(c) = crate::parse::packed_conds(&p) {
++                p.conds = c;
++            }
+             // (a rule that `pm` keeps as text gives its conditions to the kernel)
+             if !keep && p.src.0.is_some() && !env_flag("KPMFULL") && !env_flag("KPMCHK") {
+                 if p.src.1 == 0 {
+diff --git a/crates/soar-core/src/kernel/rccodec.rs b/crates/soar-core/src/kernel/rccodec.rs
+index 3482230..aee0569 100644
+--- a/crates/soar-core/src/kernel/rccodec.rs
++++ b/crates/soar-core/src/kernel/rccodec.rs
+@@ -102,6 +102,8 @@ impl Rcs {
+ struct Enc {
+     b: Vec<u8>,
+     strs: Vec<IStr>,
++    /// `strs` by text, once it is past a few entries.
++    ix: crate::kernel::fx::FxMap<IStr, u32>,
+ }
+ 
+ impl Enc {
+@@ -117,11 +119,25 @@ impl Enc {
+         }
+     }
+     fn s(&mut self, s: &IStr) {
+-        let i = match self.strs.iter().position(|t| t == s) {
+-            Some(i) => i,
+-            None => {
+-                self.strs.push(s.clone());
+-                self.strs.len() - 1
++        let i = if self.strs.len() < 8 {
++            match self.strs.iter().position(|t| t == s) {
++                Some(i) => i,
++                None => {
++                    self.strs.push(s.clone());
++                    if self.strs.len() == 8 {
++                        self.ix = self.strs.iter().enumerate().map(|(k, t)| (t.clone(), k as u32)).collect();
++                    }
++                    self.strs.len() - 1
++                }
++            }
++        } else {
++            match self.ix.get(s) {
++                Some(&i) => i as usize,
++                None => {
++                    self.strs.push(s.clone());
++                    self.ix.insert(s.clone(), self.strs.len() as u32 - 1);
++                    self.strs.len() - 1
++                }
+             }
+         };
+         self.uv(i as u64);
+@@ -252,7 +268,7 @@ fn op_of(c: u8) -> RelOp {
+ }
+ 
+ fn pack(v: &[RC]) -> Packed {
+-    let mut e = Enc { b: Vec::with_capacity(v.len() * 12), strs: vec![] };
++    let mut e = Enc { b: Vec::with_capacity(v.len() * 12), strs: vec![], ix: Default::default() };
+     for r in v {
+         e.rc(r);
+     }
+@@ -363,3 +379,71 @@ fn unpack(p: &Packed) -> Vec<RC> {
+     let mut d = Dec { b: &p.bytes, i: 0, strs: &p.strs };
+     (0..p.n).map(|_| d.rc()).collect()
+ }
++
++// ---- a parsed rule's conditions, held packed while a file loads ----
++
++/// The conditions of a parsed rule, packed (`parse::parse_file` while loading).
++#[derive(Clone, Debug)]
++pub struct PackedConds(Packed);
++
++impl Enc {
++    fn pats(&mut self, ps: &[Pat]) {
++        self.uv(ps.len() as u64);
++        for p in ps {
++            self.pat(p);
++        }
++    }
++}
++
++impl Dec<'_> {
++    fn pats(&mut self) -> Vec<Pat> {
++        let k = self.uv() as usize;
++        (0..k).map(|_| self.pat()).collect()
++    }
++}
++
++/// `conds` packed (None for a grouped conjunctive negation, kept as is).
++pub fn pack_conds(conds: &[crate::syntax::Cond]) -> Option<PackedConds> {
++    use crate::syntax::Cond;
++    let mut e = Enc { b: Vec::with_capacity(conds.len() * 12), strs: vec![], ix: Default::default() };
++    for c in conds {
++        match c {
++            Cond::Pos(p) => {
++                e.b.push(0);
++                e.pat(p);
++            }
++            Cond::Neg(ps) => {
++                e.b.push(1);
++                e.pats(ps);
++            }
++            Cond::Ncc(ps, ns) => {
++                e.b.push(2);
++                e.pats(ps);
++                e.uv(ns.len() as u64);
++                for n in ns {
++                    e.pats(n);
++                }
++            }
++            Cond::Nccg(_) => return None,
++        }
++    }
++    Some(PackedConds(Packed { bytes: e.b.into_boxed_slice(), strs: e.strs.into_boxed_slice(), n: conds.len() as u32, key: 0 }))
++}
++
++/// The conditions `pack_conds` packed.
++pub fn unpack_conds(p: &PackedConds) -> Vec<crate::syntax::Cond> {
++    use crate::syntax::Cond;
++    let p = &p.0;
++    let mut d = Dec { b: &p.bytes, i: 0, strs: &p.strs };
++    (0..p.n)
++        .map(|_| match d.u8() {
++            0 => Cond::Pos(d.pat()),
++            1 => Cond::Neg(d.pats()),
++            _ => {
++                let ps = d.pats();
++                let k = d.uv() as usize;
++                Cond::Ncc(ps, (0..k).map(|_| d.pats()).collect())
++            }
++        })
++        .collect()
++}
+diff --git a/crates/soar-core/src/parse.rs b/crates/soar-core/src/parse.rs
+index 748b532..2187338 100644
+--- a/crates/soar-core/src/parse.rs
++++ b/crates/soar-core/src/parse.rs
+@@ -1959,9 +1959,13 @@ pub fn parse_file(src: &str) -> R<Vec<Production>> {
+             }
+         }
+         let dup = bodies.get(&kp).is_some_and(|v| {
+-            v.iter().any(|&i| out[i].as_ref().is_some_and(|q| q.conds == prod.conds && q.acts == prod.acts))
++            v.iter().any(|&i| {
++                out[i].as_ref().is_some_and(|q| q.acts == prod.acts && (q.conds == prod.conds || (q.conds.is_empty() && packed_conds(q).is_some_and(|c| c == prod.conds))))
++            })
+         });
++        let mut prod = prod;
+         if !dup {
++            pack_held(&mut prod);
+             bodies.entry(kp).or_default().push(out.len());
+             by_name.insert(prod.name.clone(), out.len());
+             out.push(Some(prod));
+@@ -1975,6 +1979,49 @@ pub fn parse_file(src: &str) -> R<Vec<Production>> {
+     Ok(out.into_iter().flatten().collect())
+ }
+ 
++thread_local! {
++    /// While a file loads for the kernel (`with_packing`): the conditions of the parsed rules
++    /// by body key, packed, so the file's rules are not all held whole at once.
++    static PACKED: std::cell::RefCell<Option<crate::kernel::fx::FxMap<u128, crate::kernel::rccodec::PackedConds>>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++/// Run `f` with `parse_file` holding the rules' conditions packed (`packed_conds` gives them
++/// back; a rule held so has no conditions).
++pub fn with_packing<T>(f: impl FnOnce() -> T) -> T {
++    let was = PACKED.with(|t| t.borrow().is_some());
++    if !was {
++        PACKED.with(|t| *t.borrow_mut() = Some(Default::default()));
++    }
++    let r = f();
++    if !was {
++        PACKED.with(|t| *t.borrow_mut() = None);
++    }
++    r
++}
++
++fn pack_held(p: &mut Production) {
++    if p.src.1 == 0 || p.conds.is_empty() {
++        return;
++    }
++    PACKED.with(|t| {
++        if let Some(m) = t.borrow_mut().as_mut() {
++            if let Some(pc) = crate::kernel::rccodec::pack_conds(&p.conds) {
++                m.insert(p.src.1, pc);
++                p.conds = Vec::new();
++            }
++        }
++    });
++}
++
++/// The conditions of a rule `parse_file` holds packed (None when it holds them whole).
++pub fn packed_conds(p: &Production) -> Option<Vec<Cond>> {
++    if !p.conds.is_empty() {
++        return None;
++    }
++    PACKED.with(|t| t.borrow().as_ref().and_then(|m| m.get(&p.src.1)).map(crate::kernel::rccodec::unpack_conds))
++}
++
+ /// `parse_file` for the output pass: what sourcing prints needs of each production.
+ pub fn parse_file_info(src: &str) -> R<Vec<SrcInfo>> {
+     let mut out: Vec<Option<SrcInfo>> = Vec::new();

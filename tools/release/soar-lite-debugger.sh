@@ -26,4 +26,9 @@ sleep 1
 FLAG=""
 if [[ $(uname) == Darwin ]]; then FLAG="-XstartOnFirstThread"; fi
 cd "$SUITE"
-java $FLAG -Djava.library.path="$SOAR_HOME" -jar "$SOAR_HOME/SoarJavaDebugger.jar" -remote -port "$PORT" -agent soar1
+# (with the JFreeChart jars in jfree/, the debugger's RHS bar chart view works: `stats --graph`)
+if [[ -d "$HERE/jfree" ]]; then
+    java $FLAG -Djava.library.path="$SOAR_HOME" -cp "$SOAR_HOME/java/soar-debugger.jar:$HERE/jfree/*" edu.umich.soar.debugger.Application -remote -port "$PORT" -agent soar1
+else
+    java $FLAG -Djava.library.path="$SOAR_HOME" -jar "$SOAR_HOME/SoarJavaDebugger.jar" -remote -port "$PORT" -agent soar1
+fi
