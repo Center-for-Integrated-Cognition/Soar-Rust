@@ -38,11 +38,15 @@ x86_64-w64-mingw32-strip -o "$D/$CLI.exe" "$T/x86_64-pc-windows-gnu/release/soar
 x86_64-w64-mingw32-strip -o "$D/python/soarlite/_soarlite.pyd" "$T/x86_64-pc-windows-gnu/release/_soarlite.dll"
 cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
+SNAME=$( [ "$PRODUCT" = rust ] && echo "s/Soar-Lite (Rust)/Soar-Rust/g; s/Soar-Lite/Soar-Rust/g; " )
 BAT=$( [ "$PRODUCT" = rust ] && echo SoarRustDebugger.bat || echo SoarLiteDebugger.bat)
-sed "s/SoarLite/$DIR/g" "$HERE/SoarLiteDebugger.bat" > "$D/$BAT"
+sed "${SNAME}s/SoarLiteDebugger/${BAT%.bat}/g; s/SoarLite/$DIR/g" "$HERE/SoarLiteDebugger.bat" > "$D/$BAT"
 sh "$HERE/jfree.sh" "$D/jfree"
 sed -i 's/$/\r/' "$D/jfree/README.txt"
 sed "${PNAME}s/soar-lite\.exe/$CLI.exe/g; s/SoarLiteDebugger/${BAT%.bat}/g; s/SoarLite/$DIR/g" "$HERE/README.txt" > "$D/README.txt"
+# (Soar-Rust: how it connects to other programs and what differs from Soar 9.6.6)
+if [ "$PRODUCT" = rust ]; then cat "$HERE/GUIDE-rust.txt" >> "$D/README.txt"; fi
+awk 'NR==1{h=length($0)} NR==2&&/^=+$/{s="";for(i=0;i<h;i++)s=s"=";print s;next}1' "$D/README.txt" > "$D/README.tmp" && mv "$D/README.tmp" "$D/README.txt"
 # (Windows line ends for the text files)
 sed -i 's/$/\r/' "$D/$BAT" "$D/README.txt"
 V=$(sed -n 's/.*VERSION: &str = "\(.*\)".*/\1/p' crates/soar-core/src/lib.rs)

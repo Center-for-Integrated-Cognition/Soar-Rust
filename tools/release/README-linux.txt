@@ -1,5 +1,7 @@
-Soar-Lite (Rust) 0.0.3 for Linux (x86-64)
+Soar-Lite (Rust) 0.0.4 for Linux (x86-64)
 =========================================
+#R Preview build for experimenting, not an official Soar release. The second half of this
+#R file explains how Soar-Rust connects to other programs and how it differs from Soar 9.6.6.
 
 Needs x86-64 Linux with glibc 2.34 or later (Ubuntu 22.04, Debian 12, RHEL 9 or newer).
 

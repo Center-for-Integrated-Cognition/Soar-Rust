@@ -12,6 +12,8 @@ else
     FEAT=""; PYFEAT=""; DIR=SoarLite; NAME=soar-lite; CLI=soar-lite; PNAME="/^#R /d; s/^#L //; "
 fi
 T=${CARGO_TARGET_DIR:-/tmp/tgt}
+# (product name in the launch script's comments and window title)
+SNAME=$( [ "$PRODUCT" = rust ] && echo "s/Soar-Lite (Rust)/Soar-Rust/g; s/Soar-Lite/Soar-Rust/g; " )
 if [ "$PRODUCT" = rust ]; then T="$T-rust"; fi
 cd "$ROOT"
 # (profile-guided optimization: PGO_PROFILE=FILE uses a profile from pgo.sh; with SOAR_AGENTS set and
@@ -37,7 +39,10 @@ strip -o "$D/python/soarlite/_soarlite.abi3.so" "$T/release/lib_soarlite.so"
 cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
 sed "${PNAME}s/soar-lite/$CLI/g; s/SoarLite/$DIR/g" "$HERE/README-linux.txt" > "$D/README.txt"
-sed "s/SoarLite/$DIR/g" "$HERE/soar-lite-debugger.sh" > "$D/$NAME-debugger.sh"; chmod +x "$D/$NAME-debugger.sh"
+# (Soar-Rust: how it connects to other programs and what differs from Soar 9.6.6)
+if [ "$PRODUCT" = rust ]; then cat "$HERE/GUIDE-rust.txt" >> "$D/README.txt"; fi
+awk 'NR==1{h=length($0)} NR==2&&/^=+$/{s="";for(i=0;i<h;i++)s=s"=";print s;next}1' "$D/README.txt" > "$D/README.tmp" && mv "$D/README.tmp" "$D/README.txt"
+sed "${SNAME}s/SoarLite/$DIR/g; s/soar-lite-debugger/$NAME-debugger/g" "$HERE/soar-lite-debugger.sh" > "$D/$NAME-debugger.sh"; chmod +x "$D/$NAME-debugger.sh"
 sh "$HERE/jfree.sh" "$D/jfree"
 V=$(sed -n 's/.*VERSION: &str = "\(.*\)".*/\1/p' crates/soar-core/src/lib.rs)
 (cd "$OUT" && tar czf "$NAME-$V-linux-x86_64.tar.gz" "$DIR")
