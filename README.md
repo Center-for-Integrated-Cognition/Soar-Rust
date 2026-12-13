@@ -16,7 +16,7 @@ The kernel follows Soar 9.6.6's C design: its Rete, working memory, slots, prefe
 link-count garbage collection and decider. Agents run with the same decisions, rule firings and
 retractions, in the same order, as Soar 9.6.6. Its speed is close to Soar's.
 
-Version 0.0.4. See [PLAN.md](PLAN.md) for the phases and their acceptance checks, and
+Version 0.0.4 (downloads in [releases/](releases/README.md)). See [PLAN.md](PLAN.md) for the phases and their acceptance checks, and
 [docs/sessions.md](docs/sessions.md) for the work log.
 
 ## Scope
