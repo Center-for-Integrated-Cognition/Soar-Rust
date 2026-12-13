@@ -1975,6 +1975,61 @@ pub fn parse_file(src: &str) -> R<Vec<Production>> {
     Ok(out.into_iter().flatten().collect())
 }
 
+/// Each production of a source text in load order, handed to `f` as it is parsed, with its
+/// body key (for a loader that adds each rule to the kernel at once, so the parsed rules are
+/// never all held). `f` returns false to stop: then the result is `Ok(false)`. Unlike
+/// `parse_file` this neither replaces a rule by a later one of its name nor drops duplicates:
+/// the caller does what it needs of that.
+pub fn parse_file_stream(src: &str, f: &mut dyn FnMut(Production, u128) -> bool) -> R<bool> {
+    let mut err = None;
+    let mut done = true;
+    each_block(src, &mut |bk, raw| {
+        let (b, nl, name) = block_chars(raw);
+        match parse_block_cached(bk, b, nl, &name) {
+            Ok((p, kp)) => {
+                done = f(p, kp);
+                done
+            }
+            Err(e) => {
+                err = Some(e);
+                false
+            }
+        }
+    })?;
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(done)
+}
+
+/// `parse_file`'s result from the productions of a text in load order with their body keys:
+/// later ones of a name replace earlier ones, one identical to a live one is dropped.
+pub fn dedup_prods(v: Vec<(Production, u128)>) -> Vec<Production> {
+    let mut out: Vec<Option<Production>> = Vec::new();
+    let mut keys: Vec<u128> = Vec::new();
+    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut bodies: std::collections::HashMap<u128, Vec<usize>> = std::collections::HashMap::new();
+    for (prod, kp) in v {
+        if let Some(k) = by_name.remove(&prod.name) {
+            if out[k].take().is_some() {
+                if let Some(v) = bodies.get_mut(&keys[k]) {
+                    v.retain(|&i| i != k);
+                }
+            }
+        }
+        let dup = bodies.get(&kp).is_some_and(|v| {
+            v.iter().any(|&i| out[i].as_ref().is_some_and(|q| q.conds == prod.conds && q.acts == prod.acts))
+        });
+        if !dup {
+            bodies.entry(kp).or_default().push(out.len());
+            by_name.insert(prod.name.clone(), out.len());
+            out.push(Some(prod));
+            keys.push(kp);
+        }
+    }
+    out.into_iter().flatten().collect()
+}
+
 /// `parse_file` for the output pass: what sourcing prints needs of each production.
 pub fn parse_file_info(src: &str) -> R<Vec<SrcInfo>> {
     let mut out: Vec<Option<SrcInfo>> = Vec::new();

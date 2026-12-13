@@ -308,14 +308,26 @@ pub struct Loaded {
 
 /// Load `file` as soar-lean's `main` does, up to the text it parses.
 pub fn load(file: &str) -> Result<Loaded, String> {
+    let (src, warnings) = load_text(file)?;
+    Ok(load_parsed(src, warnings, None))
+}
+
+/// The loaded text of a file (its sources expanded, excises and settings applied) and the
+/// warnings printed, before it is parsed.
+pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
     let src = read_source(file).map_err(|e| format!("{}: {}", file, e))?;
     let mut warnings = Vec::new();
     let dir = path_parent(file).unwrap_or_else(|| ".".into());
     let (src, _, _, _) = expand_source(&dir, &src, 64, &mut warnings)?;
-    let src = normalize_set_option(&apply_excise(&src));
+    Ok((normalize_set_option(&apply_excise(&src)), warnings))
+}
+
+/// `load` from the loaded text, given its parse when it was already made (`Some(Err)` = the
+/// parse failed there).
+pub fn load_parsed(src: String, mut warnings: Vec<String>, parsed: Option<Result<Vec<crate::syntax::Production>, String>>) -> Loaded {
     let mut cut = None;
     let mut prods = None;
-    let src = match parse_file(&src) {
+    let src = match parsed.unwrap_or_else(|| parse_file(&src)) {
         Err(e) => {
             let last = e.split("in production ").last().unwrap_or("");
             let n = last.split(':').next().unwrap_or("").to_string();
@@ -342,7 +354,7 @@ pub fn load(file: &str) -> Result<Loaded, String> {
         }
     };
     let _ = lean::trim;
-    Ok(Loaded { src, cut, warnings, prods })
+    Loaded { src, cut, warnings, prods }
 }
 
 /// The first word of a line as `words` splits it ("" for none).

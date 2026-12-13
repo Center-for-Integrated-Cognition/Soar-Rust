@@ -136,6 +136,8 @@ pub struct Agent {
     pub ma_first: bool,
     /// The rules the file being sourced added.
     pub src_added: std::collections::HashSet<String>,
+    /// The last load's rules went to the kernel as they were parsed (`stream_first_load`).
+    streamed: bool,
     /// Rules sourced since a file of the `source` last ended (`m_NumProductionsSourced`).
     pub src_pending: u64,
     /// The result an `init-soar` in a sourced file is writing over.
@@ -324,6 +326,7 @@ impl Agent {
             src_scratch: None,
             ma_first: std::env::var("KMAFIRST").map_or(true, |v| v != "0"),
             src_added: Default::default(),
+            streamed: false,
             src_pending: 0,
             src_over: None,
             src_live: false,
@@ -626,7 +629,19 @@ impl Agent {
     pub(crate) fn load_part(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
         let t0 = std::time::Instant::now();
         let lp = env_flag("LOADPROF");
-        let mut ld = loader::load(file)?;
+        let (src, warnings) = loader::load_text(file)?;
+        // (a first load adds each rule to the kernel as it is parsed, so the parsed rules are
+        // never all held: the peak memory of loading a large rule set)
+        self.streamed = false;
+        let parsed = self.stream_first_load(&src);
+        if self.streamed {
+            self.streamed = false;
+            if lp { eprintln!("LOADPROF {} MB streamed {:?}", Self::heap_mb(), t0.elapsed()); }
+            let ok = self.load_tail(file, vec![], None, seg, out, tot);
+            if lp { eprintln!("LOADPROF {} MB output {:?}", Self::heap_mb(), t0.elapsed()); }
+            return Ok(ok);
+        }
+        let mut ld = loader::load_parsed(src, warnings, parsed);
         if lp { eprintln!("LOADPROF {} MB load {:?}", Self::heap_mb(), t0.elapsed()); }
         let b = session::build_with(&ld.src, &self.settings, &self.db, ld.prods.take())?;
         if lp { eprintln!("LOADPROF {} MB build {:?}", Self::heap_mb(), t0.elapsed()); }
@@ -715,17 +730,145 @@ impl Agent {
             }
         }
         if lp { eprintln!("LOADPROF {} MB kadd {:?}", Self::heap_mb(), t0.elapsed()); }
+        let ok = self.load_tail(file, before, cfg.map(|c| (c, added)), seg, out, tot);
+        if lp { eprintln!("LOADPROF {} MB output {:?}", Self::heap_mb(), t0.elapsed()); }
+        Ok(ok)
+    }
+
+    /// The end of `load_part`: the semantic store's shadow for the file's smem commands, the
+    /// rules kept whole for them, and the output pass.
+    fn load_tail(&mut self, file: &str, before: Vec<crate::parse::SrcInfo>, smem: Option<(crate::config::SMemConfig, Vec<Production>)>, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> bool {
         self.shadow = None;
-        if let Some(cfg) = cfg {
-            self.shadow = session::smem_start(&cfg, &added, &self.db).ok();
-        }
+        let added = match smem {
+            Some((cfg, added)) => {
+                self.shadow = session::smem_start(&cfg, &added, &self.db).ok();
+                added
+            }
+            None => vec![],
+        };
         self.pm.extend(added.into_iter().map(PmRule::new));
         let ok = self.source_body(file, before, seg, out, tot);
-        if lp { eprintln!("LOADPROF {} MB output {:?}", Self::heap_mb(), t0.elapsed()); }
         self.shadow = None;
         self.src_live = false;
         self.src_added.clear();
-        Ok(ok)
+        ok
+    }
+
+    /// A first load that adds each rule to the kernel as it is parsed (`load_part`'s steps,
+    /// in the same order for each rule), once the file has shown itself large: its first
+    /// `STREAM_AFTER` rules are held as parsed, then the agent is saved (small before a first
+    /// load) and the rules go to the kernel one at a time. None or Some(Err): the file takes
+    /// the whole-file path with that parse (None: parse again) and the agent is as it was
+    /// (a small file; not a first load; smem commands that look at the rules; a name given
+    /// twice; a parse error).
+    fn stream_first_load(&mut self, src: &str) -> Option<Result<Vec<Production>, String>> {
+        const STREAM_AFTER: usize = 256;
+        let first = self.pm.is_empty() && !self.src_seq;
+        if !first || env_flag("KPMFULL") || env_flag("KPMCHK") || env_flag("KNOSTREAM") {
+            return None;
+        }
+        let cfg = crate::config::smem_config(src).ok()?;
+        if !cfg.ops.is_empty() {
+            return None;
+        }
+        // (the file's settings and per-rule multi-attributes, made once it is known to be large)
+        let mut byp = Default::default();
+        let mut fin = vec![];
+        let mut bad = false;
+        let mut buf: Vec<(Production, u128)> = Vec::new();
+        let mut saved: Option<(crate::kernel::core::Kernel, St)> = None;
+        let mut hold = false;
+        let mut names: std::collections::HashSet<String> = Default::default();
+        let mut bodies: std::collections::HashMap<u128, Vec<usize>> = Default::default();
+        let force = env_flag("KSTREAMALL");
+        let r = crate::parse::parse_file_stream(src, &mut |p, kp| {
+            if saved.is_none() {
+                buf.push((p, kp));
+                if hold || (buf.len() < STREAM_AFTER && !force) {
+                    return true;
+                }
+                // (a name given twice among them: the whole-file path)
+                if buf.iter().any(|(q, _)| !names.insert(q.name.clone())) {
+                    hold = true;
+                    return true;
+                }
+                let b = match session::build_with(src, &self.settings, &self.db, Some(vec![])) {
+                    Ok(b) => b,
+                    Err(_) => {
+                        bad = true;
+                        return false;
+                    }
+                };
+                (byp, fin) = crate::config::multi_attributes_by_prod(src, &[]);
+                saved = Some((self.k.clone(), self.ord.clone()));
+                self.src_live = false;
+                self.ord = b.st;
+                let st = self.ord.clone();
+                self.configure_kernel(&st);
+                self.ord.multi = fin.clone();
+                for (p, kp) in std::mem::take(&mut buf) {
+                    self.stream_add(p, kp, &mut bodies, &byp, &fin);
+                }
+                return true;
+            }
+            // (a later rule of a name replaces the earlier one in the whole-file parse)
+            if !names.insert(p.name.clone()) {
+                return false;
+            }
+            self.stream_add(p, kp, &mut bodies, &byp, &fin);
+            true
+        });
+        if bad {
+            return None;
+        }
+        match (saved, r) {
+            (None, Ok(_)) => Some(Ok(crate::parse::dedup_prods(buf))),
+            (None, Err(e)) => Some(Err(e)),
+            (Some(_), Ok(true)) => {
+                self.streamed = true;
+                Some(Ok(vec![]))
+            }
+            (Some((k, ord)), r) => {
+                (self.k, self.ord) = (k, ord);
+                self.pm.clear();
+                self.src_added.clear();
+                match r {
+                    Err(e) => Some(Err(e)),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// One rule of a streamed first load to the kernel and production memory.
+    fn stream_add(&mut self, mut p: Production, kp: u128, bodies: &mut std::collections::HashMap<u128, Vec<usize>>, byp: &std::collections::HashMap<String, std::sync::Arc<Vec<(String, u64)>>>, fin: &Vec<(String, u64)>) {
+        // (a rule identical to an earlier one is dropped)
+        if let Some(v) = bodies.get(&kp) {
+            if v.iter().any(|&i| {
+                let q = self.pm[i].full();
+                q.conds == p.conds && q.acts == p.acts
+            }) {
+                return;
+            }
+        }
+        bodies.entry(kp).or_default().push(self.pm.len());
+        self.prod_loaded(&p.name, true);
+        if self.ma_first {
+            self.ord.pmulti.remove(&p.name);
+        } else if let Some(m) = byp.get(&p.name) {
+            if **m != *fin {
+                self.ord.pmulti.insert(p.name.clone(), m.clone());
+            } else {
+                self.ord.pmulti.remove(&p.name);
+            }
+        }
+        if p.src.1 == 0 {
+            p.src.1 = crate::parse::body_key_of(&p);
+        }
+        self.src_added.insert(p.name.clone());
+        let conds = std::mem::take(&mut p.conds);
+        self.kadd_with(&p, conds);
+        self.pm.push(PmRule::new(p));
     }
 
     /// Live heap bytes in MB (glibc's malloc only; LOADPROF diagnostics).
