@@ -40,6 +40,8 @@ cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
 BAT=$( [ "$PRODUCT" = rust ] && echo SoarRustDebugger.bat || echo SoarLiteDebugger.bat)
 sed "s/SoarLite/$DIR/g" "$HERE/SoarLiteDebugger.bat" > "$D/$BAT"
+sh "$HERE/jfree.sh" "$D/jfree"
+sed -i 's/$/\r/' "$D/jfree/README.txt"
 sed "${PNAME}s/soar-lite\.exe/$CLI.exe/g; s/SoarLiteDebugger/${BAT%.bat}/g; s/SoarLite/$DIR/g" "$HERE/README.txt" > "$D/README.txt"
 # (Windows line ends for the text files)
 sed -i 's/$/\r/' "$D/$BAT" "$D/README.txt"

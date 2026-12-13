@@ -43,6 +43,18 @@ Python
   own module (import Python_sml_ClientInterface as sml), such as pysoarlib, runs unchanged
   with this folder on PYTHONPATH in place of Soar's bin folder.
 
+Graphing Rete tokens in the debugger
+  The debugger's "RHS bar chart" view can graph the live Rete token count after each
+  decision cycle (the launch script adds the chart library in jfree/, which Soar 9.6.6
+  does not ship). In the debugger: right-click a window > Replace window > "RHS Bar Chart
+  View", then right-click the chart's bar > Properties and set "Name of RHS function" to
+  tokens (and "Update automatically every n'th decision" to 1 for a live chart; otherwise it
+  updates when a run stops). Then type
+      stats --graph tokens
+  and run. "stats --graph off" stops it. "stats --track" records each cycle's time,
+  working-memory changes, firings and live tokens; "stats --cycle" (or --cycle-csv) prints
+  them, as in Soar 9.6.6 with a tokens column added.
+
 #L Scope: parser, working memory and preferences, all RHS functions, Rete matching, the
 #L decision cycle, semantic memory, the full command set, the SML protocol for the debugger.
 #L Not included: episodic memory, reinforcement learning, working-memory activation,

@@ -674,6 +674,12 @@ pub struct Kernel {
 }
 
 impl Kernel {
+    /// The Rete tokens in use (the token store's live slots, the root token included).
+    #[inline]
+    pub fn live_tokens(&self) -> u64 {
+        (self.toks.items.len() - self.toks.free_len()) as u64
+    }
+
     /// Give back the spare room of the tables that loading rules fills (after a `source`).
     pub fn shrink_tables(&mut self) {
         self.nodes.0.shrink_to_fit();

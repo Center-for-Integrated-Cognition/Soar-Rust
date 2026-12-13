@@ -38,6 +38,7 @@ cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
 sed "${PNAME}s/soar-lite/$CLI/g; s/SoarLite/$DIR/g" "$HERE/README-linux.txt" > "$D/README.txt"
 sed "s/SoarLite/$DIR/g" "$HERE/soar-lite-debugger.sh" > "$D/$NAME-debugger.sh"; chmod +x "$D/$NAME-debugger.sh"
+sh "$HERE/jfree.sh" "$D/jfree"
 V=$(sed -n 's/.*VERSION: &str = "\(.*\)".*/\1/p' crates/soar-core/src/lib.rs)
 (cd "$OUT" && tar czf "$NAME-$V-linux-x86_64.tar.gz" "$DIR")
 ls -la "$OUT"

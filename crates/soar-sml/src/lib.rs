@@ -223,21 +223,26 @@ impl Kernel {
 
     /// Send a call to a client and wait for its acknowledgement, handling the calls that come
     /// meanwhile (`Connection::SendMessageGetResponse`).
-    fn call(&self, c: usize, cmd: XEl, mut act: Option<&mut Act>) {
+    fn call(&self, c: usize, cmd: XEl, act: Option<&mut Act>) {
+        self.call_resp(c, cmd, act);
+    }
+
+    /// `call`, giving back the client's response.
+    fn call_resp(&self, c: usize, cmd: XEl, mut act: Option<&mut Act>) -> Option<String> {
         let mut m = self.new_msg(c, "call");
         let id = m.get("id").unwrap_or("0").to_string();
         m.kids.push(cmd);
         self.send(c, &m);
         loop {
             if !self.core.borrow().conns.contains_key(&c) {
-                return;
+                return None;
             }
-            let Some(inc) = self.next() else { return };
+            let Some(inc) = self.next() else { return None };
             match inc {
                 Inc::Msg(c2, s) => {
                     let is_ack = c2 == c && s.contains(&format!("ack=\"{}\"", id)) && s.contains("doctype=\"response\"");
                     if is_ack {
-                        return;
+                        return Some(s);
                     }
                     if s.contains("doctype=\"response\"") {
                         continue;
@@ -247,12 +252,31 @@ impl Kernel {
                 Inc::Closed(c2) => {
                     self.core.borrow_mut().conns.remove(&c2);
                     if c2 == c {
-                        return;
+                        return None;
                     }
                 }
                 other => self.handle(other, act.as_deref_mut()),
             }
         }
+    }
+
+    /// `RhsListener::HandleEvent`: a right-hand-side function that clients registered
+    /// (`exec`), asked of each in turn until one answers with a result.
+    fn rhs_call(&self, agent: &str, f: &str, arg: &str) -> Option<String> {
+        for c in self.listeners("", &format!("rhs-user-function:{}", f)) {
+            let cmd = XEl::new("command")
+                .att("name", "event")
+                .kid(arg_el("name", agent))
+                .kid(arg_el("eventid", "rhs-user-function"))
+                .kid(arg_el("function", f))
+                .kid(arg_el("value", arg));
+            if let Some(r) = self.call_resp(c, cmd, None).and_then(|s| parse(&s).ok()) {
+                if let Some(t) = r.child("result") {
+                    return Some(t.text.clone().unwrap_or_default());
+                }
+            }
+        }
+        None
     }
 
     /// The connections listening for an event (of an agent, or of the kernel with "").
@@ -313,6 +337,9 @@ impl Kernel {
             let mut a = Act { name: nm.clone(), cli };
             k.on_run(&mut a, e);
         }));
+        let k2 = self.clone();
+        let nm2 = name.to_string();
+        cli.k.ext_rhs = Some(Rc::new(RefCell::new(Box::new(move |f: &str, arg: &str| k2.rhs_call(&nm2, f, arg)))));
         cli.interrupt_rate = self.core.borrow().interrupt_rate;
         self.core.borrow_mut().agents.push(Slot {
             name: name.to_string(),
@@ -714,7 +741,14 @@ impl Kernel {
             }
             "register_for_event" | "unregister_for_event" => {
                 let Some(ev) = arg(cmd, "eventid") else { return invalid("Event id is missing") };
-                let key = (agent.clone().unwrap_or_default(), ev.to_string());
+                let mut key = (agent.clone().unwrap_or_default(), ev.to_string());
+                // (a right-hand-side function: kernel-wide, by its name)
+                if ev == "rhs-user-function" {
+                    let Some(f) = arg(cmd, "name") else {
+                        return invalid("Registering for rhs user function, but no function name was provided");
+                    };
+                    key = (String::new(), format!("rhs-user-function:{}", f));
+                }
                 let mut core = self.core.borrow_mut();
                 if let Some(cn) = core.conns.get_mut(&c) {
                     if name == "register_for_event" {

@@ -364,8 +364,21 @@ impl Agent {
             if fc - m.start_fire > m.fire.0 {
                 m.fire = (fc - m.start_fire, dc0);
             }
+            let (dwm, dfire) = (wc - m.start_wm, fc - m.start_fire);
             m.start_wm = wc;
             m.start_fire = fc;
+            // (`stats --track`: a cycle already in the table, after init-soar, is not stored
+            // again, as Soar's insert under the same key fails)
+            if let Some(t) = &mut self.track {
+                let us = ((self.timer_kernel - self.track_t0).max(0.0) * 1e6) as u64;
+                t.entry(dc0).or_insert([us, dwm, dfire, self.k.live_tokens()]);
+            }
+            self.track_t0 = self.timer_kernel;
+            if let Some(f) = &self.graph_fn {
+                if let Some(h) = self.k.ext_rhs.clone() {
+                    let _ = (h.borrow_mut())(f, &format!("addvalue {} {} tokens 1 {}", dc0, dc0, self.k.live_tokens()));
+                }
+            }
             // (`output_link_changed`: an element added on the output link since the last
             // output phase)
             let out = self.output_wmes();

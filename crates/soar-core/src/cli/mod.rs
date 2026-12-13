@@ -153,6 +153,15 @@ pub struct Agent {
     /// `stats --max`: the most working-memory changes and firings in one decision cycle,
     /// with the cycle, and the counts where the current cycle began.
     pub maxs: run::MaxStats,
+    /// `stats --track`: each decision cycle's kernel time (usec), working-memory changes,
+    /// firings and live Rete tokens, by cycle (Soar's stats database; None = not tracking).
+    pub track: Option<std::collections::BTreeMap<u64, [u64; 4]>>,
+    /// The kernel timer at the start of the tracked cycle.
+    pub track_t0: f64,
+    /// `stats --graph FN`: after each decision cycle, the live Rete token count goes to the
+    /// host's right-hand-side function FN as a bar-chart value (the Java debugger's chart
+    /// view: `addvalue <dc> <dc> tokens 1 <count>`).
+    pub graph_fn: Option<String>,
     /// Elements added with `wm add` (they take timetags but are not counted as additions).
     pub cli_adds: u64,
     /// Elements added with `wm add`, kept as input until removed.
@@ -335,6 +344,9 @@ impl Agent {
             dec_phases: 0,
             out_gen: 0,
             maxs: run::MaxStats::default(),
+            track: None,
+            track_t0: 0.0,
+            graph_fn: None,
             cli_adds: 0,
             cli_wmes: vec![],
             io: None,
@@ -1080,7 +1092,7 @@ fn heap_mb() -> usize {
     /// `trace N` / `watch N` (levels only, so far).
     /// `stats` (`GetSystemStats`; the timers are not kept, so they read 0.000).
     fn cmd_stats(&mut self, argv: &[String]) -> Result<String, String> {
-        const OPTS: [opts::Opt; 13] = [
+        const OPTS: [opts::Opt; 14] = [
             ('d', "decision", 0),
             ('l', "learning", 0),
             ('m', "memory", 0),
@@ -1094,8 +1106,16 @@ fn heap_mb() -> usize {
             ('C', "cycle-csv", 0),
             ('S', "sort", 2),
             ('a', "agent", 0),
+            ('g', "graph", 2),
         ];
         let (os, non) = opts::process_options(argv, &OPTS)?;
+        // (Soar-Rust: the token count to a chart, each decision cycle)
+        if let Some((_, f)) = os.iter().rev().find(|o| o.0 == 'g') {
+            // (no `--clear` here: the chart view clears at its next update, which would drop
+            // the values sent before it)
+            self.graph_fn = if f == "off" { None } else { Some(f.clone()) };
+            return Ok(String::new());
+        }
         let has = |c: char| os.iter().any(|o| o.0 == c);
         for (c, a) in &os {
             if *c == 'S' && a.parse::<i64>().is_err() {
@@ -1115,10 +1135,16 @@ fn heap_mb() -> usize {
         if has('d') {
             return Ok(format!("{}\n", self.k.decision_phases_count));
         }
-        // (`--cycle-csv` and `--cycle` read the per-cycle tracking database, which is never
-        // connected here: Soar then stops with what it has printed)
+        // (`--cycle-csv` and `--cycle` read the per-cycle tracking table; with none (never
+        // tracked, or stopped) Soar stops with what it has printed. Soar-Rust adds a column:
+        // the live Rete tokens at the end of the cycle)
         if has('C') {
-            return Ok(String::new());
+            let Some(t) = &self.track else { return Ok(String::new()) };
+            let mut o = String::from("dc,time,wm_changes,firing_count,tokens\n");
+            for (dc, r) in t {
+                o.push_str(&format!("{},{},{},{},{}\n", dc, r[0], r[1], r[2], r[3]));
+            }
+            return Ok(o);
         }
         if has('m') || has('r') {
             return Err("Warning: memory and Rete statistics are Soar kernel internals, not supported in Soar-Lite.".into());
@@ -1133,11 +1159,43 @@ fn heap_mb() -> usize {
             o.push_str(&format!("{:>16}{:>11} {:>11}\n", "WM changes", m.wm.0, m.wm.1));
             o.push_str(&format!("{:>16}{:>11} {:>11}\n", "Firing count", m.fire.0, m.fire.1));
         }
-        if has('c') || has('S') {
-            return Ok(o);
+        if has('c') {
+            if let Some(t) = &self.track {
+                let sort: i64 = os.iter().rev().find(|x| x.0 == 'S').map_or(0, |x| x.1.parse().unwrap_or(0));
+                let col = match sort.unsigned_abs() {
+                    2 => 0,
+                    3 => 1,
+                    4 => 2,
+                    5 => 3,
+                    _ => 9,
+                };
+                let mut rows: Vec<(u64, [u64; 4])> = t.iter().map(|(d, r)| (*d, *r)).collect();
+                if col < 4 {
+                    rows.sort_by_key(|(d, r)| (r[col], *d));
+                }
+                if sort < 0 {
+                    rows.reverse();
+                }
+                for (n, (dc, r)) in rows.iter().enumerate() {
+                    if n % 20 == 0 {
+                        o.push_str("\n----------- ----------- ----------- ----------- -----------\n");
+                        o.push_str("DC          Time (sec)  WM Changes  Firing Cnt  Tokens     \n");
+                        o.push_str("----------- ----------- ----------- ----------- -----------\n");
+                    }
+                    o.push_str(&format!("{:>11} {:>11.3} {:>11} {:>11} {:>11}\n", dc, r[0] as f64 / 1e6, r[1], r[2], r[3]));
+                }
+            }
         }
         if has('t') {
-            return Err("Warning: per-cycle statistics tracking is not supported in Soar-Lite.".into());
+            if self.track.is_none() {
+                self.track = Some(Default::default());
+            }
+        }
+        if has('T') {
+            self.track = None;
+        }
+        if has('c') || has('S') || has('t') {
+            return Ok(o);
         }
         if has('s') || !(has('T') || has('M') || has('R')) {
             o.push_str(&self.system_stats());

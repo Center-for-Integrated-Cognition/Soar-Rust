@@ -20,4 +20,9 @@ if "%~1"=="" (
 )
 rem (give the kernel a moment to start listening)
 ping -n 3 127.0.0.1 >nul
-start javaw -Djava.library.path="%SOAR_HOME%" -jar "%SOAR_HOME%\SoarJavaDebugger.jar" -remote -port %PORT% -agent soar1
+rem (with the JFreeChart jars in jfree\, the debugger's RHS bar chart view works: stats --graph)
+if exist "%~dp0jfree" (
+    start javaw -Djava.library.path="%SOAR_HOME%" -cp "%SOAR_HOME%\java\soar-debugger.jar;%~dp0jfree\*" edu.umich.soar.debugger.Application -remote -port %PORT% -agent soar1
+) else (
+    start javaw -Djava.library.path="%SOAR_HOME%" -jar "%SOAR_HOME%\SoarJavaDebugger.jar" -remote -port %PORT% -agent soar1
+)
