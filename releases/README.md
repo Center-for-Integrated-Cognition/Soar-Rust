@@ -5,6 +5,7 @@ Each archive unpacks to one folder (SoarLite or SoarRust) with its own README.tx
 
 | Version | Build | Linux x86-64 | Windows x86-64 | Notes |
 |---|---|---|---|---|
+| 0.0.5 | Soar-Rust | [tar.gz](soar-rust-0.0.5-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.5-windows-x86_64.zip) | Fixes the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4 (input updates, smem after a second source, source options, comments with braces, failed-source result, client output elements echoed). Open: a plain run in soar-sml runs one agent. [soar-rust-0.0.5-README.txt](soar-rust-0.0.5-README.txt). |
 | 0.0.4 | Soar-Rust | [tar.gz](soar-rust-0.0.4-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.4-windows-x86_64.zip) | Preview shared with CIC. README with how it connects to other programs and its differences from 9.6.6: [soar-rust-0.0.4-README.txt](soar-rust-0.0.4-README.txt). Debugger chart jars (jfree/) included. |
 | 0.0.3 | Soar-Rust | [tar.gz](soar-rust-0.0.3-linux-x86_64.tar.gz) | [zip](soar-rust-0.0.3-windows-x86_64.zip) | Windows zip gains the Python module. |
 | 0.0.3 | Soar-Lite | [tar.gz](soar-lite-0.0.3-linux-x86_64.tar.gz) | [zip](soar-lite-0.0.3-windows-x86_64.zip) | Last Soar-Lite build (Soar-Lite stays a compile-time option). |
