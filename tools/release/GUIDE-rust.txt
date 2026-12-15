@@ -58,6 +58,23 @@ SVS: SGEL input (SendSVSInput / the svs command), the svs inspection paths, svs_
 and the viewer connection (svs connect_viewer PORT) work as in 9.6.6. As in 9.6.6, SVS is
 off until the agent runs "svs --enable".
 
+Changes in 0.0.5
+================
+Fixes for the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4:
+- An input element updated or destroyed before the next input phase no longer stays in
+  working memory beside the new value.
+- A second "source" (or a source after typed smem --add, max-elaborations,
+  max-goal-depth or waitsnc) no longer resets semantic memory and those settings.
+- "source" takes its options (-a, -d, -v) anywhere on the line, in files as typed, and they
+  print what 9.6.6 prints.
+- A "#" comment ends the line anywhere in a rule outside |...|, so a brace in a trailing
+  comment no longer cuts the rule short.
+- A source that an error stops fails (GetLastCommandLineResult() is false), and a failed
+  command's result through soar-sml ends with "Error while sourcing file", as 9.6.6's.
+- soar-sml no longer sends the client's own output-link elements back to it as new ones.
+Still open: in soar-sml a plain "run" (and Kernel.RunAllAgents) runs only the agent it is
+sent to, not every agent in the kernel; run each agent with "run --self" meanwhile.
+
 Things to be aware of
 =====================
 - Behaviour. On everything compared (the Soar test suite of about 3,200 programs, the 36

@@ -1,4 +1,4 @@
-Soar-Lite (Rust) 0.0.4 for Windows (x86-64)
+Soar-Lite (Rust) 0.0.5 for Windows (x86-64)
 ===========================================
 #R Preview build for experimenting, not an official Soar release. The second half of this
 #R file explains how Soar-Rust connects to other programs and how it differs from Soar 9.6.6.
