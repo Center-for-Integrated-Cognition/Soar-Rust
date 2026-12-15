@@ -648,6 +648,9 @@ struct QState {
     best_card: i64,
     best_bind: Vec<(usize, (Option<u64>, EVal))>,
     changed: bool,
+    /// Leaf literals that must all be satisfied for an episode to be considered
+    /// (`^require`, an experimental extension; empty: Soar 9.6's behaviour).
+    required: Vec<usize>,
 }
 
 type Bound = FxMap<(bool, EVal), u32>;
@@ -732,6 +735,9 @@ pub struct Cue {
     pub sym_inc: FxMap<u32, u64>,
     pub perfect_card: i64,
     pub order: Vec<usize>,
+    /// Positive leaf literals that an episode must satisfy to be a candidate at all
+    /// (experimental `^require`; empty for an ordinary query).
+    pub required: Vec<usize>,
 }
 
 /// `epmem_process_query`'s interval walk.
@@ -757,7 +763,7 @@ pub fn run_query(db: &EpDB, cue: Cue, prohib: &[i64], before: i64, after: i64, g
     w.add_uedge(Uedge { triple: root_t, is_id: true, ..Default::default() });
     let mut pr = prohib.to_vec();
     pr.sort();
-    let mut q = QState { w, cur: before2, after, prohib: pr, best: 0, best_score: 0.0, best_gm: false, best_card: 0, best_bind: vec![], changed: false };
+    let mut q = QState { w, cur: before2, after, prohib: pr, best: 0, best_score: 0.0, best_gm: false, best_card: 0, best_bind: vec![], changed: false, required: cue.required };
     let order = cue.order;
     let perfect_card = cue.perfect_card;
     // outer
@@ -923,6 +929,10 @@ fn process_iv(q: &mut QState, vi: usize) {
 
 /// Score the episode beginning the current stretch (Soar's "new king" test).
 fn consider(gm: bool, order: &[usize], perfect_card: i64, q: &mut QState, next_ep: i64, mcv: bool) -> bool {
+    // `^require`: an episode that does not satisfy every required leaf is not a candidate
+    if !q.required.iter().all(|&li| !q.w.lits[li].mts.is_empty()) {
+        return false;
+    }
     if !(q.cur > next_ep && q.changed && (q.best == 0 || q.w.score > q.best_score || (gm && q.w.score == q.best_score && !q.best_gm))) {
         return false;
     }

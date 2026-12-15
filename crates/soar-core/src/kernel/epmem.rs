@@ -718,12 +718,14 @@ impl Kernel {
 
     /// `_epmem_respond_to_cmd_parse` and the dispatch of `epmem_respond_to_cmd`.
     fn ep_process_cmds(&mut self, state: Sym, cmds: &[u32]) -> bool {
-        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit"];
+        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require"];
         let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
         let mut cue: Vec<u32> = vec![];
         let mut retrieve = 0u64;
         let (mut next, mut previous, mut query, mut negq) = (NIL, NIL, NIL, NIL);
         let mut prohibit: Vec<i64> = vec![];
+        // experimental: `^require <id>`, a node of the query cue whose subtree must match
+        let mut require: Vec<Sym> = vec![];
         let (mut before, mut after) = (0i64, 0i64);
         let mut good = true;
         let mut path = 0;
@@ -804,6 +806,15 @@ impl Kernel {
                     }
                     _ => good = false,
                 }
+            } else if a == ns[8] {
+                if vid && (path == 0 || path == 3) {
+                    if !require.contains(&v) {
+                        require.push(v);
+                    }
+                    path = 3;
+                } else {
+                    good = false;
+                }
             } else {
                 good = false;
             }
@@ -837,7 +848,7 @@ impl Kernel {
                     meta.push((result, s, if next != NIL { next } else { previous }));
                 }
                 _ => {
-                    self.ep_process_query(state, query, negq, &prohibit, before, after, &mut cue, &mut meta, &mut retr);
+                    self.ep_process_query(state, query, negq, &prohibit, &require, before, after, &mut cue, &mut meta, &mut retr);
                     self.ep.st.queries += 1;
                 }
             }
@@ -1079,7 +1090,7 @@ impl Kernel {
 
     /// `epmem_process_query`.
     #[allow(clippy::too_many_arguments)]
-    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
         if pos == NIL || (before != 0 && after != 0 && before <= after) {
             let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
@@ -1124,7 +1135,31 @@ impl Kernel {
         };
         let n_leaves = leaves.len();
         let lit_val: Vec<(bool, u32)> = lits.iter().map(|l| (l.val_is_id, l.val_sym)).collect();
-        let cue = Cue { lits, sym_inc, perfect_card, order };
+        // `^require`: the positive leaves at or below each required node of the positive cue
+        let mut required: Vec<usize> = vec![];
+        for &r in require {
+            let mut stack: Vec<usize> = if r == pos {
+                vec![0]
+            } else {
+                (0..lits.len()).filter(|&i| lits[i].val_is_id && lits[i].val_sym == r && !lits[i].is_neg).collect()
+            };
+            if stack.is_empty() {
+                // not a node of the query cue
+                let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
+                meta.push((result, s, b));
+                return;
+            }
+            while let Some(i) = stack.pop() {
+                if lits[i].is_leaf {
+                    if !lits[i].is_neg && i != 0 && !required.contains(&i) {
+                        required.push(i);
+                    }
+                } else {
+                    stack.extend(lits[i].children.iter().copied());
+                }
+            }
+        }
+        let cue = Cue { lits, sym_inc, perfect_card, order, required };
         let mut tr: Vec<String> = vec![];
         let trace = self.ep_trace_on();
         let r = crate::epmem::run_query(self.ep.db.as_ref().unwrap(), cue, prohibit, before, after, self.ep.p.graph_match, self.ep.p.gm_order == 2, if trace { Some(&mut tr) } else { None });
