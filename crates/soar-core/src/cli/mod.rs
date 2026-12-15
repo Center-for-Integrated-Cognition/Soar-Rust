@@ -184,6 +184,8 @@ pub struct Agent {
     /// The host asked the run to stop (`StopSelf`): it stops after the run's current step
     /// (SML's scheduler checks for interrupts between steps).
     pub stop_pending: bool,
+    /// The pending stop is `soar stop` for every agent (`InterruptAllAgents`), not `--self`.
+    pub stop_all: bool,
     /// Whether the last command line (`execute_parts`) failed (`GetLastCommandLineResult`).
     pub last_err: bool,
     /// The XML trace being built (`xml_trace`), whether anyone listens to it, and the messages
@@ -365,6 +367,7 @@ impl Agent {
             input_hook: None,
             reinit_hook: None,
             stop_pending: false,
+            stop_all: false,
             last_err: false,
             xml: Default::default(),
             xml_on: false,
@@ -512,7 +515,8 @@ impl Agent {
 
     /// `soar stop` (`Interrupt(sml_STOP_AFTER_DECISION_CYCLE)`): a running agent stops when
     /// the run's current step ends.
-    fn request_stop(&mut self) {
+    fn request_stop(&mut self, all: bool) {
+        self.stop_all = all;
         if self.running {
             self.stop_pending = true;
         } else {
@@ -1059,7 +1063,7 @@ fn heap_mb() -> usize {
                     'o' => val = Some(("output", "")),
                     'p' => val = Some(("propose", "")),
                     's' => {
-                        self.request_stop();
+                        self.request_stop(false);
                         return Ok(String::new());
                     }
                     _ => {}
@@ -1128,7 +1132,7 @@ fn heap_mb() -> usize {
                 Ok("\nAgent reinitialized.\n".into())
             }
             Some("stop") => {
-                self.request_stop();
+                self.request_stop(true);
                 Ok(String::new())
             }
             _ => self.cmd_soar_settings(argv),

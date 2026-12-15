@@ -72,8 +72,11 @@ Fixes for the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4:
 - A source that an error stops fails (GetLastCommandLineResult() is false), and a failed
   command's result through soar-sml ends with "Error while sourcing file", as 9.6.6's.
 - soar-sml no longer sends the client's own output-link elements back to it as new ones.
-Still open: in soar-sml a plain "run" (and Kernel.RunAllAgents) runs only the agent it is
-sent to, not every agent in the kernel; run each agent with "run --self" meanwhile.
+- In soar-sml a plain "run" (and Kernel.RunAllAgents) runs every agent in the kernel, as
+  9.6.6's run scheduler does: agents in name order, interleaved by the run's step (or by
+  --interleave), with the update-world events once all running agents are past output.
+  The in-process Python module still runs only the first agent for RunAllAgents; use
+  soar-sml for several agents in one kernel.
 
 Things to be aware of
 =====================
