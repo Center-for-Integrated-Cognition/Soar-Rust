@@ -347,6 +347,8 @@ impl Agent {
         let io = IoCell::shared();
         let mut cli = Cli::new();
         cli.attach_io(io.clone());
+        // (every agent of the process draws from one random generator, as 9.6.6's gSoarRand)
+        cli.k.rstate.rng.join_process();
         Agent { cli: std::cell::RefCell::new(cli), io }
     }
 

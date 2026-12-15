@@ -959,7 +959,16 @@ fn heap_mb() -> usize {
         k.waitsnc = st.wait_snc;
         k.keep_top_oprefs = st.keep_top_oprefs;
         k.explore = st.explore;
+        // (the process's generator, if the agent shares it, stays shared; a seed in the
+        // file reseeds it)
+        let shared = k.rstate.rng.shared.take();
         k.rstate = crate::rhs::RState::new(st.rng.clone());
+        if shared.is_some() {
+            k.rstate.rng.shared = shared;
+            if st.rng_seeded {
+                k.rstate.rng.set_state(&st.rng);
+            }
+        }
         k.smem_on = st.smem_on;
         k.smem_db = Some(Box::new(st.smem.clone()));
     }

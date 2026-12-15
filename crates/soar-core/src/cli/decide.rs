@@ -56,7 +56,7 @@ impl Agent {
                 if a.len() > 3 {
                     return Err("Syntax: decide set-random-seed [seed]".into());
                 }
-                self.k.rstate.rng = crate::rand::Mt::seed(seed);
+                self.k.rstate.rng.reseed(seed);
                 self.settings.push(format!("srand {}", seed));
                 Ok(format!("Random number generator seed set to {}\n", seed))
             }

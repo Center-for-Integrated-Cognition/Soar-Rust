@@ -1,0 +1,19 @@
+sp {propose*init
+   (state <s> ^superstate nil -^step)
+-->
+   (<s> ^operator <o> +) (<o> ^name init)}
+sp {apply*init
+   (state <s> ^operator.name init)
+-->
+   (<s> ^step 0)}
+sp {propose*pick
+   (state <s> ^superstate nil ^step <n>)
+-->
+   (<s> ^operator <o1> + =, <o2> + =, <o3> + =)
+   (<o1> ^name a ^step <n>) (<o2> ^name b ^step <n>) (<o3> ^name c ^step <n>)}
+sp {apply*pick
+   (state <s> ^operator <o> ^step <n>)
+   (<o> ^name <x> ^step <n>)
+-->
+   (write |pick | <x> | rand | (rand-int 100) (crlf))
+   (<s> ^step <n> - (+ <n> 1))}

@@ -7,6 +7,20 @@ const M: usize = 397;
 pub struct Mt {
     pub st: Vec<u32>,
     pub idx: usize,
+    /// Set when the generator is the process's one (`Mt::join_process`): draws and seeds go
+    /// to it, as every agent in a Soar 9.6.6 process draws from the one static `gSoarRand`.
+    pub shared: Option<std::sync::Arc<std::sync::Mutex<(Vec<u32>, usize)>>>,
+}
+
+/// The process's generator (Soar's `static MTRand gSoarRand`), made on first use with the
+/// seed a new agent's generator has (0).
+fn process_rng() -> std::sync::Arc<std::sync::Mutex<(Vec<u32>, usize)>> {
+    static P: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<(Vec<u32>, usize)>>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let m = Mt::seed(0);
+        std::sync::Arc::new(std::sync::Mutex::new((m.st, m.idx)))
+    })
+    .clone()
 }
 
 #[inline]
@@ -36,23 +50,51 @@ impl Mt {
             a.push(1812433253u32.wrapping_mul(r ^ (r >> 30)).wrapping_add(i as u32));
         }
         reload(&mut a);
-        Mt { st: a, idx: 0 }
+        Mt { st: a, idx: 0, shared: None }
     }
     /// A placeholder generator with no state (not for drawing numbers).
     pub fn empty() -> Mt {
-        Mt { st: Vec::new(), idx: N }
+        Mt { st: Vec::new(), idx: N, shared: None }
+    }
+    /// From now on, draw from and seed the process's generator, shared by every agent that
+    /// joins it (soar-sml and the embedding interface: Soar 9.6.6's `gSoarRand`).
+    pub fn join_process(&mut self) {
+        self.shared = Some(process_rng());
+    }
+    /// `SoarSeedRNG(s)`: this generator (the process's, if joined) starts again from `s`.
+    pub fn reseed(&mut self, s: u32) {
+        let m = Mt::seed(s);
+        match &self.shared {
+            Some(p) => *p.lock().unwrap_or_else(|e| e.into_inner()) = (m.st, m.idx),
+            None => (self.st, self.idx) = (m.st, m.idx),
+        }
+    }
+    /// This generator (the process's, if joined) takes `m`'s state.
+    pub fn set_state(&mut self, m: &Mt) {
+        match &self.shared {
+            Some(p) => *p.lock().unwrap_or_else(|e| e.into_inner()) = (m.st.clone(), m.idx),
+            None => (self.st, self.idx) = (m.st.clone(), m.idx),
+        }
     }
     /// `MTRand::randInt()`.
     pub fn rand_int(&mut self) -> u32 {
-        if self.idx >= N {
-            reload(&mut self.st);
-            self.idx = 0;
+        if let Some(p) = &self.shared {
+            let mut g = p.lock().unwrap_or_else(|e| e.into_inner());
+            let (st, idx) = &mut *g;
+            return Self::draw(st, idx);
         }
-        let mut y = self.st[self.idx];
+        Self::draw(&mut self.st, &mut self.idx)
+    }
+    fn draw(st: &mut [u32], idx: &mut usize) -> u32 {
+        if *idx >= N {
+            reload(st);
+            *idx = 0;
+        }
+        let mut y = st[*idx];
         y ^= y >> 11;
         y ^= (y << 7) & 0x9d2c_5680;
         y ^= (y << 15) & 0xefc6_0000;
-        self.idx += 1;
+        *idx += 1;
         y ^ (y >> 18)
     }
     /// `MTRand::randInt(n)`: an integer in [0, n] (at most 64 tries, as the specification).
