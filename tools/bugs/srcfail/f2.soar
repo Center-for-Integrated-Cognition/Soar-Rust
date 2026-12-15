@@ -1,0 +1,3 @@
+sp {rule*before (state <s> ^superstate nil) --> (<s> ^before true)}
+sp {bad (state <s> ^superstate nil) --> (<s> ^x }
+sp {rule*after (state <s> ^superstate nil) --> (<s> ^after true)}

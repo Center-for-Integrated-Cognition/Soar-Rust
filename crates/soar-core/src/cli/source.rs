@@ -293,7 +293,17 @@ impl Agent {
                         }
                     };
                     {
-                        let f = loader::path_join(&dirs.0, &f);
+                        let written = f;
+                        let f = loader::path_join(&dirs.0, &written);
+                        // (`DoSource` fails with the path as written; `Source` adds the line)
+                        if loader::read_source(&f).is_err() {
+                            if !out.is_empty() && !out.ends_with('\n') {
+                                out.push('\n');
+                            }
+                            out.push_str(&format!("Failed to open file for reading: {}\n\t{}:{}\n\n", written, full_path(path), line));
+                            ok = false;
+                            break;
+                        }
                         self.src_pending += here.sourced + here.ignored;
                         self.src_since.sourced += here.sourced;
                         self.src_since.ignored += here.ignored;

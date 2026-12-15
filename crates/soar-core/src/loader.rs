@@ -333,7 +333,7 @@ pub fn load(file: &str) -> Result<Loaded, String> {
 /// The loaded text of a file (its sources expanded, excises and settings applied) and the
 /// warnings printed, before it is parsed.
 pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
-    let src = read_source(file).map_err(|e| format!("{}: {}", file, e))?;
+    let src = read_source(file).map_err(|_| format!("Failed to open file for reading: {}", file))?;
     let mut warnings = Vec::new();
     let dir = path_parent(file).unwrap_or_else(|| ".".into());
     let (src, _, _, _) = expand_source(&dir, &src, 64, &mut warnings)?;

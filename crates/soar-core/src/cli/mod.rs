@@ -413,13 +413,15 @@ impl Agent {
             return (String::new(), String::new(), false);
         }
         self.expand_alias(&mut argv);
+        self.last_err = false;
         let (cmd, res) = match partial_match(&argv[0]) {
             Err(e) => return (std::mem::take(&mut self.out), format!("{}\n", e), true),
             Ok(cmd) => (cmd, self.dispatch(cmd, &argv)),
         };
         let mut o = std::mem::take(&mut self.out);
         let (r, err) = match res {
-            Ok(r) => (r, false),
+            // (a command that failed but gives its text as the result: `source`)
+            Ok(r) => (r, self.last_err),
             Err(e) => {
                 let mut r = e.clone();
                 if !e.ends_with('\n') {
@@ -601,6 +603,15 @@ impl Agent {
     /// whole file (rules, settings and load-time commands). A second `source` adds its rules.
     pub(crate) fn cmd_load_file(&mut self, argv: &[String]) -> Result<String, String> {
         let r = crate::sym::with_interning(|| crate::parse::with_parse_cache(|| self.cmd_load_file_inner(argv)));
+        // (a `source` that fails before it starts says so as one that an error stopped does,
+        // through SML too, and fails: `GetLastCommandLineResult` is false)
+        let r = match r {
+            Err(e) if !e.starts_with("Warning: ") => {
+                self.last_err = true;
+                Ok(format!("{}{}Error while sourcing file\n", e, if e.ends_with('\n') { "" } else { "\n" }))
+            }
+            r => r,
+        };
         if env_flag("LOADPROF") {
             eprintln!("LOADPROF {} MB done", Self::heap_mb());
             if std::env::var("LOADPROF").as_deref() == Ok("3") {
@@ -650,6 +661,11 @@ impl Agent {
         self.pm.shrink_to_fit();
         self.k.shrink_tables();
         Self::source_total(&mut out, &tot, ok, self.src_opts);
+        // (a source that an error stopped fails: `DoSource` returns false, so the client's
+        // `GetLastCommandLineResult` is false; its text is the result as it stands)
+        if !ok {
+            self.last_err = true;
+        }
         Ok(source::src_overwrite(out, self.src_over.take()))
     }
 
