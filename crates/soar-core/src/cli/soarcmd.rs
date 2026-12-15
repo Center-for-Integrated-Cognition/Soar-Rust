@@ -97,6 +97,9 @@ impl Agent {
     fn soar_set(&mut self, k: &str, v: &str) -> Result<String, String> {
         let n = soar_atoi(v).max(0);
         let on = v == "on";
+        if matches!(k, "keep-all-top-oprefs" | "wait-snc" | "max-elaborations" | "max-goal-depth") {
+            self.fresh = false;
+        }
         Ok(match k {
             "stop-phase" => {
                 self.soar_params.stop_phase = v.to_string();

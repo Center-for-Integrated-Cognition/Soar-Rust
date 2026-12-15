@@ -129,6 +129,10 @@ pub struct Agent {
     pub src_body_ix: std::collections::HashMap<u128, Vec<String>>,
     /// A file is being sourced command by command and a part of it has loaded.
     pub src_seq: bool,
+    /// Nothing has been sourced yet, nor any typed command run whose state a first load's
+    /// `configure_kernel` would overwrite (smem contents, max-elaborations, max-goal-depth,
+    /// wait-snc, keep-all-top-oprefs): only such an agent takes the whole-file first load.
+    pub fresh: bool,
     /// The agent a sourced file's settings commands are tried on first (`src_executes`).
     pub src_scratch: Option<Box<Agent>>,
     /// `production optimize-attribute --whole-file`: a sourced file's multi-attribute
@@ -332,6 +336,7 @@ impl Agent {
             last_out: vec![],
             src_body_ix: Default::default(),
             src_seq: false,
+            fresh: true,
             src_scratch: None,
             ma_first: std::env::var("KMAFIRST").map_or(true, |v| v != "0"),
             src_added: Default::default(),
@@ -639,6 +644,13 @@ impl Agent {
     /// Load `file` (or the part of it that `loader::with_override` gives) and add what
     /// sourcing it prints to `out`. Returns false when an error stopped the sourcing.
     pub(crate) fn load_part(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
+        let r = self.load_part_inner(file, seg, out, tot);
+        // (a later source keeps what this one made: its settings act as typed)
+        self.fresh = false;
+        r
+    }
+
+    fn load_part_inner(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
         let t0 = std::time::Instant::now();
         let lp = env_flag("LOADPROF");
         let (src, warnings) = loader::load_text(file)?;
@@ -684,7 +696,7 @@ impl Agent {
             b.pm.retain(|p| !dups.contains(&p.name));
         }
         let added: Vec<String> = b.pm.iter().map(|p| p.name.clone()).collect();
-        let first = self.pm.is_empty() && !self.src_seq;
+        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
         self.src_live = !first;
         if first {
             // (soar-lean's whole-file model: the file's settings apply to the agent)
@@ -775,7 +787,7 @@ impl Agent {
     /// twice; a parse error).
     fn stream_first_load(&mut self, src: &str) -> Option<Result<Vec<Production>, String>> {
         const STREAM_AFTER: usize = 256;
-        let first = self.pm.is_empty() && !self.src_seq;
+        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
         if !first || env_flag("KPMFULL") || env_flag("KPMCHK") || env_flag("KNOSTREAM") {
             return None;
         }
