@@ -780,6 +780,11 @@ impl Agent {
             ["smem", "--enable" | "-e" | "--on", ..] | ["smem", "--disable" | "-d" | "--off", ..] | ["smem", "--set" | "-s", ..] => {
                 return self.cmd_smem(&argv);
             }
+            // (a load whose agent was not built from the file: the store holds none of the
+            // file's smem commands, so they act as typed, on the store, in file order)
+            ["smem", "--add" | "-a" | "--remove" | "-r" | "--query" | "-q" | "--clear" | "-c", ..] if self.src_live => {
+                return self.exec_in_source(c);
+            }
             ["smem", "--add" | "-a" | "--remove" | "-r" | "--query" | "-q", ..] => return self.replay_smem(&a),
             ["chunk", ..] if cfg!(feature = "chunking") => return self.cmd_chunk_src(&argv, true),
             ["learn", ..] if cfg!(feature = "chunking") => return self.cmd_learn(&argv),
