@@ -163,6 +163,14 @@ impl Kernel {
         }
     }
 
+    /// `KernelSML::ReceiveAllMessages` during a run: handle what clients sent meanwhile (a
+    /// stop, a print), without waiting.
+    fn pump(&self, mut act: Option<&mut Act>) {
+        while let Ok(inc) = self.rx.try_recv() {
+            self.handle(inc, act.as_deref_mut());
+        }
+    }
+
     fn next(&self) -> Option<Inc> {
         if let Some(i) = self.pending.borrow_mut().pop_front() {
             return Some(i);
@@ -501,6 +509,11 @@ impl Kernel {
                 self.system_event("interrupt-check", Some(a));
             }
             RunEv::BeforePhase(p) => {
+                // (the scheduler reads the clients' messages at each step; with several agents
+                // `run_sched` does it)
+                if !self.core.borrow().multi {
+                    self.pump(Some(a));
+                }
                 self.run_event(a, &format!("before-{}-phase", phase_name(p)), p);
                 if p == 0 {
                     self.run_event(a, "before-decision-cycle", p);
@@ -1174,6 +1187,7 @@ impl Kernel {
                 if step_count % rate == 0 {
                     self.system_event("interrupt-check", act.as_deref_mut());
                 }
+                self.pump(act.as_deref_mut());
                 step_count += 1;
                 self.system_event("before-agents-run-step", act.as_deref_mut());
                 for i in 0..n {
