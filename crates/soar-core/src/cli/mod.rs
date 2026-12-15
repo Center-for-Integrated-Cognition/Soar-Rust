@@ -400,8 +400,8 @@ impl Agent {
     /// A command line as SML's `ExecuteCommandLine` gives it: what it printed (the print
     /// events), and its result.
     /// A command line for the SML kernel (`HandleCommandLine`): what a run printed (the print
-    /// event's), the result, and whether the command failed (`<error>`). Unlike a sourced line,
-    /// a failure adds no "Error while sourcing file".
+    /// event's), the result, and whether the command failed (`<error>`). A failure ends with
+    /// "Error while sourcing file", as 9.6.6's does (not an unknown command).
     pub fn execute_sml(&mut self, line: &str) -> (String, String, bool) {
         self.print_xml.clear();
         self.xml.off = !self.xml_on;
@@ -427,7 +427,13 @@ impl Agent {
                 if !e.ends_with('\n') {
                     r.push('\n');
                 }
-                (r, !e.starts_with("Warning: "))
+                // (9.6.6's SML result for a failed command ends as a sourced one does: John
+                // 2026-12-15, after CIC's report on 0.0.4)
+                let fail = !e.starts_with("Warning: ");
+                if fail {
+                    r.push_str("Error while sourcing file\n");
+                }
+                (r, fail)
             }
         };
         if cmd == "run" {
