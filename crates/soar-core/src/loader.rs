@@ -267,6 +267,14 @@ pub fn expand_source(dir: &str, text: &str, fuel: usize, warnings: &mut Vec<Stri
         if depth == 0 {
             match ws.as_slice() {
                 ["source", _, ..] => {
+                    // (options anywhere; the file is the first other word: `ParseSource`)
+                    let arg = match crate::cli::source::source_line_file(line) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            warnings.push(format!("{} (loading stops there, as in Soar)", e));
+                            return Ok((out.s, dir, stack, true));
+                        }
+                    };
                     let path = path_join(&dir, &arg);
                     if fuel == 0 {
                         return Err(format!("source nested too deeply at {}", path));

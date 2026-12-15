@@ -13,6 +13,11 @@ const SAVE_HELP: &str = "======================================================\
 const OUTER: [Opt; 9] =
     [('c', "close", 0), ('f', "flush", 0), ('o', "open", 2), ('l', "load", 2), ('r', "restore", 2), ('s', "save", 2), ('a', "all", 0), ('d', "disable", 0), ('v', "verbose", 0)];
 
+/// `LoadCommand::Parse`'s check of the options before the sub-command is known.
+pub(crate) fn check_load_options(argv: &[String]) -> Result<(), String> {
+    process_options(argv, &OUTER).map(|_| ()).map_err(|e| format!("{}\nUse 'load ?' or 'help load' to learn more about the load command.", e))
+}
+
 /// The sub-command, after `LoadCommand::Parse` / `SaveCommand::Parse` checked the options.
 fn sub_command(argv: &[String], what: &str) -> Result<String, String> {
     let syntax = format!("Use '{0} ?' or 'help {0}' to learn more about the {0} command.", what);

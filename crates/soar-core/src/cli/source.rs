@@ -20,6 +20,46 @@ pub struct SrcCounts {
     pub ignored: u64,
 }
 
+/// `source`'s options (`cli::SourceBitset`): they act only for a typed `source`, through
+/// every file it sources.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct SrcOpts {
+    pub all: bool,
+    pub disable: bool,
+    pub verbose: bool,
+}
+
+/// The file and options of `load file …` (`CommandLineInterface::ParseSource`): options may
+/// stand anywhere; the file is the first word after `file` that is not an option.
+pub fn load_file_args(argv: &[String]) -> Result<(String, SrcOpts), String> {
+    let (opts, non) = super::opts::process_options(argv, &[('a', "all", 0), ('d', "disable", 0), ('v', "verbose", 0)])?;
+    let mut o = SrcOpts::default();
+    for (c, _) in opts {
+        match c {
+            'a' => o.all = true,
+            'd' => o.disable = true,
+            _ => o.verbose = true,
+        }
+    }
+    if non.len() < 2 {
+        return Err("Syntax: load file [--all | --disable | --verbose] <filename>".into());
+    }
+    if non.len() > 3 {
+        return Err("Please supply one file to source. If there are spaces in the path, enclose it in quotes.".into());
+    }
+    Ok((non[1].clone(), o))
+}
+
+/// The file of a `source …` command in a file (`source` is `load file`: `LoadCommand::Parse`
+/// checks the options first, then `ParseSource`).
+pub fn source_line_file(c: &str) -> Result<String, String> {
+    let words = super::tokenize(c);
+    let mut argv: Vec<String> = vec!["load".into(), "file".into()];
+    argv.extend(words.into_iter().skip(1));
+    super::loadsave::check_load_options(&argv)?;
+    load_file_args(&argv).map(|(f, _)| f)
+}
+
 /// The commands of a source text: each starts on a line at brace depth 0 and runs until the
 /// braces close; comment lines and blank lines are skipped.
 pub fn commands(text: &str) -> Vec<(usize, String)> {
@@ -138,20 +178,56 @@ impl Agent {
     }
 
     /// The summary line of `source`.
-    pub fn source_total(out: &mut String, tot: &SrcCounts, ok: bool) {
+    pub fn source_total(out: &mut String, tot: &SrcCounts, ok: bool, o: SrcOpts) {
         // (the progress marks and the summary are the command's result: the print stream's
         // column stays)
-        out.push_str(&format!("Total: {} production{}sourced.", tot.sourced, if tot.sourced == 1 { " " } else { "s " }));
-        if !tot.excised.is_empty() {
-            let n = tot.excised.len();
-            out.push_str(&format!(" {} production{}excised.", n, if n == 1 { " " } else { "s " }));
+        if !o.disable {
+            Self::source_summary(out, "Total", tot, o.verbose);
         }
-        if tot.ignored > 0 {
-            out.push_str(&format!(" {} production{}ignored.", tot.ignored, if tot.ignored == 1 { " " } else { "s " }));
-        }
-        out.push('\n');
         if !ok {
             out.push_str("Error while sourcing file\n");
+        }
+    }
+
+    /// `PrintSourceSummary`: `LABEL: N productions sourced.` with the excised and ignored
+    /// counts (and, with `--verbose`, the excised rules' names).
+    fn source_summary(out: &mut String, label: &str, c: &SrcCounts, verbose: bool) {
+        out.push_str(&format!("{}: {} production{}sourced.", label, c.sourced, if c.sourced == 1 { " " } else { "s " }));
+        if !c.excised.is_empty() {
+            let n = c.excised.len();
+            out.push_str(&format!(" {} production{}excised.", n, if n == 1 { " " } else { "s " }));
+            if verbose {
+                out.push_str("\nExcised productions:");
+                for e in &c.excised {
+                    out.push_str(&format!("\n\t{}", e));
+                }
+            }
+        }
+        if c.ignored > 0 {
+            out.push_str(&format!(" {} production{}ignored.", c.ignored, if c.ignored == 1 { " " } else { "s " }));
+        }
+        out.push('\n');
+    }
+
+    /// `source --verbose`: `Sourcing FILE.` as each file opens.
+    fn src_verbose_start(&mut self, path: &str, out: &mut String) {
+        if self.src_opts.verbose {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+            out.push_str(&format!("Sourcing {}.\n", name));
+        }
+    }
+
+    /// The end of a file: with `source --all`, its summary (the counts since a file last
+    /// ended, as Soar keeps them); the counts start again.
+    fn src_file_summary(&mut self, path: &str, out: &mut String) {
+        let since = std::mem::take(&mut self.src_since);
+        if self.src_opts.all {
+            // (Soar's label is the directory it moved to, then the file name: no `.` steps)
+            let mut label = full_path(path);
+            while let Some(i) = label.find("/./") {
+                label.replace_range(i..i + 2, "");
+            }
+            Self::source_summary(out, &label, &since, self.src_opts.verbose);
         }
     }
 
@@ -161,6 +237,9 @@ impl Agent {
             out.push_str(&format!("Failed to open file for reading: {}\n", path));
             return false;
         };
+        if !seg {
+            self.src_verbose_start(path, out);
+        }
         let mut ok = true;
         let saved_dir = dirs.0.clone();
         dirs.0 = loader::path_parent(path).unwrap_or_else(|| dirs.0.clone());
@@ -200,10 +279,26 @@ impl Agent {
                     }
                 }
                 "source" => {
-                    let argv = super::tokenize(&c);
-                    if let Some(f) = argv.get(1) {
-                        let f = loader::path_join(&dirs.0, f);
+                    let f = match source_line_file(&c) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            if !out.is_empty() && !out.ends_with('\n') {
+                                out.push('\n');
+                            }
+                            out.push_str(&e);
+                            out.push('\n');
+                            out.push_str(&format!("\t{}:{}\n\n", full_path(path), line));
+                            ok = false;
+                            break;
+                        }
+                    };
+                    {
+                        let f = loader::path_join(&dirs.0, &f);
                         self.src_pending += here.sourced + here.ignored;
+                        self.src_since.sourced += here.sourced;
+                        self.src_since.ignored += here.ignored;
+                        self.src_since.excised.extend(here.excised.iter().cloned());
+                        tot.excised.append(&mut here.excised);
                         tot.sourced += std::mem::take(&mut here.sourced);
                         tot.ignored += std::mem::take(&mut here.ignored);
                         let mut sub = SrcCounts::default();
@@ -276,7 +371,11 @@ impl Agent {
         // (one count for the whole `source`, cleared as each file ends: a file's newline also
         // covers the rules its parent added before sourcing it)
         self.src_pending += here.sourced + here.ignored;
+        self.src_since.sourced += here.sourced;
+        self.src_since.ignored += here.ignored;
+        self.src_since.excised.extend(here.excised.iter().cloned());
         if !seg {
+            self.src_file_summary(path, out);
             Self::src_file_end(out, &mut self.src_pending);
         }
         tot.sourced += here.sourced;
@@ -377,8 +476,8 @@ impl Agent {
             let c = std::mem::take(&mut cmd);
             match first_word(&c) {
                 "source" => {
-                    if let Some(f) = super::tokenize(&c).get(1) {
-                        if self.src_has_exec(&loader::path_join(&dirs.0, f), depth + 1) {
+                    if let Ok(f) = source_line_file(&c) {
+                        if self.src_has_exec(&loader::path_join(&dirs.0, &f), depth + 1) {
                             return true;
                         }
                     }
@@ -403,6 +502,7 @@ impl Agent {
             out.push_str(&format!("Failed to open file for reading: {}\n", path));
             return Ok(false);
         };
+        self.src_verbose_start(path, out);
         let saved_dir = dirs.0.clone();
         dirs.0 = loader::path_parent(path).unwrap_or_else(|| dirs.0.clone());
         let lines: Vec<&str> = text.split('\n').collect();
@@ -415,7 +515,7 @@ impl Agent {
             let w = first_word(&c).to_string();
             let start = line - 1;
             let end = start + c.matches('\n').count() + 1;
-            let sub = if w == "source" { super::tokenize(&c).get(1).map(|f| loader::path_join(&dirs.0, f)) } else { None };
+            let sub = if w == "source" { source_line_file(&c).ok().map(|f| loader::path_join(&dirs.0, &f)) } else { None };
             let sub_exec = sub.as_ref().is_some_and(|f| self.src_has_exec(f, 0));
             if sub_exec || (sub.is_none() && self.src_executes(&c)) {
                 if !self.load_lines(path, &lines, from, start, &keep, out, tot)? {
@@ -465,6 +565,7 @@ impl Agent {
         if ok {
             ok = self.load_lines(path, &lines, from, lines.len(), &keep, out, tot)?;
         }
+        self.src_file_summary(path, out);
         Self::src_file_end(out, &mut self.src_pending);
         dirs.0 = saved_dir;
         Ok(ok)

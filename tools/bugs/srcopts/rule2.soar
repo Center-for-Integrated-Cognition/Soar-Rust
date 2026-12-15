@@ -1,0 +1,2 @@
+sp {rule*two (state <s> ^superstate nil) --> (<s> ^two true)}
+sp {rule*one (state <s> ^superstate nil) --> (<s> ^one true)}

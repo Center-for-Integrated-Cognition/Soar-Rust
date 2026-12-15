@@ -144,6 +144,10 @@ pub struct Agent {
     streamed: bool,
     /// Rules sourced since a file of the `source` last ended (`m_NumProductionsSourced`).
     pub src_pending: u64,
+    /// The rules sourced, excised and ignored since a sourced file last ended (`source --all`).
+    pub src_since: source::SrcCounts,
+    /// The options of the `source` being run (`m_pSourceOptions`).
+    pub src_opts: source::SrcOpts,
     /// The result an `init-soar` in a sourced file is writing over.
     pub src_over: Option<String>,
     /// The file being sourced is not the agent's first: its settings commands run as typed.
@@ -342,6 +346,8 @@ impl Agent {
             src_added: Default::default(),
             streamed: false,
             src_pending: 0,
+            src_since: Default::default(),
+            src_opts: Default::default(),
             src_over: None,
             src_live: false,
             src_names: Default::default(),
@@ -614,10 +620,16 @@ impl Agent {
     }
 
     fn cmd_load_file_inner(&mut self, argv: &[String]) -> Result<String, String> {
-        if argv.len() < 3 {
-            return Err("Syntax: load file [--all | --disable | --verbose] <filename>".into());
-        }
-        let file = &argv[argv.len() - 1];
+        let (file, opts) = source::load_file_args(argv)?;
+        let file = &file;
+        self.src_opts = opts;
+        self.src_since = Default::default();
+        let r = self.load_file_run(file);
+        self.src_opts = Default::default();
+        r
+    }
+
+    fn load_file_run(&mut self, file: &str) -> Result<String, String> {
         let mut out = String::new();
         let mut tot = source::SrcCounts::default();
         self.src_pending = 0;
@@ -637,7 +649,7 @@ impl Agent {
         // (no spare room left in the tables a load filled)
         self.pm.shrink_to_fit();
         self.k.shrink_tables();
-        Self::source_total(&mut out, &tot, ok);
+        Self::source_total(&mut out, &tot, ok, self.src_opts);
         Ok(source::src_overwrite(out, self.src_over.take()))
     }
 
