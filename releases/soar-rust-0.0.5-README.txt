@@ -74,7 +74,7 @@ them, to the person who sent you this build.
 How it connects to other tools and applications
 ===============================================
 There is no libSoar shared library and no Java/C++/C# SML client library in this build.
-There are three ways in, plus the command line:
+There are these ways in, plus the command line:
 
 1. The Soar Java Debugger (from SoarSuite 9.6.6), over a socket
    soar-sml is a Soar kernel that listens for SML connections on a TCP port, the way a
@@ -85,6 +85,24 @@ There are three ways in, plus the command line:
    the RHS bar chart view.
        soar-sml --port 12121 --agent soar1 --source agent.soar
    --agent and --source can be repeated to create several agents.
+
+1b. The new Soar Debugger (written in Rust), over a socket
+   https://github.com/johnlaird/Soar-Debugger (installers for Windows, Linux and macOS on
+   its Releases page; the Linux builds need glibc 2.39+, e.g. Ubuntu 24.04). To use this
+   build with it, start soar-sml, then attach:
+       soar-sml --port 12121 --agent soar1 --source agent.soar
+   In the debugger's connect panel, under "Attach to a running kernel", give host
+   127.0.0.1 and port 12121. The agents in soar-sml appear as tabs, and you can create more
+   with "+". Everything that works over SML works: the trace, run controls, working
+   memory, rules, timeline and breakpoints, Fast Execution, smem/epmem/RL views and the
+   datamap check. Tested with the debugger's own SML test suite against this soar-sml.
+   Not available when attached: stepping back and checkpoints (the debugger offers them
+   only for kernels it starts itself), and chunk explanations (Soar-Rust does not explain
+   chunks yet).
+   The debugger's "Start Soar-Rust" button does not use this build: it runs a copy of
+   Soar-Rust compiled into the debugger (an earlier version, without the 0.0.5 fixes), and
+   that is the mode with stepping back. Its "Start CSoar" button runs Soar 9.6's own soar
+   program; do not point it at soar-sml.
 
 2. Any SML client program, in any language, over a socket
    A program built against Soar 9.6.6's own SML client library (Java sml.jar, C++
@@ -133,6 +151,9 @@ Fixes for the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4:
 - A source that an error stops fails (GetLastCommandLineResult() is false), and a failed
   command's result through soar-sml ends with "Error while sourcing file", as 9.6.6's.
 - soar-sml no longer sends the client's own output-link elements back to it as new ones.
+- smem --enable (or any other smem command) typed before the first source no longer
+  gets lost, so the agent's smem stores and queries work.
+- soar-sml reads client messages during a run, so a debugger's stop ends a run forever.
 - In soar-sml a plain "run" (and Kernel.RunAllAgents) runs every agent in the kernel, as
   9.6.6's run scheduler does: agents in name order, interleaved by the run's step (or by
   --interleave), with the update-world events once all running agents are past output.
