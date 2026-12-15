@@ -57,11 +57,13 @@ class WMElement(object):
         return self._parent.GetValueAsString()
 
     def GetValueType(self):
-        return self._kind
+        # (SML's type names: a float element's is "double", sml_Names::kTypeDouble)
+        return "double" if self._kind == "float" else self._kind
 
     def GetValueAsString(self):
         if self._kind == "float":
-            return repr(float(self._value))
+            # (ClientSML's to_string: an ostream with precision 16)
+            return format(float(self._value), ".16g")
         return str(self._value)
 
     def GetTimeTag(self):
@@ -443,7 +445,7 @@ class Agent(object):
     def CreateIdWME(self, parent, attr):
         n = self._a.new_id()
         h = self._a.add(parent._known, parent._n, attr, "id", (False, n))
-        w = Identifier(self, parent, attr, h, False, n)
+        w = Identifier(self, parent, attr, h, False, n, self._kernel._new_client_id(attr))
         parent._children.append(w)
         return w
 
@@ -480,8 +482,6 @@ class Agent(object):
             for w in list(ident._children):
                 p = w._parent
                 if isinstance(w, Identifier):
-                    if not w._known:
-                        w._name = None
                     first = (w._known, w._n) not in seen
                     seen.add((w._known, w._n))
                     w._h = self._a.add(p._known, p._n, w._attr, "id", w._ref())
@@ -586,6 +586,17 @@ class Kernel(object):
         self._rhs = {}
         self._cb_counter = 0
         self._error = ""
+        # (ClientSML's m_IdCounter: the first name a client makes is numbered 2)
+        self._id_counter = 1
+
+    def _new_client_id(self, attr):
+        """`WorkingMemory::GenerateNewID`: the attribute's first letter in lower case ('a' if
+        it is not a letter) and the kernel's next number."""
+        self._id_counter += 1
+        c = attr[:1].lower()
+        if not ("a" <= c <= "z"):
+            c = "a"
+        return c + str(self._id_counter)
 
     @staticmethod
     def CreateKernelInCurrentThread(optimized=True, port=0):

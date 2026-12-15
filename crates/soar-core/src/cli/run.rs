@@ -737,7 +737,7 @@ impl Agent {
                     }
                     if let Some(crate::sym::Sym::Str(t)) = vs.first() {
                         if let Some(f) = t.strip_prefix('\u{4}') {
-                            self.log_trace_fn(f, &vs[1..]);
+                            self.log_trace_fn(f, &vs[1..], snap.as_mut());
                             continue;
                         }
                     }
@@ -752,37 +752,7 @@ impl Agent {
                                 continue;
                             }
                             if let Some(c) = t.strip_prefix('\u{2}') {
-                                // (the command's printing goes to the print stream first)
-                                let saved = std::mem::take(&mut self.out);
-                                // (an identifier argument is passed by its Soar name)
-                                let c: String = c
-                                    .split(' ')
-                                    .map(|w| match w.strip_prefix("#ID").and_then(|d| d.parse::<u64>().ok()) {
-                                        // (named as at the firing: the identifier may be gone now)
-                                        Some(n) => match snap.as_ref() {
-                                            Some(sn) => sn.gname(n),
-                                            None => self.k.gname(n),
-                                        },
-                                        None => w.to_string(),
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(" ");
-                                // (Soar runs it during the firing: a `print` sees working memory as
-                                // it was then; other commands act on the agent as it is)
-                                let mut argv: Vec<String> = c.split_whitespace().map(String::from).collect();
-                                if !argv.is_empty() {
-                                    self.expand_alias(&mut argv);
-                                }
-                                let r = match snap.as_mut() {
-                                    Some(sn) if argv.first().map(String::as_str) == Some("print") => {
-                                        std::mem::swap(&mut self.k, sn);
-                                        let r = self.execute(&c);
-                                        std::mem::swap(&mut self.k, sn);
-                                        r
-                                    }
-                                    _ => self.execute(&c),
-                                };
-                                self.out = saved;
+                                let r = self.rhs_cmd(c, snap.as_mut());
                                 s.push_str(&r);
                                 continue;
                             }
@@ -843,10 +813,49 @@ impl Agent {
 }
 
 impl Agent {
+    /// The `cmd` right-hand-side function's command, run as Soar runs it during the firing:
+    /// its result (its printing goes to the print stream first). `snap` is the kernel as it
+    /// was at the firing, for a `print` to see.
+    fn rhs_cmd(&mut self, c: &str, snap: Option<&mut crate::kernel::Kernel>) -> String {
+        let mut snap = snap;
+        // (the command's printing goes to the print stream first)
+        let saved = std::mem::take(&mut self.out);
+        // (an identifier argument is passed by its Soar name)
+        let c: String = c
+            .split(' ')
+            .map(|w| match w.strip_prefix("#ID").and_then(|d| d.parse::<u64>().ok()) {
+                // (named as at the firing: the identifier may be gone now)
+                Some(n) => match snap.as_ref() {
+                    Some(sn) => sn.gname(n),
+                    None => self.k.gname(n),
+                },
+                None => w.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        // (Soar runs it during the firing: a `print` sees working memory as
+        // it was then; other commands act on the agent as it is)
+        let mut argv: Vec<String> = c.split_whitespace().map(String::from).collect();
+        if !argv.is_empty() {
+            self.expand_alias(&mut argv);
+        }
+        let r = match snap.as_mut() {
+            Some(sn) if argv.first().map(String::as_str) == Some("print") => {
+                std::mem::swap(&mut self.k, sn);
+                let r = self.execute(&c);
+                std::mem::swap(&mut self.k, sn);
+                r
+            }
+            _ => self.execute(&c),
+        };
+        self.out = saved;
+        r
+    }
+
     /// The `log` and `trace` right-hand-side functions (`log_rhs_function_code`,
     /// `trace_rhs_function_code`): the arguments after the channel, printed as `write` prints
     /// them, if the channel (log) or trace setting (trace) is on.
-    fn log_trace_fn(&mut self, f: &str, vs: &[crate::sym::Sym]) {
+    fn log_trace_fn(&mut self, f: &str, vs: &[crate::sym::Sym], mut snap: Option<&mut crate::kernel::Kernel>) {
         use crate::agent::trace::*;
         use crate::sym::Sym;
         let ch = match &vs[0] {
@@ -890,6 +899,11 @@ impl Agent {
         let mut s = String::new();
         for v in &vs[1..] {
             match v {
+                // (a `cmd` argument gives the command's result, as in `write`)
+                Sym::Str(t) if t.starts_with('\u{2}') => {
+                    let r = self.rhs_cmd(&t[1..], snap.as_deref_mut());
+                    s.push_str(&r);
+                }
                 Sym::Str(t) => s.push_str(t),
                 Sym::Id(n) => s.push_str(&self.k.gname(*n)),
                 x => s.push_str(&x.to_soar()),

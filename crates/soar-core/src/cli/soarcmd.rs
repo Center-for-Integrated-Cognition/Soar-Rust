@@ -160,10 +160,10 @@ impl Agent {
 
     fn soar_summary(&mut self) -> String {
         let j = |a: &str, b: &str| format!("{}{}{}\n", a, " ".repeat(55usize.saturating_sub(a.len() + b.len()).max(1)), b);
-        // (`SoarDecider::get_enabled_module_strings`)
+        // (`SoarDecider::get_enabled_module_strings`: EBC is on unless `chunk never`)
         let mut enabled = String::from("Core");
         let mut disabled = String::new();
-        for (on, name) in [(false, "EBC"), (self.k.smem_on, "SMem"), (self.k.ep_on(), "EpMem"), (false, "SVS"), (self.k.rl_on(), "RL"), (self.k.wma_on(), "WMA"), (false, "SSA")] {
+        for (on, name) in [(cfg!(feature = "chunking") && self.k.ebc.s.mode != 1, "EBC"), (self.k.smem_on, "SMem"), (self.k.ep_on(), "EpMem"), (self.k.svs_on(), "SVS"), (self.k.rl_on(), "RL"), (self.k.wma_on(), "WMA"), (false, "SSA")] {
             if on {
                 enabled.push_str(", ");
                 enabled.push_str(name);

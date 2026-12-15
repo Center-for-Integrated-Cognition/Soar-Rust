@@ -422,6 +422,9 @@ impl Agent {
             ("production", Some("optimize-attribute")) if argv.len() == 2 || argv.get(2).is_some_and(|a| a == "--whole-file" || a == "-w") => true,
             ("wm", Some("add" | "remove")) => true,
             ("smem", Some("--print" | "-p" | "--history" | "--stats" | "-S")) => true,
+            // (a log file, or a command whose output goes to a file, takes what is printed
+            // from here on)
+            ("output", Some("log" | "clog" | "command-to-file" | "ctf")) => true,
             _ => false,
         };
         if acts {
@@ -436,6 +439,7 @@ impl Agent {
             ("epmem", _) => cfg!(feature = "epmem"),
             ("rl", _) => cfg!(feature = "rl"),
             ("wm", Some("activation")) => cfg!(feature = "wma"),
+            ("output", _) => true,
             _ => false,
         };
         if !check {
@@ -817,7 +821,9 @@ impl Agent {
                 }
                 "Semantic memory system cleared.\n".into()
             }
-            ["trace" | "watch" | "echo" | "alias", ..] | ["output", "warnings", ..] | ["production", "break" | "watch", ..] | ["wm", "watch", ..] => {
+            // (the output settings act as typed; an error stops the source)
+            ["output", ..] => return self.exec_in_source(c),
+            ["trace" | "watch" | "echo" | "alias", ..] | ["production", "break" | "watch", ..] | ["wm", "watch", ..] => {
                 // (what the command prints joins the result; a run's trace so far stays)
                 let saved = std::mem::take(&mut self.out);
                 let mut m = self.execute(c);
