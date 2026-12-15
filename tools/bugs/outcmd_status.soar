@@ -1,0 +1,1 @@
+sp {mk (state <s> ^superstate nil ^io.output-link <ol>) --> (<ol> ^move <m>) (<m> ^direction forward ^speed 3)}

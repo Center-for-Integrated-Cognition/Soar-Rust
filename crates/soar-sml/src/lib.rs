@@ -574,10 +574,25 @@ impl Kernel {
                 cmd.kids.push(el);
             }
         };
+        // (an element the client made goes with the client's own timetag, as
+        // `OutputListener::CreateTagIOWme` sends `GetClientTimetag`: the client knows it already)
+        let client_tag: HashMap<u64, String> = match a.cli.io.as_ref() {
+            Some(io) => {
+                let b = io.borrow();
+                slot.tags.iter().filter_map(|(t, h)| b.wmes.get(h).map(|tt| (*tt, t.clone()))).collect()
+            }
+            None => HashMap::new(),
+        };
+        let retag = |tt: u64, mut el: XEl| -> XEl {
+            if let Some(t) = client_tag.get(&tt) {
+                el.attrs.insert("tag".into(), t.clone());
+            }
+            el
+        };
         for (tt, el) in order {
-            add(tt, el, &mut cmd, &mut slot.out_tags);
+            add(tt, retag(tt, el), &mut cmd, &mut slot.out_tags);
         }
-        add(link_tt, link_el, &mut cmd, &mut slot.out_tags);
+        add(link_tt, retag(link_tt, link_el), &mut cmd, &mut slot.out_tags);
         let gone: Vec<u64> = slot.out_tags.iter().filter(|(_, v)| !**v).map(|(k, _)| *k).collect();
         for t in gone {
             slot.out_tags.remove(&t);
