@@ -294,7 +294,10 @@ impl Cli {
                     },
                 })
                 .collect();
-            ow.sort_by_key(|w| w.timetag);
+            // (Soar 9.6.6's order: `get_io_wmes_for_output_link`'s, which SML sends a
+            // client, so the client's children come in it; anything else after, by timetag)
+            let rank: HashMap<u64, usize> = self.k.output_tc_order().into_iter().enumerate().map(|(i, w)| (self.k.wmes.get(w).tt, i)).collect();
+            ow.sort_by_key(|w| (rank.get(&w.timetag).copied().unwrap_or(usize::MAX), w.timetag));
             let fresh: Vec<u64> = ow.iter().filter(|w| w.id == OUTPUT_LINK && !b.seen_out.contains(&w.timetag)).map(|w| w.timetag).collect();
             b.seen_out = ow.iter().map(|w| w.timetag).collect();
             b.just_added.extend(fresh);

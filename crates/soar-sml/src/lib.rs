@@ -1412,26 +1412,9 @@ fn out_elems(cli: &mut Cli) -> Option<(XEl, u64, Vec<(u64, XEl)>)> {
     let out = io.borrow().output.clone();
     let ol = soar_core::agent::OUTPUT_LINK;
     let (link, link_tt, _) = cli.k.wm_view().into_iter().find(|(w, _, _)| matches!(w.val, Sym::Id(n) if n == ol) && w.attr == Sym::str("output-link"))?;
-    let mut order: Vec<&soar_core::embed::OutWme> = vec![];
-    let mut seen_ids: HashSet<u64> = HashSet::new();
-    let mut queue = vec![ol];
-    while let Some(id) = queue.pop() {
-        if !seen_ids.insert(id) {
-            continue;
-        }
-        let mut ws: Vec<&soar_core::embed::OutWme> = out.iter().filter(|w| w.id == id).collect();
-        ws.sort_by_key(|w| w.timetag);
-        let mut kids = vec![];
-        for w in ws {
-            order.push(w);
-            if let Sym::Id(n) = w.val {
-                kids.push(n);
-            }
-        }
-        for n in kids.into_iter().rev() {
-            queue.push(n);
-        }
-    }
+    // (the output link's closure, in Soar 9.6.6's order: `Agent::after_output_phase` keeps
+    // it so, as `get_io_wmes_for_output_link` gives it)
+    let order: Vec<&soar_core::embed::OutWme> = out.iter().collect();
     let wme_el = |id: &str, attr: &str, val: &Sym, vtext: &str, tt: u64| -> XEl {
         let mut e = XEl::new("wme").att("action", "add").att("id", id).att("attr", attr).att("value", vtext).att("tag", &tt.to_string());
         if let Some(t) = val_type(val) {

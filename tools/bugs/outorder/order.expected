@@ -1,0 +1,109 @@
+== after 1
+== after 2
+  report 24
+    y 20 27
+    name drone 25
+    heading 180 33
+    speed 100 32
+    z 30 37
+  log later 43
+  move 14
+    when 3 20
+    tag c 17
+    tag b 18
+    tag a 19
+    tag d 28
+    where 16
+      name home port 23
+      lon 2.5 22
+      lat 1.5 21
+      alt 7 31
+    extra 29
+      k 1 30
+  late 38
+    sub 41
+      c 3 42
+    b 2 40
+    a 1 39
+    d 4 44
+== after 3
+  report 24
+    y 20 27
+    name drone 25
+    heading 180 33
+    speed 100 32
+    z 30 37
+  log later 43
+  move 14
+    when 3 20
+    tag c 17
+    tag b 18
+    tag a 19
+    tag d 28
+    where 16
+      name home port 23
+      lon 2.5 22
+      lat 1.5 21
+      alt 7 31
+    extra 29
+      k 1 30
+  late 38
+    sub 41
+      c 3 42
+    b 2 40
+    a 1 39
+    d 4 44
+== after 4
+  report 24
+    y 20 27
+    name drone 25
+    heading 180 33
+    speed 100 32
+    z 30 37
+  log later 43
+  move 14
+    when 3 20
+    tag c 17
+    tag b 18
+    tag a 19
+    tag d 28
+    where 16
+      name home port 23
+      lon 2.5 22
+      lat 1.5 21
+      alt 7 31
+    extra 29
+      k 1 30
+  late 38
+    sub 41
+      c 3 42
+    b 2 40
+    a 1 39
+    d 4 44
+== after 5
+  report 24
+    y 20 27
+    name drone 25
+    heading 180 33
+    speed 100 32
+    z 30 37
+  log later 43
+  move 14
+    when 3 20
+    tag c 17
+    tag b 18
+    tag a 19
+    tag d 28
+    where 16
+      name home port 23
+      lon 2.5 22
+      lat 1.5 21
+      alt 7 31
+    extra 29
+      k 1 30
+  late 38
+    sub 41
+      c 3 42
+    b 2 40
+    a 1 39
+    d 4 44

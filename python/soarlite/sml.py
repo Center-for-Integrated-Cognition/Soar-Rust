@@ -511,7 +511,19 @@ class Agent(object):
         if self._output_link is not None:
             self._output_link._children = []
             ids[ol] = self._output_link
-        for (idn, idname, attr, kind, text, vid, tt) in sorted(rows, key=lambda r: r[6]):
+        # a client's children come in the order it was sent them (Soar 9.6.6's SML client
+        # appends each new element): the kernel gives each output phase's elements in
+        # 9.6.6's order, and those seen before keep their places
+        arr = getattr(self, "_out_arrival", {})
+        nxt = getattr(self, "_out_next", 0)
+        for r in rows:
+            if r[6] not in arr:
+                arr[r[6]] = nxt
+                nxt += 1
+        live = set(r[6] for r in rows)
+        self._out_arrival = {t: n for t, n in arr.items() if t in live}
+        self._out_next = nxt
+        for (idn, idname, attr, kind, text, vid, tt) in sorted(rows, key=lambda r: self._out_arrival[r[6]]):
             if idn not in ids:
                 ids[idn] = Identifier(self, None, "", 0, True, idn, idname)
                 ids[idn]._name = idname
