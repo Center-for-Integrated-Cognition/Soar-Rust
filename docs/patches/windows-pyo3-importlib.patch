@@ -1,0 +1,40 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 0a72fa7..890ded1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -124,6 +124,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "94f6cbe86ef3bf18998d9df6e0f3fc1050a8c5efa409bf712e661a4366e010fb"
+ dependencies = [
+  "once_cell",
++ "python3-dll-a",
+  "target-lexicon",
+ ]
+ 
+@@ -162,6 +163,15 @@ dependencies = [
+  "syn",
+ ]
+ 
++[[package]]
++name = "python3-dll-a"
++version = "0.2.15"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d80ba7540edb18890d444c5aa8e1f1f99b1bdf26fb26ae383135325f4a36042b"
++dependencies = [
++ "cc",
++]
++
+ [[package]]
+ name = "quote"
+ version = "1.0.47"
+diff --git a/crates/soar-py/Cargo.toml b/crates/soar-py/Cargo.toml
+index 21beaca..2b03420 100644
+--- a/crates/soar-py/Cargo.toml
++++ b/crates/soar-py/Cargo.toml
+@@ -14,3 +14,7 @@ soar-rust = ["soar-core/soar-rust"]
+ soar-core = { path = "../soar-core" }
+ pyo3 = { version = "0.23", features = ["extension-module", "abi3-py38"] }
+ mimalloc = { version = "0.1.52", default-features = false, features = ["v2", "no_thp"] }
++
++# (Windows builds link against python3.dll without a Python install: pyo3 makes the import library)
++[target.'cfg(windows)'.dependencies]
++pyo3 = { version = "0.23", features = ["generate-import-lib"] }
