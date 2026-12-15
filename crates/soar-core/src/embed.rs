@@ -86,6 +86,10 @@ pub struct Io {
     pub kmap: HashMap<u64, u64>,
     /// The timetags of the client's elements, by handle.
     pub wmes: HashMap<u64, u64>,
+    /// The kernel's element for each handle (as SML's `AgentSML` keeps the `wme*`): an element
+    /// added in this input phase is still buffered (`wmes_to_add`), so a removal in the same
+    /// batch can't find it by timetag in working memory.
+    kwmes: HashMap<u64, u32>,
     /// The output link's elements after the last output phase.
     pub output: Vec<OutWme>,
     seen_out: HashSet<u64>,
@@ -140,6 +144,7 @@ impl Io {
         self.kmap.clear();
         self.knames.clear();
         self.wmes.clear();
+        self.kwmes.clear();
         self.output.clear();
         self.seen_out.clear();
         self.just_added.clear();
@@ -202,12 +207,20 @@ impl Io {
                     let a = k.syms.intern(&Sym::Str(crate::sym::IStr::from(attr)));
                     let w = k.add_input_wme(kid, a, v);
                     let tt = k.wmes.get(w).tt;
-                    io.borrow_mut().wmes.insert(h, tt);
+                    let mut b = io.borrow_mut();
+                    b.wmes.insert(h, tt);
+                    b.kwmes.insert(h, w);
                 }
                 Op::Remove { h } => {
-                    let tt = io.borrow_mut().wmes.remove(&h);
+                    let (tt, kw) = {
+                        let mut b = io.borrow_mut();
+                        (b.wmes.remove(&h), b.kwmes.remove(&h))
+                    };
                     if let Some(tt) = tt {
-                        if let Some(w) = k.wme_by_tt(tt) {
+                        // the slot still holds this element (timetags are never reused);
+                        // remove_input_wme checks it is still one of the id's input elements
+                        let w = kw.filter(|&w| (w as usize) < k.wmes.items.len() && k.wmes.get(w).tt == tt).or_else(|| k.wme_by_tt(tt));
+                        if let Some(w) = w {
                             k.remove_input_wme(w);
                         }
                     }
