@@ -843,6 +843,8 @@ pub struct CueMap {
     pub ambiguous: bool,
     /// The search finished within its step limit (otherwise the best found so far).
     pub complete: bool,
+    /// Search steps taken.
+    pub steps: usize,
 }
 
 struct MapSearch<'a> {
@@ -881,6 +883,45 @@ impl MapSearch<'_> {
                 self.db.wi_pa.get(&(p, a)).map(|es| es.iter().any(|&k| self.db.wis[k].child == EVal::Node(c) && self.db.wis[k].at(self.t))).unwrap_or(false)
             }
         }
+    }
+    /// The most the literals decided after position `k` can still add, given the assignment
+    /// up to `k`: a literal counts unless a variable it needs is left unassigned, or its
+    /// parent is assigned and has no edge it could match.
+    fn bound_after(&self, k: usize) -> usize {
+        let mut n = 0;
+        for pos in k + 1..self.vars.len() {
+            for &li in &self.decided_at[pos] {
+                let (pv, ov) = self.lit_vars[li];
+                if let Some(o) = ov {
+                    if o <= k && self.asg[o].is_none() {
+                        continue;
+                    }
+                }
+                if pv <= k {
+                    let Some(p) = self.asg[pv] else { continue };
+                    let Some(a) = self.lits[li].attr else { continue };
+                    let ok = match (ov, self.lits[li].child) {
+                        (None, Some(EVal::Const(v))) => self.db.wc_find(p, a, v).map(|e| self.db.wcs[e].at(self.t)).unwrap_or(false),
+                        (None, _) => false,
+                        (Some(o), _) => self.db.wi_pa.get(&(p, a)).map(|es| {
+                            es.iter().any(|&e| {
+                                let x = &self.db.wis[e];
+                                x.at(self.t) && match (x.child, o <= k) {
+                                    (EVal::Node(c), true) => self.asg[o] == Some(c),
+                                    (EVal::Node(c), false) => !self.used.contains(&c),
+                                    _ => false,
+                                }
+                            })
+                        }).unwrap_or(false),
+                    };
+                    if !ok {
+                        continue;
+                    }
+                }
+                n += 1;
+            }
+        }
+        n
     }
     fn gain(&self, k: usize) -> usize {
         self.decided_at[k].iter().filter(|&&li| self.sat(li)).count()
@@ -924,16 +965,20 @@ impl MapSearch<'_> {
             return;
         }
         // options: each candidate node, best immediate gain first, then unassigned
-        let mut opts: Vec<(usize, Option<u64>)> = vec![];
+        let mut opts: Vec<(usize, usize, Option<u64>)> = vec![];
         for c in self.candidates(k) {
             self.asg[k] = Some(c);
-            opts.push((self.gain(k), Some(c)));
+            self.used.insert(c);
+            opts.push((self.gain(k), self.bound_after(k), Some(c)));
+            self.used.remove(&c);
         }
         self.asg[k] = None;
-        opts.push((self.gain(k), None));
-        opts.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.is_none().cmp(&y.1.is_none())));
-        for (g, c) in opts {
-            let ub = cur + g + rest[k + 1];
+        opts.push((self.gain(k), self.bound_after(k), None));
+        // the most promising first: gain, then what may follow
+        opts.sort_by(|x, y| (y.0 + y.1).cmp(&(x.0 + x.1)).then(y.0.cmp(&x.0)).then(x.2.is_none().cmp(&y.2.is_none())));
+        let _ = rest;
+        for (g, bnd, c) in opts {
+            let ub = cur + g + bnd;
             if let Some((b, _)) = &self.best {
                 if ub < *b || (ub == *b && self.ambiguous) {
                     continue;
@@ -1010,7 +1055,7 @@ pub fn map_cue(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> CueMap {
     let complete = m.steps < m.limit;
     let (score, asg) = m.best.clone().unwrap_or((g0, m.asg.clone()));
     let binds = m.vars.iter().zip(asg.iter()).skip(1).filter_map(|(&v, a)| a.map(|n| (v, n))).collect();
-    CueMap { binds, score, ambiguous: m.ambiguous, complete }
+    CueMap { binds, score, ambiguous: m.ambiguous, complete, steps: m.steps }
 }
 
 /// What a cue-based retrieval found.

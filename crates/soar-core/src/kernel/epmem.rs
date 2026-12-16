@@ -45,7 +45,7 @@ impl Default for EpParams {
         EpParams {
             learning: false,
             retrieval_on: false,
-            map_limit: 10000,
+            map_limit: 100,
             database_file: false,
             append: false,
             path: String::new(),
@@ -78,6 +78,10 @@ pub struct EpStats {
     pub qry_ret: i64,
     pub qry_card: i64,
     pub qry_lits: i64,
+    /// experimental `^mapping true`: searches, their steps, and those stopped by the limit
+    pub map_searches: i64,
+    pub map_steps: i64,
+    pub map_incomplete: i64,
 }
 
 /// A state's `epmem_info`.
@@ -1552,6 +1556,11 @@ impl Kernel {
         // search, also for a partial match; after a graph match only its ambiguity is added
         if let Some(ml) = map_lits {
             let cm = crate::epmem::map_cue(self.ep.db.as_ref().unwrap(), &ml, r.best as u64, self.ep.p.map_limit);
+            self.ep.st.map_searches += 1;
+            self.ep.st.map_steps += cm.steps as i64;
+            if !cm.complete {
+                self.ep.st.map_incomplete += 1;
+            }
             let lvl = self.level(result);
             let names = ["mapping", "node", "cue", "retrieved", "ambiguous", "complete", "true", "false", "match-count"];
             let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();

@@ -125,6 +125,9 @@ impl Agent {
             "qry-ret" => s.qry_ret.to_string(),
             "qry-card" => s.qry_card.to_string(),
             "qry-lits" => s.qry_lits.to_string(),
+            "map-searches" => s.map_searches.to_string(),
+            "map-steps" => s.map_steps.to_string(),
+            "map-incomplete" => s.map_incomplete.to_string(),
             _ => return None,
         })
     }
