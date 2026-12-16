@@ -352,6 +352,11 @@ impl Agent {
         Agent { cli: std::cell::RefCell::new(cli), io }
     }
 
+    /// The agent's name (used by `output log`, which writes "NAME> line").
+    pub fn set_name(&self, name: &str) {
+        self.cli.borrow_mut().agent_name = name.to_string();
+    }
+
     /// A command line, as SML's `ExecuteCommandLine`: (text printed through the print event,
     /// result). Fails while the agent runs.
     pub fn execute(&self, line: &str) -> Result<(String, String), String> {

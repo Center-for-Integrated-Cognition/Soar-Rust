@@ -348,6 +348,7 @@ impl Kernel {
         let io = IoCell::shared();
         let mut cli = Box::new(Cli::new());
         cli.attach_io(io.clone());
+        cli.agent_name = name.to_string();
         // (every agent of the process draws from one random generator, as 9.6.6's gSoarRand)
         cli.k.rstate.rng.join_process();
         let k = self.clone();

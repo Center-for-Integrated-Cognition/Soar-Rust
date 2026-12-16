@@ -34,6 +34,9 @@ fn just(a: &str, b: &str, w: usize) -> String {
 const NAMES: [&str; 13] =
     ["print-depth", "echo-commands", "warnings", "agent-writes", "agent-logs", "enabled", "console", "callbacks", "command-to-file", "log", "help", "?", "ctf"];
 
+/// The output command's line after a failed `output log` or `command-to-file`.
+const OUTPUT_USAGE: &str = "Use 'output ?' and 'help output' to learn more about the output command.";
+
 impl Agent {
     fn channels(&self) -> String {
         let off = &self.output_params.logs_off;
@@ -131,61 +134,122 @@ impl Agent {
         Ok(format!("{} is now {}\n", k, v))
     }
 
-    /// `output log [--append | -A] <file>`, `--add <text>`, `--close`, or the log's state.
+    /// `output log ...` with arguments (`ParseClog`, `DoCLog`): `<file>` or `-A <file>`
+    /// opens the log, `--add <text>` writes to it, `--close` closes it. A bare `output log`
+    /// is the `log` setting (`DoOutput`). A failure ends with the output command's usage line.
     fn output_log(&mut self, a: &[&str]) -> Result<String, String> {
-        match a {
-            [] => Ok(match &self.output_params.log {
-                Some(f) => format!("Log file '{}' open.\n", f),
-                None => "Log file closed.\n".into(),
-            }),
-            ["--close" | "-c"] => match self.output_params.log.take() {
-                Some(f) => Ok(format!("Log file '{}' closed.\n", f)),
-                None => Err("Log is not open.".into()),
-            },
-            ["--add" | "-a", rest @ ..] => {
-                let Some(f) = &self.output_params.log else { return Err("Log is not open.".into()) };
+        if a.is_empty() {
+            return Ok("log is on\n".into());
+        }
+        self.clog(a).map_err(|e| format!("{}\n{}", e, OUTPUT_USAGE))
+    }
+
+    fn clog(&mut self, a: &[&str]) -> Result<String, String> {
+        // (the options anywhere, as `OptionsData` reads them; the mode is the last one given)
+        let mut mode = 'n';
+        let mut rest: Vec<&str> = vec![];
+        let mut opts_done = false;
+        for w in a {
+            match *w {
+                "--" if !opts_done => opts_done = true,
+                "-a" | "--add" if !opts_done => mode = 'a',
+                "-c" | "--close" if !opts_done => mode = 'c',
+                "-A" | "--append" if !opts_done => mode = 'A',
+                x if !opts_done && x.starts_with('-') && x.len() > 1 => {
+                    return Err(if x.starts_with("--") { format!("No such option: {}", &x[2..]) } else { format!("No such option: {}", &x[1..2]) });
+                }
+                x => rest.push(x),
+            }
+        }
+        match mode {
+            'a' => {
+                if rest.is_empty() {
+                    return Err("Provide a string to add.".into());
+                }
+                let t: String = rest.iter().map(|w| format!("{} ", w)).collect();
+                let Some(f) = self.log_file.as_mut() else { return Err("Log is not open.".into()) };
                 use std::io::Write;
-                let mut h = std::fs::OpenOptions::new().append(true).create(true).open(f).map_err(|e| e.to_string())?;
-                let _ = writeln!(h, "{}", rest.join(" "));
+                let _ = writeln!(f, "{}", t);
                 Ok(String::new())
             }
-            [opt, f] | [f, opt] if *opt == "--append" || *opt == "-A" => {
-                if self.output_params.log.is_some() {
-                    return Err("Log already open.".into());
+            'A' | 'n' => {
+                if rest.len() > 1 {
+                    return Err(if mode == 'A' { "Filename expected, enclose filename in quotes if there are spaces in the path." } else { "Filename or nothing expected, enclose filename in quotes if there are spaces in the path." }.into());
                 }
-                self.output_params.log = Some(f.to_string());
-                Ok(format!("Log file '{}' opened.\n", f))
+                let Some(name) = rest.first() else {
+                    if mode == 'A' {
+                        return Err("Please provide a filename.".into());
+                    }
+                    return Ok(self.log_state());
+                };
+                self.open_log(name, mode == 'A')?;
+                Ok(self.log_state())
             }
-            [f] => {
-                if self.output_params.log.is_some() {
-                    return Err("Log already open.".into());
+            _ => {
+                if !rest.is_empty() {
+                    return Err("No arguments when querying log status.".into());
                 }
-                std::fs::write(f, "").map_err(|e| e.to_string())?;
-                self.output_params.log = Some(f.to_string());
-                Ok(format!("Log file '{}' opened.\n", f))
+                if self.log_file.take().is_none() {
+                    return Err("Log is not open.".into());
+                }
+                self.output_params.log = None;
+                Ok(self.log_state())
             }
-            _ => Err("Too many arguments.".into()),
         }
     }
 
-    /// `output command-to-file [-a] <file> <command…>`: run the command, writing what it
-    /// prints to the file.
+    /// `DoCLog`'s `LOG_NEW`/`LOG_NEWAPPEND`.
+    fn open_log(&mut self, name: &str, append: bool) -> Result<(), String> {
+        if let Some(f) = &self.output_params.log {
+            return Err(format!("Log already open: {}", f));
+        }
+        let h = std::fs::OpenOptions::new().write(true).create(true).append(append).truncate(!append).open(name).map_err(|_| format!("Failed to open {}", name))?;
+        self.log_file = Some(h);
+        self.output_params.log = Some(name.to_string());
+        Ok(())
+    }
+
+    /// `DoCLog`'s result: the log's state.
+    fn log_state(&self) -> String {
+        match &self.output_params.log {
+            Some(f) => format!("Log file '{}' open.", f),
+            None => "Log file closed.".into(),
+        }
+    }
+
+    /// `output command-to-file [-a] <file> <command…>` (`DoCommandToFile`): the command runs,
+    /// then what it gave goes to the file (through the log, so not while a log is open).
     fn output_ctf(&mut self, a: &[&str]) -> Result<String, String> {
         let (append, rest) = match a.first() {
             Some(&"-a") | Some(&"--append") => (true, &a[1..]),
             _ => (false, a),
         };
         if rest.len() < 2 {
-            return Err("Expected a file name and a command.".into());
+            return Err(format!("Syntax: output command-to-file [-a] <filename> command [args]\n{}", OUTPUT_USAGE));
         }
         let f = rest[0];
         let cmd = rest[1..].join(" ");
         let saved = std::mem::take(&mut self.out);
-        let r = self.execute(&cmd);
+        let (o, r) = self.execute_parts(&cmd);
+        let failed = self.last_err;
         self.out = saved;
-        use std::io::Write;
-        let mut h = std::fs::OpenOptions::new().append(append).write(true).truncate(!append).create(true).open(f).map_err(|e| e.to_string())?;
-        let _ = h.write_all(r.as_bytes());
+        let mut res = o + &r;
+        if failed {
+            if let Some(x) = res.strip_suffix("Error while sourcing file\n") {
+                res = x.to_string();
+            }
+        }
+        if !res.is_empty() {
+            res.push('\n');
+        }
+        res.push('\n');
+        self.open_log(f, append).map_err(|e| format!("{}\n{}", e, OUTPUT_USAGE))?;
+        self.log_write(&res);
+        self.log_file = None;
+        self.output_params.log = None;
+        if failed {
+            return Err(OUTPUT_USAGE.into());
+        }
         Ok(String::new())
     }
 

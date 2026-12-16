@@ -188,6 +188,13 @@ pub struct Agent {
     pub stop_all: bool,
     /// Whether the last command line (`execute_parts`) failed (`GetLastCommandLineResult`).
     pub last_err: bool,
+    /// `output log`'s open file (`m_pLogFile`); its name is `output_params.log`.
+    pub log_file: Option<std::fs::File>,
+    /// The agent's name, as the log writes it before each command line.
+    pub agent_name: String,
+    /// Command lines being run inside one another (`execute_parts`): only the outermost is
+    /// logged, as `DoCommand` logs the line a client sent.
+    pub exec_depth: u32,
     /// The XML trace being built (`xml_trace`), whether anyone listens to it, and the messages
     /// flushed for the listeners.
     pub xml: crate::xml::XmlTrace,
@@ -369,6 +376,9 @@ impl Agent {
             stop_pending: false,
             stop_all: false,
             last_err: false,
+            log_file: None,
+            agent_name: "soar".into(),
+            exec_depth: 0,
             xml: Default::default(),
             xml_on: false,
             xml_msgs: vec![],
@@ -447,7 +457,34 @@ impl Agent {
         }
     }
 
+    /// A command line, and what it printed and gave (`CommandLineInterface::DoCommand`). With
+    /// a log open, the outermost line goes to it as `NAME> LINE`, then what it printed and
+    /// gave (the print events the command trapped and its result).
     pub fn execute_parts(&mut self, line: &str) -> (String, String) {
+        let top = self.exec_depth == 0;
+        if top {
+            let head = format!("{}> {}\n", self.agent_name, line);
+            self.log_write(&head);
+        }
+        self.exec_depth += 1;
+        let (o, r) = self.execute_parts_inner(line);
+        self.exec_depth -= 1;
+        if top && self.log_file.is_some() {
+            let t = format!("{}{}\n", o, r);
+            self.log_write(&t);
+        }
+        (o, r)
+    }
+
+    /// Text to the open log file, if any.
+    pub(crate) fn log_write(&mut self, t: &str) {
+        if let Some(f) = self.log_file.as_mut() {
+            use std::io::Write;
+            let _ = f.write_all(t.as_bytes());
+        }
+    }
+
+    fn execute_parts_inner(&mut self, line: &str) -> (String, String) {
         // (the XML trace is built only for a listener)
         self.xml.off = !self.xml_on;
         // (the tokenizer's own error: `Source` reports it alone)

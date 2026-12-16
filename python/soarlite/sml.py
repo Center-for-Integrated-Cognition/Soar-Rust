@@ -221,6 +221,8 @@ class Agent(object):
         self._kernel = kernel
         self._name = name
         self._a = _soarlite.Agent()
+        if hasattr(self._a, "set_name"):
+            self._a.set_name(name)
         self._print = []
         self._run_events = []
         self._input_link = Identifier(self, None, "input-link", 0, True, self._a.input_link())

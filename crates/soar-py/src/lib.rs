@@ -123,6 +123,11 @@ impl Agent {
         Agent { s: Arc::new(Shared { a: Embedded::new(), owner: Mutex::new((None, 0)), cv: Condvar::new() }) }
     }
 
+    /// The agent's name (for `output log`).
+    fn set_name(&self, name: &str) {
+        self.s.a.set_name(name);
+    }
+
     /// A command line: (printed text, result). A run releases the GIL.
     fn execute(&self, py: Python<'_>, line: &str) -> PyResult<(String, String)> {
         self.execute_ok(py, line).map(|(o, r, _)| (o, r))
