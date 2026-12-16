@@ -352,9 +352,6 @@ class Agent(object):
             self._last_ok = True
             return ""
         printed, result, err = self._a.execute_ok(line)
-        # (SML gives a run's interruption as the run's result code, not in its message)
-        if result.endswith("\nRun stopped (interrupted).") and line.split()[:1] == ["run"]:
-            result = result[:-len("\nRun stopped (interrupted).")]
         self._flush_prints(printed)
         self._last_result = result
         self._last_ok = not err
