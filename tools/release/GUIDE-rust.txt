@@ -39,7 +39,7 @@ There are these ways in, plus the command line:
    only for kernels it starts itself), and chunk explanations (Soar-Rust does not explain
    chunks yet).
    The debugger's "Start Soar-Rust" button does not use this build: it runs a copy of
-   Soar-Rust compiled into the debugger (an earlier version, without the 0.0.5 fixes), and
+   Soar-Rust compiled into the debugger (an earlier version, without the 0.0.5 and 0.0.6 fixes), and
    that is the mode with stepping back. Its "Start CSoar" button runs Soar 9.6's own soar
    program; do not point it at soar-sml.
 
@@ -76,6 +76,32 @@ SVS: SGEL input (SendSVSInput / the svs command), the svs inspection paths, svs_
 and the viewer connection (svs connect_viewer PORT) work as in 9.6.6. As in 9.6.6, SVS is
 off until the agent runs "svs --enable".
 
+Changes in 0.0.6
+================
+Fixes for the second round of THOR-Soar and DroneSoar reports (on 0.0.5), each checked
+against Soar 9.6.6:
+- smem --add (and --remove, --query, --clear) in a file sourced after the agent's first
+  source now acts on semantic memory; before, it was dropped.
+- The output link's children reach a client (soar-sml and the in-process Python module)
+  in 9.6.6's order, so code that reads them in order sees what it sees on 9.6.6.
+- All agents in one process (soar-sml, or several in-process Python agents) share one
+  random-number generator, as in 9.6.6; srand anywhere reseeds it.
+- "output log FILE" writes each command line and its result to the file, as 9.6.6; also
+  --add, --append, --close and "output command-to-file".
+- "output enabled off" (and "output callbacks off") silence the agent's printing and the
+  commands that print, as in 9.6.6.
+- The in-process Python module runs every agent: Kernel.RunAllAgents,
+  RunAllAgentsForever, RunAllTilOutput and a plain "run" use 9.6.6's run scheduler, as
+  soar-sml does; Agent.RunSelf runs one agent. As in 9.6.6, the Run* methods return
+  "DirectRun completed". System start/stop and before/after-run events are supported.
+- A run stopped by (interrupt) returns "Run stopped (interrupted)." at the end of its
+  result in Python too.
+- Smaller matches with 9.6.6: output commands in a sourced file act as typed; (log N (cmd
+  ...)) logs the command's result; soar's summary lists chunking and SVS as enabled when
+  they are; Python float elements report type "double" and print as 9.6.6; client
+  identifiers are named as 9.6.6's client names them; run with an incompatible
+  --interleave fails; "stats -d" and a few other results match 9.6.6's text.
+
 Changes in 0.0.5
 ================
 Fixes for the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4:
@@ -96,8 +122,6 @@ Fixes for the bugs CIC found running THOR-Soar and DroneSoar on 0.0.4:
 - In soar-sml a plain "run" (and Kernel.RunAllAgents) runs every agent in the kernel, as
   9.6.6's run scheduler does: agents in name order, interleaved by the run's step (or by
   --interleave), with the update-world events once all running agents are past output.
-  The in-process Python module still runs only the first agent for RunAllAgents; use
-  soar-sml for several agents in one kernel.
 
 Things to be aware of
 =====================
