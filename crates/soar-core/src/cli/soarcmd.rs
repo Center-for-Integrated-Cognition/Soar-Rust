@@ -122,7 +122,7 @@ impl Agent {
             }
             "tcl" => {
                 if on {
-                    return Err("Tcl mode is not available in Soar-Lite.".into());
+                    return Err(format!("Tcl mode is not available in {}.", crate::PRODUCT));
                 }
                 "Tcl mode is already off.\n".into()
             }

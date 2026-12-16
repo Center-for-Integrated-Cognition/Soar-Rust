@@ -15,11 +15,15 @@ pub struct OutputParams {
     pub logs_off: Vec<usize>,
     /// The file `output log` copies output to.
     pub log: Option<String>,
+    /// What `output enabled|console|callbacks` report: 9.6.6's parameters, which start off
+    /// and follow the settings only when set or when `output` (enabled) or `output ?` (all
+    /// three) shows them.
+    pub shown: [bool; 3],
 }
 
 impl Default for OutputParams {
     fn default() -> Self {
-        OutputParams { enabled: true, console: false, callbacks: true, agent_writes: true, warnings: true, echo_commands: false, logs_off: vec![], log: None }
+        OutputParams { enabled: true, console: false, callbacks: true, agent_writes: true, warnings: true, echo_commands: false, logs_off: vec![], log: None, shown: [false; 3] }
     }
 }
 
@@ -57,9 +61,9 @@ impl Agent {
             "echo-commands" => onoff(p.echo_commands).into(),
             "warnings" => onoff(p.warnings).into(),
             "agent-writes" => onoff(p.agent_writes).into(),
-            "enabled" => onoff(p.enabled).into(),
-            "console" => onoff(p.console).into(),
-            "callbacks" => onoff(p.callbacks).into(),
+            "enabled" => onoff(p.shown[0]).into(),
+            "console" => onoff(p.shown[1]).into(),
+            "callbacks" => onoff(p.shown[2]).into(),
             _ => "on".into(),
         }
     }
@@ -86,7 +90,11 @@ impl Agent {
                 a.push(v);
             }
         }
-        let Some(k) = a.first().copied() else { return Ok(self.output_summary()) };
+        let Some(k) = a.first().copied() else {
+            let p = &mut self.output_params;
+            p.shown[0] = p.enabled;
+            return Ok(self.output_summary());
+        };
         match k {
             "log" | "clog" => return self.output_log(&a[1..]),
             "command-to-file" | "ctf" => return self.output_ctf(&a[1..]),
@@ -96,6 +104,8 @@ impl Agent {
             return Err("Invalid output sub-command.  Use 'output ?' to see a list of valid sub-commands and settings.".into());
         }
         if k == "?" || k == "help" {
+            let p = &mut self.output_params;
+            p.shown = [p.enabled, p.console, p.callbacks];
             return Ok(self.output_settings_screen());
         }
         if k == "agent-logs" {
@@ -126,9 +136,18 @@ impl Agent {
             "echo-commands" => p.echo_commands = on,
             "warnings" => p.warnings = on,
             "agent-writes" => p.agent_writes = on,
-            "enabled" => p.enabled = on,
-            "console" => p.console = on,
-            "callbacks" => p.callbacks = on,
+            "enabled" => {
+                p.enabled = on;
+                p.shown[0] = on;
+            }
+            "console" => {
+                p.console = on;
+                p.shown[1] = on;
+            }
+            "callbacks" => {
+                p.callbacks = on;
+                p.shown[2] = on;
+            }
             _ => {}
         }
         Ok(format!("{} is now {}\n", k, v))
@@ -304,5 +323,29 @@ impl Agent {
         o.push_str(&format!("{:<58}output <setting> [<value>]\n", "To view/change a setting: "));
         o.push_str(&format!("{:<58}help output\n", "For a detailed explanation of these settings:  "));
         o
+    }
+}
+
+impl Agent {
+    /// Whether the agent's printing reaches anyone: 9.6.6's `print_enabled` and, for an SML
+    /// host, `callback_mode` (`output enabled off` or `output callbacks off` silence it).
+    pub fn printing(&self) -> bool {
+        self.output_params.enabled && self.output_params.callbacks
+    }
+
+    /// With printing off, whether a command's output is lost: the commands that print
+    /// through 9.6.6's Output_Manager (`printa`) rather than return their text.
+    pub(crate) fn printed_by_om(argv: &[String], res: &str) -> bool {
+        let a1 = argv.get(1).map(|s| s.as_str());
+        match argv[0].as_str() {
+            "print" | "preferences" | "matches" | "production-find" | "explain" => true,
+            "visualize" => matches!(a1, Some("?" | "help")),
+            "output" | "soar" => matches!(a1, None | Some("?" | "help")),
+            "smem" => matches!(a1, None | Some("?" | "help" | "-a" | "--add")),
+            // (a setting's query is returned; its summaries, help, statistics and the
+            // notice of a change are printed)
+            "chunk" => !(argv.len() == 2 && res.contains(" is ")),
+            _ => false,
+        }
     }
 }

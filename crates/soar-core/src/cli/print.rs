@@ -48,7 +48,10 @@ fn parse_opts(argv: &[String]) -> Result<(PrintOpts, Vec<String>), String> {
         ('u', "user", 0),
         ('v', "varprint", 0),
     ];
-    let (opts, args) = super::opts::process_options(argv, &OPTS)?;
+    let (opts, args) = super::opts::process_options_with(argv, &OPTS, |c, a| match c {
+        'd' if !matches!(a.parse::<i64>(), Ok(d) if d >= 0) => Err("Non-negative depth expected.".into()),
+        _ => Ok(()),
+    })?;
     let mut o = PrintOpts::default();
     for (c, a) in opts {
         match c {
@@ -132,7 +135,7 @@ impl Agent {
             return Ok(String::new());
         }
         if !o.other.is_empty() {
-            return Err(format!("Warning: print option '{}' is not yet implemented in Soar-Lite.\n", o.other.join(", ")));
+            return Err(format!("Warning: print option '{}' is not yet implemented in {}.\n", o.other.join(", "), crate::PRODUCT));
         }
         let depth = o.depth.unwrap_or(self.print_depth);
         let Some(arg) = args.first() else {

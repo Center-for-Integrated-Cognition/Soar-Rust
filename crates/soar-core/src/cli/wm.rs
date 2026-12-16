@@ -11,7 +11,7 @@ impl Agent {
             Some("remove") => self.wm_remove(argv),
             Some("activation") if cfg!(feature = "wma") => self.cmd_wma(argv),
             Some("activation") if argv.len() == 2 => Ok(super::excluded::WMA.into()),
-            Some("activation") => Ok("Warning: working-memory activation is not supported in Soar-Lite (the feature is excluded).\n".into()),
+            Some("activation") => Ok(format!("Warning: working-memory activation is not supported in {} (the feature is excluded).\n", crate::PRODUCT)),
             Some("watch") => self.wm_watch(argv),
             Some("?") | Some("help") => Ok(format!("{}command failed (see return string for details)\n", WM_HELP)),
             None => Err("The 'wm' commands contains commands and settings related to working memomory: add, remove, activation and watch.\n\nUse 'wm ?' to see an overview of the command or 'help wm' to read the manual page.".into()),

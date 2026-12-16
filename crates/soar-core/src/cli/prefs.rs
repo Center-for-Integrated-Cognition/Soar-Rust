@@ -137,9 +137,12 @@ impl Agent {
                 "-1" | "-n" | "-N" | "--names" => src = Some(0),
                 "-2" | "-t" | "--timetags" => src = Some(1),
                 "-3" | "-w" | "--wmes" => src = Some(2),
-                x if x.starts_with('-') => return Err(format!("Warning: 'preferences {}' is not yet implemented in Soar-Lite.\n", x)),
+                x if x.starts_with('-') => return Err(format!("Warning: 'preferences {}' is not yet implemented in {}.\n", x, crate::PRODUCT)),
                 _ => args.push(a.clone()),
             }
+        }
+        if args.len() > 2 {
+            return Err("Syntax: preferences [options] [identifier [attribute]]".into());
         }
         self.pref_src = src;
         let gs = self.k.goal_stack();

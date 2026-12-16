@@ -207,7 +207,7 @@ impl Agent {
                 }
                 match mode {
                     None => Ok(format!(
-                        "Current numeric indifferent mode: Soar will use the {} of numeric preferences.\n",
+                        "Current numeric indifferent mode: Soar will use the {} of numeric preferences.",
                         if x.avg { "average" } else { "sum" }
                     )),
                     Some(avg) => {

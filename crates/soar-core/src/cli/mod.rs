@@ -392,7 +392,8 @@ impl Agent {
 
     /// Write to the print stream, keeping track of the column.
     pub fn print(&mut self, s: &str) {
-        if s.is_empty() {
+        // (`output enabled off`: nothing is printed, and the column is not moved)
+        if s.is_empty() || !self.printing() {
             return;
         }
         self.out.push_str(s);
@@ -489,6 +490,7 @@ impl Agent {
         self.xml.off = !self.xml_on;
         // (the tokenizer's own error: `Source` reports it alone)
         if crate::loader::brace_delta(line) > 0 {
+            self.last_err = true;
             return (String::new(), "unexpected eof, unmatched opening brace\n".into());
         }
         let mut argv = tokenize(line);
@@ -505,7 +507,14 @@ impl Agent {
             }
             Ok(cmd) => (cmd, self.dispatch(cmd, &argv)),
         };
-        let (cmd, res) = res;
+        let (cmd, mut res) = res;
+        if !self.printing() {
+            if let Ok(r) = &res {
+                if Self::printed_by_om(&argv, r) {
+                    res = Ok(String::new());
+                }
+            }
+        }
         let mut o = std::mem::take(&mut self.out);
         let r = match res {
             // a command's result is returned, not printed: the print stream's column stays
@@ -591,7 +600,7 @@ impl Agent {
             "learn" if cfg!(feature = "chunking") => self.cmd_learn(argv),
             "svs" if cfg!(feature = "svs") => self.cmd_svs(argv),
             "chunk" | "learn" | "rl" | "epmem" | "svs" | "explain" => self.cmd_excluded(cmd, argv),
-            _ => Err(format!("Warning: '{}' is not yet implemented in Soar-Lite.\n", cmd)),
+            _ => Err(format!("Warning: '{}' is not yet implemented in {}.\n", cmd, crate::PRODUCT)),
         }
     }
 
@@ -1226,10 +1235,10 @@ fn heap_mb() -> usize {
             return Ok("Agent counters:\nCounter          Value\n---------------- -----------\n".into());
         }
         if has('l') {
-            return Ok("Warning: chunking statistics are not supported in Soar-Lite (the feature is excluded).\n".into());
+            return Ok(format!("Warning: chunking statistics are not supported in {} (the feature is excluded).\n", crate::PRODUCT));
         }
         if has('d') {
-            return Ok(format!("{}\n", self.k.decision_phases_count));
+            return Ok(self.k.decision_phases_count.to_string());
         }
         // (`--cycle-csv` and `--cycle` read the per-cycle tracking table; with none (never
         // tracked, or stopped) Soar stops with what it has printed. Soar-Rust adds a column:
@@ -1243,7 +1252,7 @@ fn heap_mb() -> usize {
             return Ok(o);
         }
         if has('m') || has('r') {
-            return Err("Warning: memory and Rete statistics are Soar kernel internals, not supported in Soar-Lite.".into());
+            return Err(format!("Warning: memory and Rete statistics are Soar kernel internals, not supported in {}.", crate::PRODUCT));
         }
         let mut o = String::new();
         if has('M') {
