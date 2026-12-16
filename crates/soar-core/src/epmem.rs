@@ -66,29 +66,37 @@ impl EEdge {
         }
         0
     }
-    fn open_at(&mut self, t: u64) {
+    fn open_at(&mut self, t: u64) -> bool {
         if self.now.is_none() {
             self.now = Some(t);
+            return true;
         }
+        false
     }
-    fn close_at(&mut self, t: u64) {
+    fn close_at(&mut self, t: u64) -> bool {
+        self.maxed = true;
         if let Some(s) = self.now.take() {
             self.closed.insert(0, (s, t - 1));
+            return true;
         }
-        self.maxed = true;
+        false
     }
-    fn open_lti(&mut self, t: u64, l: u64) {
+    fn open_lti(&mut self, t: u64, l: u64) -> bool {
         if self.now.is_none() {
             self.now = Some(t);
             self.lti = l;
+            return true;
         }
+        false
     }
-    fn close_lti(&mut self, t: u64, l: u64) {
+    fn close_lti(&mut self, t: u64, l: u64) -> bool {
+        self.maxed = true;
         if let Some(s) = self.now.take() {
             self.closed.insert(0, (s, t - 1));
             self.closed_lti.insert(0, l);
+            return true;
         }
-        self.maxed = true;
+        false
     }
 }
 
@@ -108,6 +116,11 @@ pub struct EpDB {
     wc_idx: FxMap<(u64, u32, u32), usize>,
     pub wis: Vec<EEdge>,
     wi_pa: FxMap<(u64, u32), Vec<usize>>,
+    /// Identifier edges by parent node (for reachability within an episode).
+    wi_p: FxMap<u64, Vec<usize>>,
+    /// Time index: for episode t, the constant and identifier edges whose presence differs
+    /// between episodes t-1 and t (an interval starts at t or ended at t-1). Used by `^changes`.
+    touched: FxMap<u64, (Vec<usize>, Vec<usize>)>,
     /// The number the next episode will get (episodes are 1 .. time-1).
     pub time: u64,
     pub next_node: u64,
@@ -122,6 +135,8 @@ impl Default for EpDB {
             wc_idx: FxMap::default(),
             wis: vec![],
             wi_pa: FxMap::default(),
+            wi_p: FxMap::default(),
+            touched: FxMap::default(),
             time: 1,
             next_node: 1,
         };
@@ -173,31 +188,45 @@ impl EpDB {
         let k = self.wis.len();
         self.wis.push(EEdge::new(p, a, EVal::Node(child), lti));
         self.wi_pa.entry((p, a)).or_default().push(k);
+        self.wi_p.entry(p).or_default().push(k);
         k
     }
 
     /// Open and close intervals at episode `t` (`epmem_new_episode`'s last part).
     pub fn open_close(&mut self, t: u64, nodes_q: &[usize], edges_q: &[(usize, u64)], node_rem: &[(usize, bool)], edge_rem: &[(usize, bool)]) {
+        let mut tc: Vec<usize> = vec![];
+        let mut ti: Vec<usize> = vec![];
         for &i in nodes_q {
-            self.wcs[i].open_at(t);
+            if self.wcs[i].open_at(t) {
+                tc.push(i);
+            }
         }
         for &(i, l) in edges_q {
             let e = &mut self.wis[i];
-            e.open_lti(t, l);
+            if e.open_lti(t, l) {
+                ti.push(i);
+            }
             e.last_ep = EP_INF;
         }
         for &(i, b) in node_rem {
-            if b {
-                self.wcs[i].close_at(t);
+            if b && self.wcs[i].close_at(t) {
+                tc.push(i);
             }
         }
         for &(i, b) in edge_rem {
             if b {
                 let e = &mut self.wis[i];
                 let l = e.lti;
-                e.close_lti(t, l);
+                if e.close_lti(t, l) {
+                    ti.push(i);
+                }
                 e.last_ep = t as i64 - 1;
             }
+        }
+        if !tc.is_empty() || !ti.is_empty() {
+            let x = self.touched.entry(t).or_default();
+            x.0.extend(tc);
+            x.1.extend(ti);
         }
     }
 
@@ -223,6 +252,92 @@ impl EpDB {
             }))
             .collect();
         (ids, cs)
+    }
+
+    /// Rebuild the time and parent indexes from the stored intervals (after reading a file).
+    pub fn rebuild_index(&mut self) {
+        self.touched.clear();
+        self.wi_p.clear();
+        fn mark(e: &EEdge, k: usize, id: bool, tch: &mut FxMap<u64, (Vec<usize>, Vec<usize>)>) {
+            let mut put = |t: u64| {
+                let x = tch.entry(t).or_default();
+                if id { x.1.push(k) } else { x.0.push(k) }
+            };
+            for &(a, b) in &e.closed {
+                if a <= b {
+                    put(a);
+                    put(b + 1);
+                }
+            }
+            if let Some(a) = e.now {
+                put(a);
+            }
+        }
+        for (k, e) in self.wcs.iter().enumerate() {
+            mark(e, k, false, &mut self.touched);
+        }
+        for (k, e) in self.wis.iter().enumerate() {
+            mark(e, k, true, &mut self.touched);
+            self.wi_p.entry(e.parent).or_default().push(k);
+        }
+    }
+
+    /// The net difference between episodes `from` and `to` (either order), read from the time
+    /// index: (constant edges added, removed; identifier edges added, removed), each sorted.
+    /// "Added" is present at `to` and not at `from`. Cost is proportional to the number of
+    /// changes recorded between the two episodes.
+    pub fn diff(&self, from: u64, to: u64) -> (Vec<usize>, Vec<usize>, Vec<usize>, Vec<usize>) {
+        let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
+        let mut cs: Vec<usize> = vec![];
+        let mut is: Vec<usize> = vec![];
+        for t in lo + 1..=hi {
+            if let Some(x) = self.touched.get(&t) {
+                cs.extend_from_slice(&x.0);
+                is.extend_from_slice(&x.1);
+            }
+        }
+        cs.sort_unstable();
+        cs.dedup();
+        is.sort_unstable();
+        is.dedup();
+        let (mut ca, mut cr, mut ia, mut ir) = (vec![], vec![], vec![], vec![]);
+        for k in cs {
+            let e = &self.wcs[k];
+            match (e.at(from), e.at(to)) {
+                (false, true) => ca.push(k),
+                (true, false) => cr.push(k),
+                _ => {}
+            }
+        }
+        for k in is {
+            let e = &self.wis[k];
+            match (e.at(from), e.at(to)) {
+                (false, true) => ia.push(k),
+                (true, false) => ir.push(k),
+                _ => {}
+            }
+        }
+        (ca, cr, ia, ir)
+    }
+
+    /// The nodes reachable from `root` through identifier edges present at episode `t`.
+    pub fn reachable(&self, root: u64, t: u64, out: &mut FxSet<u64>) {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            if !out.insert(n) {
+                continue;
+            }
+            if let Some(es) = self.wi_p.get(&n) {
+                for &k in es {
+                    let e = &self.wis[k];
+                    if e.at(t) {
+                        if let EVal::Node(c) = e.child {
+                            stack.push(c);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// All episode numbers' edges, as (parent, attr, child) for `epmem --print`.
@@ -1094,6 +1209,7 @@ impl EpDB {
         }
         db.time = u64::get(&ts, &mut i)?;
         db.next_node = u64::get(&ts, &mut i)?;
+        db.rebuild_index();
         Some(db)
     }
 }
