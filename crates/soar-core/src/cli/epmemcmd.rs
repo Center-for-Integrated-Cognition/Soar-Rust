@@ -14,7 +14,7 @@ const PAGES: &[&str] = &["1k", "2k", "4k", "8k", "16k", "32k", "64k"];
 const TIMERS: &[&str] = &["off", "one", "two", "three"];
 const PARAMS: &[&str] = &[
     "learning", "phase", "trigger", "force", "exclusions", "database", "append", "path", "lazy-commit", "graph-match",
-    "balance", "timers", "page-size", "cache-size", "optimization", "graph-match-ordering", "merge", "retrieval",
+    "balance", "timers", "page-size", "cache-size", "optimization", "graph-match-ordering", "merge", "retrieval", "mapping-limit",
 ];
 const TIMER_NAMES: &[&str] = &[
     "_total", "epmem_api", "epmem_hash", "epmem_init", "epmem_ncb_retrieval", "epmem_next", "epmem_prev", "epmem_query",
@@ -104,6 +104,7 @@ impl Agent {
             "graph-match-ordering" => ORDERS[p.gm_order as usize].into(),
             "merge" => (if p.merge_add { "add" } else { "none" }).into(),
             "retrieval" => (if p.retrieval_on { "on" } else { "with-learning" }).into(),
+            "mapping-limit" => p.map_limit.to_string(),
             _ => return None,
         })
     }
@@ -318,6 +319,7 @@ impl crate::kernel::core::Kernel {
             "graph-match-ordering" => ORDERS.contains(&v),
             "merge" => v == "none" || v == "add",
             "retrieval" => v == "on" || v == "with-learning",
+            "mapping-limit" => int_prefix(v).map(|x| x >= 1).unwrap_or(false),
             _ => false,
         }
     }
@@ -356,6 +358,7 @@ impl crate::kernel::core::Kernel {
             "graph-match-ordering" => p.gm_order = ORDERS.iter().position(|c| *c == v).unwrap() as u8,
             "merge" => p.merge_add = v == "add",
             "retrieval" => p.retrieval_on = v == "on",
+            "mapping-limit" => p.map_limit = int_prefix(v).unwrap() as usize,
             _ => {}
         }
         true

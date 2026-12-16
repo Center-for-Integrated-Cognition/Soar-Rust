@@ -832,6 +832,187 @@ fn gmatch(w: &Walk, order: &[usize], b: &mut Vec<(usize, (Option<u64>, EVal))>, 
     false
 }
 
+/// The result of mapping a cue onto one episode (experimental `^mapping true`).
+#[derive(Clone, Debug, Default)]
+pub struct CueMap {
+    /// Cue identifier (the caller's symbol) and the episode node it maps to; only matched ones.
+    pub binds: Vec<(u32, u64)>,
+    /// Positive cue elements (other than the root) matched by the assignment.
+    pub score: usize,
+    /// Another assignment with the same score, different on some identifier, was found.
+    pub ambiguous: bool,
+    /// The search finished within its step limit (otherwise the best found so far).
+    pub complete: bool,
+}
+
+struct MapSearch<'a> {
+    db: &'a EpDB,
+    t: u64,
+    lits: &'a [Lit],
+    /// cue identifier variables in search order; var 0 is the root (node 0)
+    vars: Vec<u32>,
+    /// for each var, the positive identifier literals whose value it is
+    var_lits: Vec<Vec<usize>>,
+    /// literals decided when each var is assigned, by var position
+    decided_at: Vec<Vec<usize>>,
+    /// for each literal: (parent var position, own var position if identifier-valued)
+    lit_vars: Vec<(usize, Option<usize>)>,
+    asg: Vec<Option<u64>>,
+    used: FxSet<u64>,
+    best: Option<(usize, Vec<Option<u64>>)>,
+    ambiguous: bool,
+    steps: usize,
+    limit: usize,
+}
+
+impl MapSearch<'_> {
+    fn sat(&self, li: usize) -> bool {
+        let l = &self.lits[li];
+        let (pv, ov) = self.lit_vars[li];
+        let Some(p) = self.asg[pv] else { return false };
+        let Some(a) = l.attr else { return false };
+        match ov {
+            None => match l.child {
+                Some(EVal::Const(v)) => self.db.wc_find(p, a, v).map(|k| self.db.wcs[k].at(self.t)).unwrap_or(false),
+                _ => false,
+            },
+            Some(o) => {
+                let Some(c) = self.asg[o] else { return false };
+                self.db.wi_pa.get(&(p, a)).map(|es| es.iter().any(|&k| self.db.wis[k].child == EVal::Node(c) && self.db.wis[k].at(self.t))).unwrap_or(false)
+            }
+        }
+    }
+    fn gain(&self, k: usize) -> usize {
+        self.decided_at[k].iter().filter(|&&li| self.sat(li)).count()
+    }
+    fn candidates(&self, k: usize) -> Vec<u64> {
+        let mut out: Vec<u64> = vec![];
+        for &li in &self.var_lits[k] {
+            let (pv, _) = self.lit_vars[li];
+            let (Some(p), Some(a)) = (self.asg[pv], self.lits[li].attr) else { continue };
+            if let Some(es) = self.db.wi_pa.get(&(p, a)) {
+                for &e in es {
+                    let x = &self.db.wis[e];
+                    if let EVal::Node(c) = x.child {
+                        if x.at(self.t) && !self.used.contains(&c) && !out.contains(&c) {
+                            out.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn dfs(&mut self, k: usize, cur: usize, rest: &[usize]) {
+        if self.steps >= self.limit {
+            return;
+        }
+        self.steps += 1;
+        if k == self.vars.len() {
+            match &self.best {
+                Some((b, ba)) if cur < *b => {}
+                Some((b, ba)) if cur == *b => {
+                    if *ba != self.asg {
+                        self.ambiguous = true;
+                    }
+                }
+                _ => {
+                    self.best = Some((cur, self.asg.clone()));
+                    self.ambiguous = false;
+                }
+            }
+            return;
+        }
+        // options: each candidate node, best immediate gain first, then unassigned
+        let mut opts: Vec<(usize, Option<u64>)> = vec![];
+        for c in self.candidates(k) {
+            self.asg[k] = Some(c);
+            opts.push((self.gain(k), Some(c)));
+        }
+        self.asg[k] = None;
+        opts.push((self.gain(k), None));
+        opts.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.is_none().cmp(&y.1.is_none())));
+        for (g, c) in opts {
+            let ub = cur + g + rest[k + 1];
+            if let Some((b, _)) = &self.best {
+                if ub < *b || (ub == *b && self.ambiguous) {
+                    continue;
+                }
+            }
+            self.asg[k] = c;
+            if let Some(n) = c {
+                self.used.insert(n);
+            }
+            self.dfs(k + 1, cur + g, rest);
+            if let Some(n) = c {
+                self.used.remove(&n);
+            }
+            self.asg[k] = None;
+            if self.steps >= self.limit {
+                return;
+            }
+        }
+    }
+}
+
+/// Map a cue onto episode `t`: the assignment of cue identifiers to episode nodes (one node per
+/// identifier, as graph-match requires) that matches the most positive cue elements, found by
+/// branch and bound within `limit` search steps. Literal 0 is the root (node 0).
+pub fn map_cue(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> CueMap {
+    // the identifier variables, breadth first from the root
+    let root_sym = lits[0].val_sym;
+    let mut vars: Vec<u32> = vec![root_sym];
+    let mut k = 0;
+    while k < vars.len() {
+        let v = vars[k];
+        for (li, l) in lits.iter().enumerate() {
+            if li == 0 || l.is_neg || !l.val_is_id {
+                continue;
+            }
+            let pv = l.parents.first().map(|&pl| lits[pl].val_sym);
+            if pv == Some(v) && !vars.contains(&l.val_sym) {
+                vars.push(l.val_sym);
+            }
+        }
+        k += 1;
+    }
+    let pos_of = |s: u32| vars.iter().position(|&x| x == s);
+    let mut var_lits: Vec<Vec<usize>> = vec![vec![]; vars.len()];
+    let mut decided_at: Vec<Vec<usize>> = vec![vec![]; vars.len()];
+    let mut lit_vars: Vec<(usize, Option<usize>)> = vec![(0, None); lits.len()];
+    for (li, l) in lits.iter().enumerate() {
+        if li == 0 || l.is_neg {
+            continue;
+        }
+        let Some(pv) = l.parents.first().and_then(|&pl| pos_of(lits[pl].val_sym)) else { continue };
+        let ov = if l.val_is_id { pos_of(l.val_sym) } else { None };
+        if l.val_is_id && ov.is_none() {
+            continue;
+        }
+        lit_vars[li] = (pv, ov);
+        if let Some(o) = ov {
+            var_lits[o].push(li);
+        }
+        decided_at[pv.max(ov.unwrap_or(0))].push(li);
+    }
+    // the most each later position can still add
+    let mut rest = vec![0usize; vars.len() + 1];
+    for k in (0..vars.len()).rev() {
+        rest[k] = rest[k + 1] + decided_at[k].len();
+    }
+    let n = vars.len();
+    let mut m = MapSearch { db, t, lits, vars, var_lits, decided_at, lit_vars, asg: vec![None; n], used: FxSet::default(), best: None, ambiguous: false, steps: 0, limit };
+    m.asg[0] = Some(0);
+    m.used.insert(0);
+    // (the root is fixed: its own literals are decided first)
+    let g0 = m.gain(0);
+    m.dfs(1, g0, &rest);
+    let complete = m.steps < m.limit;
+    let (score, asg) = m.best.clone().unwrap_or((g0, m.asg.clone()));
+    let binds = m.vars.iter().zip(asg.iter()).skip(1).filter_map(|(&v, a)| a.map(|n| (v, n))).collect();
+    CueMap { binds, score, ambiguous: m.ambiguous, complete }
+}
+
 /// What a cue-based retrieval found.
 #[derive(Clone, Debug, Default)]
 pub struct QueryResult {
