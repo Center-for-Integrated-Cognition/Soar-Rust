@@ -865,6 +865,9 @@ struct MapSearch<'a> {
     ambiguous: bool,
     steps: usize,
     limit: usize,
+    /// stop as soon as an assignment reaches this score (`^until`'s all-elements check)
+    goal: usize,
+    reached: bool,
 }
 
 impl MapSearch<'_> {
@@ -945,11 +948,14 @@ impl MapSearch<'_> {
         out
     }
     fn dfs(&mut self, k: usize, cur: usize, rest: &[usize]) {
-        if self.steps >= self.limit {
+        if self.steps >= self.limit || self.reached {
             return;
         }
         self.steps += 1;
         if k == self.vars.len() {
+            if cur >= self.goal {
+                self.reached = true;
+            }
             match &self.best {
                 Some((b, ba)) if cur < *b => {}
                 Some((b, ba)) if cur == *b => {
@@ -993,7 +999,7 @@ impl MapSearch<'_> {
                 self.used.remove(&n);
             }
             self.asg[k] = None;
-            if self.steps >= self.limit {
+            if self.steps >= self.limit || self.reached {
                 return;
             }
         }
@@ -1004,6 +1010,18 @@ impl MapSearch<'_> {
 /// identifier, as graph-match requires) that matches the most positive cue elements, found by
 /// branch and bound within `limit` search steps. Literal 0 is the root (node 0).
 pub fn map_cue(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> CueMap {
+    map_cue_goal(db, lits, t, limit, usize::MAX)
+}
+
+/// Whether every positive element of the cue (other than the root) matches episode `t` under
+/// one assignment (experimental `^until`), searching at most `limit` steps.
+pub fn cue_holds(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> bool {
+    let total = lits.iter().enumerate().filter(|(i, l)| *i != 0 && !l.is_neg).count();
+    let m = map_cue_goal(db, lits, t, limit, total);
+    m.score >= total
+}
+
+fn map_cue_goal(db: &EpDB, lits: &[Lit], t: u64, limit: usize, goal: usize) -> CueMap {
     // the identifier variables, breadth first from the root
     let root_sym = lits[0].val_sym;
     let mut vars: Vec<u32> = vec![root_sym];
@@ -1046,7 +1064,7 @@ pub fn map_cue(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> CueMap {
         rest[k] = rest[k + 1] + decided_at[k].len();
     }
     let n = vars.len();
-    let mut m = MapSearch { db, t, lits, vars, var_lits, decided_at, lit_vars, asg: vec![None; n], used: FxSet::default(), best: None, ambiguous: false, steps: 0, limit };
+    let mut m = MapSearch { db, t, lits, vars, var_lits, decided_at, lit_vars, asg: vec![None; n], used: FxSet::default(), best: None, ambiguous: false, steps: 0, limit, goal, reached: false };
     m.asg[0] = Some(0);
     m.used.insert(0);
     // (the root is fixed: its own literals are decided first)

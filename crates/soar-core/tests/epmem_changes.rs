@@ -37,8 +37,12 @@ const WORLD: &[&str] = &[
 /// The command at step `k` of `cmds` (each `(step, rhs for <c>)`; the previous command's
 /// elements are removed), reports at `report` step. Returns the sorted report lines.
 fn run(cmds: &[(u32, &str)], report: u32, extra: &[&str]) -> Vec<String> {
+    run_world(WORLD, cmds, report, extra)
+}
+
+fn run_world(world: &[&str], cmds: &[(u32, &str)], report: u32, extra: &[&str]) -> Vec<String> {
     let a = Agent::new();
-    let mut rules: Vec<String> = WORLD.iter().map(|s| s.to_string()).collect();
+    let mut rules: Vec<String> = world.iter().map(|s| s.to_string()).collect();
     for (i, (k, rhs)) in cmds.iter().enumerate() {
         // remove whichever earlier command elements exist, then add the new ones
         rules.push(format!(
@@ -195,4 +199,42 @@ fn query_with_storage_off(retrieval_on: bool) -> Vec<String> {
 fn retrieval_with_storage_off() {
     assert_eq!(query_with_storage_off(false), Vec::<String>::new());
     assert_eq!(query_with_storage_off(true), vec!["RETRIEVED at-b".to_string()]);
+}
+
+/// A durative action: at step 3 a command object (`move`) appears with `^status running` and A
+/// starts moving (start to first); at step 4 A reaches second; at step 5 A reaches end and the command is
+/// complete. The report rules are the first world's.
+fn durative_world() -> Vec<&'static str> {
+    let mut w: Vec<&'static str> = vec![
+        "epmem --set learning on",
+        "epmem --set trigger dc",
+        "sp {init (state <s> ^superstate nil -^step) --> (<s> ^operator <o> + >) (<o> ^name init)}",
+        "sp {apply-init (state <s> ^operator.name init) --> (<s> ^step 1 ^name top ^world <w>) (<w> ^name world ^clock 1 ^obj <a>) (<a> ^name a ^pos start)}",
+        "sp {propose (state <s> ^superstate nil ^step <n>) --> (<s> ^operator <o> + =) (<o> ^name tick ^step <n>)}",
+        "sp {apply (state <s> ^operator <o> ^step <n> ^world <w>) (<o> ^name tick ^step <n>) (<w> ^clock <k>) --> (<s> ^step <n> - (+ <n> 1)) (<w> ^clock <k> - (+ <k> 1))}",
+        "sp {start (state <s> ^operator <o> ^world <w>) (<o> ^name tick ^step 3) (<w> ^obj <a>) (<a> ^name a ^pos start) --> (<w> ^obj <c>) (<c> ^name move ^status running) (<a> ^pos start - first)}",
+        "sp {go (state <s> ^operator <o> ^world <w>) (<o> ^name tick ^step 4) (<w> ^obj <a>) (<a> ^name a ^pos first) --> (<a> ^pos first - second)}",
+        "sp {finish (state <s> ^operator <o> ^world <w>) (<o> ^name tick ^step 5) (<w> ^obj <a> <c>) (<a> ^name a ^pos second) (<c> ^name move ^status running) --> (<a> ^pos second - end) (<c> ^status running - complete)}",
+    ];
+    w.extend_from_slice(&WORLD[9..]);
+    w
+}
+
+const QUERY_BEFORE_START: &str = "(<c> ^query <q>) (<q> ^world <w>) (<w> ^obj <x>) (<x> ^name a ^pos start)";
+const ROOT_WORLD: &str = "sp {root (state <s> ^operator <o> ^epmem <e>) (<o> ^name tick ^step 12) (<e> ^command <c> ^result.retrieved.world <r>) --> (<c> ^changes-root <r>)}";
+
+// 11: ^until the command is complete: the net changes over the three steps (A from start to
+// end, the command object with its final status; the intermediate first, second and running are not
+// reported); with ^max-steps 2 it is not found and nothing changes.
+#[test]
+fn changes_until() {
+    let w = durative_world();
+    let got = run_world(&w, &[(10, QUERY_BEFORE_START), (12, "(<c> ^next <x> ^changes update ^until <u> ^changes-exclude clock) (<x> ^n 1) (<u> ^world.obj.status complete)")], 14, &[ROOT_WORLD]);
+    assert_eq!(
+        got,
+        lines(&["ADDED move name move", "ADDED move status complete", "ADDED world obj move", "CHANGED a pos start end", "RANGE 3", "SAME-A"]),
+        "{got:?}"
+    );
+    let got = run_world(&w, &[(10, QUERY_BEFORE_START), (12, "(<c> ^next <x> ^changes update ^until <u> ^max-steps 2) (<x> ^n 1) (<u> ^world.obj.status complete)")], 14, &[ROOT_WORLD]);
+    assert_eq!(got, lines(&["FAILURE until-not-found"]), "{got:?}");
 }

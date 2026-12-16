@@ -766,7 +766,7 @@ impl Kernel {
 
     /// `_epmem_respond_to_cmd_parse` and the dispatch of `epmem_respond_to_cmd`.
     fn ep_process_cmds(&mut self, state: Sym, cmds: &[u32]) -> bool {
-        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require", "changes", "changes-root", "changes-exclude", "mapping"];
+        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require", "changes", "changes-root", "changes-exclude", "mapping", "until", "max-steps"];
         let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
         let mut cue: Vec<u32> = vec![];
         let mut retrieve = 0u64;
@@ -781,6 +781,9 @@ impl Kernel {
         let mut ch_excl: Vec<Sym> = vec![];
         // experimental: `^mapping true` on a query, the cue's mapping even for partial matches
         let mut want_map = false;
+        // experimental: `^until <cond>` (and `^max-steps N`) with `^changes`
+        let mut until = NIL;
+        let mut max_steps: i64 = 0;
         let (mut before, mut after) = (0i64, 0i64);
         let mut good = true;
         let mut path = 0;
@@ -887,6 +890,17 @@ impl Kernel {
                 } else {
                     good = false;
                 }
+            } else if a == ns[13] {
+                if vid && (until == NIL || until == v) {
+                    until = v;
+                } else {
+                    good = false;
+                }
+            } else if a == ns[14] {
+                match int {
+                    Some(i) if i > 0 && (max_steps == 0 || max_steps == i) => max_steps = i,
+                    _ => good = false,
+                }
             } else if a == ns[12] {
                 let t = matches!(self.syms.sym(v), SSym::Str(x) if &**x == "true");
                 if t && (path == 0 || path == 3) {
@@ -908,7 +922,10 @@ impl Kernel {
         if (path == 3 && query == NIL) || path == 0 {
             good = false;
         }
-        if (changes != 0 && path != 2) || (changes == 0 && (ch_root != NIL || !ch_excl.is_empty())) {
+        if (changes != 0 && path != 2) || (changes == 0 && (ch_root != NIL || !ch_excl.is_empty() || until != NIL)) {
+            good = false;
+        }
+        if max_steps != 0 && until == NIL {
             good = false;
         }
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
@@ -927,7 +944,8 @@ impl Kernel {
                         self.ep.st.prevs += 1;
                     }
                     let cmd_sym = if next != NIL { next } else { previous };
-                    self.ep_changes(state, next != NIL, changes == 1, cmd_sym, ch_root, &ch_excl, &mut meta, &mut retr);
+                    let ms = if max_steps > 0 { max_steps as u64 } else { 100 };
+                    self.ep_changes(state, next != NIL, changes == 1, cmd_sym, ch_root, &ch_excl, until, ms, &mut cue, &mut meta, &mut retr);
                 }
                 2 => {
                     let last = self.ep.info.get(&state).map(|d| d.last_memory).unwrap_or(0);
@@ -1133,7 +1151,7 @@ impl Kernel {
     /// structure is changed in place to the new episode (the changes are then those from the
     /// episode it shows); with `only` it is left as it is.
     #[allow(clippy::too_many_arguments)]
-    fn ep_changes(&mut self, state: Sym, forward: bool, update: bool, cmd_sym: Sym, root: Sym, excl: &[Sym], meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+    fn ep_changes(&mut self, state: Sym, forward: bool, update: bool, cmd_sym: Sym, root: Sym, excl: &[Sym], until: Sym, max_steps: u64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
         let (result, last, struct_ep, hdr, kept) = match self.ep.info.get(&state) {
             Some(d) => (d.result, d.last_memory, d.struct_ep, d.hdr, d.prior_kept),
             None => return,
@@ -1144,12 +1162,37 @@ impl Kernel {
             meta.push((result, s_fail, r));
             return;
         }
-        let to = if forward { last + 1 } else { last.saturating_sub(1) };
-        if !self.ep.db.as_ref().unwrap().valid_ep(to as i64) {
-            let r = self.s_ep("no-memory");
-            meta.push((result, s_fail, r));
-            return;
-        }
+        let to = if until == NIL {
+            let to = if forward { last + 1 } else { last.saturating_sub(1) };
+            if !self.ep.db.as_ref().unwrap().valid_ep(to as i64) {
+                let r = self.s_ep("no-memory");
+                meta.push((result, s_fail, r));
+                return;
+            }
+            to
+        } else {
+            // `^until`: the first episode, stepping from the last one, in which the condition
+            // (a cue rooted at the top state; every element must match) holds
+            let lits = self.ep_cue_lits(until, cue_w);
+            let db = self.ep.db.as_ref().unwrap();
+            let mut found = 0u64;
+            for k in 1..=max_steps {
+                let t = if forward { last + k } else if last > k { last - k } else { break };
+                if !db.valid_ep(t as i64) {
+                    break;
+                }
+                if crate::epmem::cue_holds(db, &lits, t, self.ep.p.map_limit.max(1000)) {
+                    found = t;
+                    break;
+                }
+            }
+            if found == 0 {
+                let r = self.s_ep("until-not-found");
+                meta.push((result, s_fail, r));
+                return;
+            }
+            found
+        };
         let from = if update { struct_ep } else { last };
         let mut ids = self.ep.info.get(&state).map(|d| d.ids.clone()).unwrap_or_default();
         // the reported part: below ^changes-root (in either episode), without excluded attributes
@@ -1160,9 +1203,12 @@ impl Kernel {
                 return;
             };
             let db = self.ep.db.as_ref().unwrap();
+            // (each episode walked separately: a shared visited set would stop the second walk)
             let mut set: FxSet<u64> = fx::set();
             db.reachable(n, from, &mut set);
-            db.reachable(n, to, &mut set);
+            let mut set2: FxSet<u64> = fx::set();
+            db.reachable(n, to, &mut set2);
+            set.extend(set2);
             Some(set)
         } else {
             None
@@ -1398,6 +1444,29 @@ impl Kernel {
         }
         cache.push((w, idx));
         Some(idx)
+    }
+
+    /// The literals of a positive cue rooted at `root` (literal 0 the root), for `^until`.
+    fn ep_cue_lits(&mut self, root: Sym, cue_w: &mut Vec<u32>) -> Vec<Lit> {
+        let r = Lit { id_sym: None, val_sym: root, val_is_id: true, is_leaf: false, attr: None, child: Some(EVal::Node(0)), is_neg: false, weight: 0.0, ..Default::default() };
+        let mut lits = vec![r];
+        let mut cache: Vec<(u32, usize)> = vec![];
+        let mut leaves: Vec<usize> = vec![];
+        let mut sym_inc: FxMap<u32, u64> = FxMap::default();
+        let mut dfs: Vec<usize> = vec![];
+        let mut visiting: Vec<Sym> = vec![root];
+        let (p0, n0) = (self.ep.st.qry_pos, self.ep.st.qry_neg);
+        for w in self.ep_augs(root) {
+            if let Some(c) = self.ep_build_dnf(w, &mut lits, &mut cache, &mut leaves, &mut sym_inc, &mut dfs, false, &mut visiting, cue_w) {
+                lits[c].id_sym = Some(root);
+                crate::epmem::sorted_insert(&mut lits[c].parents, 0);
+                crate::epmem::sorted_insert(&mut lits[0].children, c);
+            }
+        }
+        // (the query statistics are not this check's)
+        self.ep.st.qry_pos = p0;
+        self.ep.st.qry_neg = n0;
+        lits
     }
 
     /// `epmem_process_query`.
