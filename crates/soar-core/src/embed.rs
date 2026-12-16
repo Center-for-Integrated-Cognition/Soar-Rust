@@ -334,6 +334,8 @@ impl Cli {
 pub struct Agent {
     cli: std::cell::RefCell<Cli>,
     io: IoRef,
+    /// A run of several agents in progress: the counts its result is measured from.
+    sched_ctl: std::cell::Cell<Option<crate::cli::run::RunCtl>>,
 }
 
 impl Default for Agent {
@@ -349,7 +351,83 @@ impl Agent {
         cli.attach_io(io.clone());
         // (every agent of the process draws from one random generator, as 9.6.6's gSoarRand)
         cli.k.rstate.rng.join_process();
-        Agent { cli: std::cell::RefCell::new(cli), io }
+        Agent { cli: std::cell::RefCell::new(cli), io, sched_ctl: std::cell::Cell::new(None) }
+    }
+
+    // -- a run of several agents (a host's port of `RunScheduler::RunScheduledAgents`, as
+    // soar-sml's `run_sched`) --
+
+    fn cli_mut(&self) -> Result<std::cell::RefMut<'_, Cli>, String> {
+        self.cli.try_borrow_mut().map_err(|_| "the agent is running".to_string())
+    }
+
+    /// A run command's options: (count, None forever; unit; --self; interleave).
+    pub fn run_opts(&self, line: &str) -> Result<Result<(Option<i64>, char, bool, Option<char>), String>, String> {
+        Ok(self.cli_mut()?.run_opts_line(line))
+    }
+
+    /// The counter a run by `unit` counts.
+    pub fn sched_counter(&self, unit: char) -> Result<u64, String> {
+        Ok(self.cli_mut()?.sched_counter(unit))
+    }
+
+    /// The commanding agent's counts, which its result is measured from.
+    pub fn sched_mark(&self) -> Result<(), String> {
+        let ctl = self.cli_mut()?.sched_mark();
+        self.sched_ctl.set(Some(ctl));
+        Ok(())
+    }
+
+    /// The start of the run for an agent scheduled to run.
+    pub fn sched_begin(&self) -> Result<(), String> {
+        self.cli_mut()?.sched_begin();
+        Ok(())
+    }
+
+    /// One interleave step: (0 halted, 1 too deep, 2 completed, 3 completed and interrupted,
+    /// 4 interrupted; a stop asked for; whether for all agents).
+    pub fn sched_step(&self, unit: char, stop_dc: bool) -> Result<(u8, bool, bool), String> {
+        let mut c = self.cli_mut()?;
+        use crate::cli::run::SchedRes;
+        let r = match c.sched_step(unit, stop_dc) {
+            SchedRes::Halted => 0,
+            SchedRes::Deep => 1,
+            SchedRes::Completed => 2,
+            SchedRes::CompletedInterrupted => 3,
+            SchedRes::Interrupted => 4,
+        };
+        let stop = std::mem::take(&mut c.stop_pending);
+        Ok((r, stop, c.stop_all))
+    }
+
+    /// The agent's run is over: the text it printed since its last output phase.
+    pub fn sched_run_ends(&self) -> Result<String, String> {
+        let mut c = self.cli_mut()?;
+        c.sched_run_ends();
+        Ok(std::mem::take(&mut c.out))
+    }
+
+    pub fn sched_finish(&self) -> Result<(), String> {
+        let mut c = self.cli_mut()?;
+        if c.running {
+            c.sched_finish();
+        }
+        Ok(())
+    }
+
+    /// The commanding agent's (printed text, result).
+    pub fn sched_result(&self, interrupted: bool, halted: bool) -> Result<(String, String), String> {
+        let mut c = self.cli_mut()?;
+        let ctl = self.sched_ctl.take().unwrap_or_else(|| c.sched_mark());
+        let r = c.sched_result(ctl, interrupted, halted);
+        Ok((std::mem::take(&mut c.out), r))
+    }
+
+    /// (where the agent is, its stop phase: 0 input .. 4 output; outputs generated; halted)
+    pub fn sched_state(&self) -> Result<(u8, u8, u64, bool), String> {
+        let c = self.cli_mut()?;
+        let stop = crate::cli::run::RunPos::of_stop_phase(&c.soar_params.stop_phase);
+        Ok((c.pos() as u8, stop as u8, c.out_gen, c.k.system_halted))
     }
 
     /// The agent's name (used by `output log`, which writes "NAME> line").

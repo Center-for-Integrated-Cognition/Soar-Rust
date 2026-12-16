@@ -20,6 +20,20 @@ smlEVENT_AFTER_DECISION_CYCLE = 29
 smlEVENT_PRINT = 47
 smlEVENT_BEFORE_INPUT_PHASE = 13
 smlEVENT_AFTER_ALL_OUTPUT_PHASES = 53
+smlEVENT_AFTER_ALL_GENERATED_OUTPUT = 54
+smlEVENT_SYSTEM_START = 3
+smlEVENT_SYSTEM_STOP = 5
+smlEVENT_BEFORE_RUN_STARTS = 33
+smlEVENT_AFTER_RUN_ENDS = 34
+smlEVENT_BEFORE_RUNNING = 35
+smlEVENT_AFTER_RUNNING = 36
+sml_PHASE = 0
+sml_ELABORATION = 1
+sml_DECIDE = 2
+sml_UNTIL_OUTPUT = 3
+sml_NONE = 0
+sml_RUN_SELF = 1
+sml_RUN_ALL = 2
 smlEVENT_RHS_USER_FUNCTION = 48
 smlEVENT_AFTER_AGENT_CREATED = 41
 smlEVENT_BEFORE_AGENT_DESTROYED = 42
@@ -234,6 +248,13 @@ class Agent(object):
         self._output_handlers = []
         self._notify = []
         self._cb_counter = 0
+        # (the run scheduler's per-agent state: AgentSML's run counters and flags)
+        self._on_run_list = False
+        self._init_run = 0
+        self._last_run_result = 3
+        self._completed_output = False
+        self._generated_output = False
+        self._init_out = 0
         self._a.set_update_handler(self._after_output)
 
     # -- events --
@@ -336,7 +357,20 @@ class Agent(object):
                 for (i, a, f, u) in list(self._output_handlers):
                     if a == w.GetAttribute():
                         f(u, self, a, w)
-        self._kernel._fire_update(self)
+        self._fire_run(smlEVENT_AFTER_DECISION_CYCLE)
+        if self._kernel._multi:
+            # (the scheduler fires the update-world events once every agent's output phase
+            # is done: `TestForFiringUpdateWorldEvents`)
+            self._completed_output = True
+        else:
+            self._kernel._fire_update(smlEVENT_AFTER_ALL_OUTPUT_PHASES)
+            if added:
+                self._kernel._fire_update(smlEVENT_AFTER_ALL_GENERATED_OUTPUT)
+
+    def _fire_run(self, id):
+        for e in list(self._run_events):
+            if e is not None and e[0] == id:
+                e[1](id, e[2], self, 0)
 
     # -- commands --
 
@@ -353,6 +387,21 @@ class Agent(object):
             self._a.stop()
             self._last_ok = True
             return ""
+        if _is_run_line(line):
+            if len(self._kernel._agents) > 1:
+                return self._kernel._run_line(self, line)
+            k = self._kernel
+            k._fire_system(smlEVENT_SYSTEM_START)
+            self._fire_run(smlEVENT_BEFORE_RUN_STARTS)
+            self._fire_run(smlEVENT_BEFORE_RUNNING)
+            r = self._exec(line)
+            self._fire_run(smlEVENT_AFTER_RUNNING)
+            self._fire_run(smlEVENT_AFTER_RUN_ENDS)
+            k._fire_system(smlEVENT_SYSTEM_STOP)
+            return r
+        return self._exec(line)
+
+    def _exec(self, line):
         printed, result, err = self._a.execute_ok(line)
         self._flush_prints(printed)
         self._last_result = result
@@ -374,7 +423,7 @@ class Agent(object):
             return 0
 
     def RunSelfTilOutput(self):
-        return self.ExecuteCommandLine("run --output")
+        return self._kernel._direct_run(self, False, sml_UNTIL_OUTPUT, sml_PHASE, 1)
 
     def GetResultOfLastRun(self):
         return 0
@@ -404,11 +453,11 @@ class Agent(object):
     def InitSoar(self):
         return self.ExecuteCommandLine("init-soar")
 
-    def RunSelf(self, n, step=None):
-        return self.ExecuteCommandLine("run %d" % n)
+    def RunSelf(self, n, step=sml_DECIDE):
+        return self._kernel._direct_run(self, False, step, step, n)
 
     def RunSelfForever(self):
-        return self.ExecuteCommandLine("run")
+        return self._kernel._direct_run(self, True, sml_DECIDE, sml_PHASE, 1)
 
     def GetRunState(self):
         if self._a.running_elsewhere():
@@ -575,12 +624,23 @@ class Agent(object):
             w._just_added = False
 
 
+_UNIT = {sml_PHASE: "p", sml_ELABORATION: "e", sml_DECIDE: "d", sml_UNTIL_OUTPUT: "o"}
+
+
+def _is_run_line(line):
+    t = line.split()[:1]
+    return bool(t) and (t[0] in ("run", "r", "step", "s", "d") or t[0].startswith("run"))
+
+
 class Kernel(object):
     """The embedded kernel: agents run in the caller's thread."""
 
     def __init__(self):
         self._agents = []
         self._update = []
+        self._system = []
+        self._multi = False
+        self._run_flags = sml_NONE
         self._agent_events = []
         self._rhs = {}
         self._cb_counter = 0
@@ -707,28 +767,243 @@ class Kernel(object):
         return self._agents[i] if 0 <= i < len(self._agents) else None
 
     def RegisterForUpdateEvent(self, id, func, userData, addToBack=True):
-        self._update.append((func, userData))
+        self._update.append((func, userData, id))
         return len(self._update)
+
+    def RegisterForSystemEvent(self, id, func, userData, addToBack=True):
+        """func(id, userData, kernel): system start and stop."""
+        self._cb_counter += 1
+        self._system.append((self._cb_counter, id, func, userData))
+        return self._cb_counter
+
+    def UnregisterForSystemEvent(self, cb_id):
+        n = len(self._system)
+        self._system = [e for e in self._system if e[0] != cb_id]
+        return len(self._system) != n
+
+    def _fire_system(self, id):
+        for (_, eid, f, u) in list(self._system):
+            if eid == id:
+                f(id, u, self)
 
     def UnregisterForUpdateEvent(self, cb_id):
         if 0 < cb_id <= len(self._update):
             self._update[cb_id - 1] = None
         return True
 
-    def _fire_update(self, agent):
-        for u in self._update:
-            if u is not None:
-                u[0](smlEVENT_AFTER_ALL_OUTPUT_PHASES, u[1], self, smlRunFlags)
+    def _fire_update(self, id):
+        for u in list(self._update):
+            if u is not None and u[2] == id:
+                u[0](id, u[1], self, self._run_flags)
 
     def ExecuteCommandLine(self, line, agentName=None, echoResults=False, noFilter=False):
         a = self.GetAgent(agentName) if agentName else (self._agents[0] if self._agents else None)
         return a.ExecuteCommandLine(line) if a else ""
 
-    def RunAllAgents(self, n, step=None, interleave=None):
-        return self._agents[0].RunSelf(n) if self._agents else ""
+    def RunAllAgents(self, n, step=sml_DECIDE, interleave=sml_PHASE):
+        return self._direct_run(None, False, step, interleave, n)
 
-    def RunAllAgentsForever(self, interleave=None):
-        return self._agents[0].RunSelfForever() if self._agents else ""
+    def RunAllAgentsForever(self, interleave=sml_PHASE):
+        return self._direct_run(None, True, sml_DECIDE, interleave, 1)
+
+    def RunAllTilOutput(self, interleave=sml_PHASE):
+        return self._direct_run(None, False, sml_UNTIL_OUTPUT, interleave, 1)
+
+    # -- running several agents: a port of `RunScheduler::RunScheduledAgents` (as soar-sml's
+    # run_sched); a kernel of one agent runs it through its run command --
+
+    def _direct_run(self, agent, forever, step, interleave, count):
+        """`KernelSML::DirectRun` (the in-process Run* methods)."""
+        if not self._agents:
+            return "There are no agents to run"
+        unit = _UNIT.get(step, "d")
+        if len(self._agents) == 1:
+            a = self._agents[0]
+            line = "run --self" if agent is not None else "run"
+            if not forever:
+                line += " -%s %d" % (unit, count)
+            a.ExecuteCommandLine(line)
+        else:
+            self._run_sched(agent or self._agents[0], agent is not None, None if forever else count, "d" if forever else unit, _UNIT.get(interleave, "p"))
+        return "DirectRun completed"
+
+    def _run_line(self, agent, line):
+        """A run command in a kernel of several agents."""
+        err, count, unit, me, inter = agent._a.run_opts(line)
+        if err is not None:
+            return agent._exec(line)
+        forever = count is None
+        # (`DefaultInterleaveStepSize`; a run command checks a given one)
+        if inter is None:
+            inter = "p" if forever else unit
+        r = self._run_sched(agent, me, count, unit, inter)
+        agent._last_result = r
+        agent._last_ok = True
+        return r
+
+    def _run_sched(self, agent, me, count, unit, inter):
+        forever = count is None
+        count = 1 if forever else max(count, 0)
+        ags = sorted(self._agents, key=lambda a: a._name)
+        n = len(ags)
+        st = [a._a.sched_state() for a in ags]
+        halted0 = [s[3] for s in st]
+        for i, a in enumerate(ags):
+            if not halted0[i]:
+                a._on_run_list = (not me) or a is agent
+        sched = [not halted0[i] and ags[i]._on_run_list for i in range(n)]
+        was_on = [a._on_run_list for a in ags]
+        init_run = [a._init_run for a in ags]
+        result = [a._last_run_result for a in ags]
+        self._run_flags = sml_RUN_SELF if me else sml_RUN_ALL
+        # (0 stopped, 2 halted, 3 interrupted)
+        state = [2 if h else 0 for h in halted0]
+        agent._a.sched_mark()
+        for i in range(n):
+            if sched[i]:
+                init_run[i] = ags[i]._a.sched_counter(unit)
+        local = [0] * n
+        flag_dc = [False] * n
+        self._multi = True
+        try:
+            self._fire_system(smlEVENT_SYSTEM_START)
+            self._test_update_world(ags, sched, was_on, state)
+            for a in ags:
+                a._completed_output = False
+                a._generated_output = False
+                a._init_out = a._a.sched_state()[2]
+            for i, a in enumerate(ags):
+                if sched[i]:
+                    a._a.sched_begin()
+                    a._fire_run(smlEVENT_BEFORE_RUN_STARTS)
+                    a._fire_run(smlEVENT_BEFORE_RUNNING)
+                    result[i] = 3
+            stop_at = [a._a.sched_state()[1] for a in ags]
+            pos = lambda i: ags[i]._a.sched_state()[0]
+            counter = lambda i: ags[i]._a.sched_counter(unit)
+            # (bug #710: a run by decisions that starts away from the stop phase runs one fewer)
+            if unit == "d" and not forever and count > 0:
+                if not all(pos(i) == stop_at[i] for i in range(n) if sched[i]):
+                    count -= 1
+
+            def finished(i):
+                f = (not forever) and counter(i) - init_run[i] >= count
+                if (unit == "d" or forever) and flag_dc[i]:
+                    f = True
+                return f
+
+            def step(i, u):
+                if state[i] != 0:
+                    return 0
+                a = ags[i]
+                r, stop, everyone = a._a.sched_step(u, flag_dc[i])
+                if a._completed_output:
+                    a._generated_output |= a._a.sched_state()[2] != a._init_out
+                if stop:
+                    for j in range(n):
+                        if everyone or j == i:
+                            flag_dc[j] = True
+                if r == 0:      # halted
+                    state[i] = 2
+                    return 3
+                if r == 1:      # goal stack too deep: every agent interrupted
+                    for j in range(n):
+                        if state[j] == 0:
+                            state[j] = 3
+                    state[i] = 3
+                    return 2
+                if r == 2:
+                    return 3
+                state[i] = 3
+                return 4 if r == 3 else 2
+
+            def run_ends(i):
+                a = ags[i]
+                a._flush_prints(a._a.sched_run_ends())
+                a._fire_run(smlEVENT_AFTER_RUNNING)
+                a._fire_run(smlEVENT_AFTER_RUN_ENDS)
+
+            run_finished = count == 0 or all(finished(i) for i in range(n))
+            while not run_finished:
+                run_finished = True
+                on_step = list(sched)
+                while any(sched[i] and on_step[i] for i in range(n)):
+                    for i in range(n):
+                        if not on_step[i]:
+                            continue
+                        res = step(i, inter)
+                        # (`CompletedRunType`)
+                        if counter(i) > init_run[i] + local[i]:
+                            local[i] += 1
+                            on_step[i] = False
+                        else:
+                            run_finished = False
+                        if state[i] != 0 or finished(i):
+                            sched[i] = False
+                            result[i] = res
+                            if unit != "d" and not forever:
+                                run_ends(i)
+                        else:
+                            run_finished = False
+                self._test_update_world(ags, sched, was_on, state)
+                if all(finished(i) for i in range(n)):
+                    run_finished = True
+            # `MoveTo_StopBeforePhase`
+            if unit == "d" or forever:
+                for i in range(n):
+                    if not was_on[i]:
+                        continue
+                    r = result[i]
+                    if pos(i) == stop_at[i] and state[i] == 0 and flag_dc[i]:
+                        state[i] = 3
+                        r = step(i, "p")
+                    while pos(i) != stop_at[i] and r == 3:
+                        r = step(i, "p")
+                        if pos(i) == 0:
+                            break
+                    result[i] = r
+                self._test_update_world(ags, sched, was_on, state)
+                for i in range(n):
+                    if not was_on[i]:
+                        continue
+                    r = result[i]
+                    while pos(i) != stop_at[i] and r == 3:
+                        r = step(i, "p")
+                    result[i] = r
+                    run_ends(i)
+            self._fire_system(smlEVENT_SYSTEM_STOP)
+        finally:
+            for a in ags:
+                a._a.sched_finish()
+            self._multi = False
+        for i, a in enumerate(ags):
+            a._init_run = init_run[i]
+            a._last_run_result = result[i]
+        # (`GetOverallRunResult`, `AnAgentHaltedDuringRun`)
+        interrupted = any(r == 2 for r in result)
+        halted = any(was_on[i] and state[i] == 2 for i in range(n))
+        out, r = agent._a.sched_result(interrupted, halted)
+        agent._flush_prints(out)
+        return r
+
+    def _test_update_world(self, ags, sched, was_on, state):
+        """`TestForFiringUpdateWorldEvents`."""
+        running = [a for i, a in enumerate(ags) if sched[i]]
+        if running:
+            fire = all(a._completed_output for a in running)
+        else:
+            fire = any(was_on[i] and state[i] != 2 and a._completed_output for i, a in enumerate(ags))
+        if not fire:
+            return
+        gen = all(a._generated_output for a in running)
+        self._fire_update(smlEVENT_AFTER_ALL_OUTPUT_PHASES)
+        for a in ags:
+            a._completed_output = False
+        if gen:
+            self._fire_update(smlEVENT_AFTER_ALL_GENERATED_OUTPUT)
+            for a in ags:
+                a._generated_output = False
+                a._init_out = a._a.sched_state()[2]
 
     def StopAllAgents(self):
         for a in self._agents:

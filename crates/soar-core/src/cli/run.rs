@@ -166,6 +166,7 @@ impl Agent {
         let mut count: Option<i64> = None;
         let mut unit = 'd';
         let mut unit_given = false;
+        let mut inter: Option<char> = None;
         let mut it = argv[1..].iter();
         while let Some(a) = it.next() {
             // (the long forms of the options)
@@ -191,7 +192,7 @@ impl Agent {
                 }
                 // (`--interleave` takes the step size each agent runs between the others)
                 if f.contains('i') {
-                    it.next();
+                    inter = it.next().and_then(|v| v.chars().next());
                 }
                 for c in f.chars().filter(|c| *c != 'i') {
                     match c {
@@ -212,6 +213,22 @@ impl Agent {
         // goes on forever)
         if count.is_none() && unit_given {
             count = Some(1);
+        }
+        // (`DoRun`: `RunScheduler::VerifyStepSizeForRunType`)
+        if let Some(i) = inter {
+            let ok = if count.is_none() {
+                "pedo".contains(i)
+            } else {
+                match unit {
+                    'p' => i == 'p',
+                    'e' => i == 'e',
+                    'd' => "ped".contains(i),
+                    _ => "pedo".contains(i),
+                }
+            };
+            if !ok {
+                return Err("Run type and interleave setting incompatible.".into());
+            }
         }
         Ok((count, unit))
     }
