@@ -22,9 +22,18 @@ pub fn escape(s: &str, out: &mut String) {
             '&' => out.push_str("&amp;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            // (characters XML 1.0 does not allow, such as the control characters Soar-Rust uses
+            // internally, are left out: a client's parser would reject the whole message and
+            // never acknowledge it, which stops the kernel)
+            c if !xml_char(c) => {}
             c => out.push(c),
         }
     }
+}
+
+/// A character XML 1.0 allows (`Char` in the XML specification).
+fn xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
 
 impl XEl {
@@ -301,6 +310,9 @@ mod tests {
     use super::*;
     #[test]
     fn round_trip() {
+        let mut o = String::new();
+        escape("a\u{2}b\u{0}c\td\u{FFFE}<", &mut o);
+        assert_eq!(o, "abc\td&lt;");
         let s = r#"<sml doctype="call" id="1" smlversion="9.6.50"><command name="cmdline"><arg param="line">print &lt;s&gt; &apos;x&apos;</arg></command></sml>"#;
         let e = parse(s).unwrap();
         assert_eq!(e.to_xml(), s);

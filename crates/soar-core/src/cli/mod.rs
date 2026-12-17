@@ -30,6 +30,7 @@ pub mod fs;
 pub mod help_text;
 pub mod source;
 pub mod decide;
+pub mod snapshot;
 
 use crate::agent::St;
 use crate::kernel::Kernel;
@@ -203,6 +204,8 @@ pub struct Agent {
     /// The SML kernel's run events (`crate::cli::run::RunEv`), given the agent; `None` when
     /// nothing listens.
     pub run_hook: Option<Box<dyn FnMut(&mut Agent, run::RunEv)>>,
+    /// Copies of the agent by decision, for stepping back (`snapshot`).
+    pub snaps: snapshot::Snapshots,
     /// `set_interrupt_check_rate`: steps of the run scheduler between interrupt checks.
     pub interrupt_rate: u64,
     /// Whether a run is going on (`is_running`, and a `run` inside a run is refused).
@@ -236,7 +239,27 @@ pub fn new_kernel() -> Kernel {
     k.tflags = crate::kernel::trace::TR_DECISIONS;
     k.init_agent_memory();
     k.events.clear();
+    k.cmd_now = Some(cmd_value);
     k
+}
+
+/// A `cmd` whose result is a value (`Kernel::cmd_now`): run on a copy of the kernel as it is
+/// at the firing, with the command line's default settings. An identifier argument is passed
+/// by its Soar name.
+pub fn cmd_value(k: &Kernel, c: &str) -> String {
+    let mut a = Agent::new();
+    a.k = k.clone();
+    a.k.events.clear();
+    a.k.cmd_snaps.clear();
+    let c: String = c
+        .split(' ')
+        .map(|w| match w.strip_prefix("#ID").and_then(|d| d.parse::<u64>().ok()) {
+            Some(n) => k.gname(n),
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    a.execute(&c)
 }
 
 /// Split a command line into words (Soar's `soar::tokenizer`: whitespace separates words;
@@ -383,6 +406,7 @@ impl Agent {
             xml_on: false,
             xml_msgs: vec![],
             run_hook: None,
+            snaps: snapshot::Snapshots::new(),
             interrupt_rate: 10,
             running: false,
             run_forever: false,
@@ -499,6 +523,20 @@ impl Agent {
         }
         self.expand_alias(&mut argv);
         self.last_err = false;
+        // (`snapshot`, which Soar 9.6.6 lacks, is matched only in full, so that the
+        // abbreviations of Soar's own commands stay as they are)
+        if argv[0] == "snapshot" {
+            return match self.cmd_snapshot(&argv) {
+                Ok(r) => (std::mem::take(&mut self.out), r),
+                Err(e) => {
+                    self.last_err = true;
+                    (std::mem::take(&mut self.out), format!("{}\n", e))
+                }
+            };
+        }
+        if let Ok(c) = partial_match(&argv[0]) {
+            self.snap_note_command(c, &argv);
+        }
         let res = match partial_match(&argv[0]) {
             // (an unknown command fails before the command runs, without the source error)
             Err(e) => {

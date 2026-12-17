@@ -76,6 +76,27 @@ SVS: SGEL input (SendSVSInput / the svs command), the svs inspection paths, svs_
 and the viewer connection (svs connect_viewer PORT) work as in 9.6.6. As in 9.6.6, SVS is
 off until the agent runs "svs --enable".
 
+Changes in 0.0.7
+================
+- (cmd ...) as an element's value, or as another function's argument, runs the command
+  at the firing and uses its result, as 9.6.6 does; before, the value was internal text
+  that started with a control character.
+- Characters that XML does not allow are left out of every SML message and XML trace
+  element. Before, such a character made a client (the Soar Debugger) reject the message
+  and never acknowledge it, and the run hung.
+- print is much faster when identifiers in working memory link to each other (print
+  --depth 100000 of 3,000 linked items: 17 s before, 0.01 s now). The output is unchanged.
+- New command "snapshot" (not in 9.6.6), so a debugger connected over SML can step back:
+    snapshot --on [--every N] [--keep N]   copies of the agent where each run starts and
+                                           at the end of every Nth decision (default 1;
+                                           at most N kept, default 200, older ones thinned)
+    snapshot --restore D                   the agent as it was at the end of decision D
+    snapshot --list | --take | --clear | --off
+  A restore copies back the latest snapshot at or before D and runs on, silently, to D;
+  the random-number generator is part of the snapshot, so the same decisions follow.
+  Input an SML client added between snapshots is not replayed. Snapshots are off until
+  "snapshot --on", and cost the kernel memory while on.
+
 Changes in 0.0.6
 ================
 Fixes for the second round of THOR-Soar and DroneSoar reports (on 0.0.5), each checked
