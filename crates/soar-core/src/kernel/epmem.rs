@@ -398,10 +398,15 @@ impl Kernel {
         if !self.ep_on() {
             return;
         }
+        use crate::epmem::prof;
         if self.ep.p.learning {
+            let pt = prof::start();
             self.ep_consider_new_episode();
+            prof::end(0, pt);
         }
+        let pt = prof::start();
         self.ep_respond_to_cmd();
+        prof::end(1, pt);
     }
 
     /// `epmem_consider_new_episode`.
@@ -756,7 +761,9 @@ impl Kernel {
             state = self.idd(state).higher_goal;
         }
         if do_wm_phase {
+            let pt = crate::epmem::prof::start();
             self.do_working_memory_phase();
+            crate::epmem::prof::end(9, pt);
         }
     }
 
@@ -1065,7 +1072,10 @@ impl Kernel {
         let now = self.ep.db.as_ref().unwrap().time;
         let nm = self.syms.intern(&SSym::int(now as i128));
         meta.push((result, s_pid, nm));
+        let pt = crate::epmem::prof::start();
         let (ies, cs) = self.ep.db.as_ref().unwrap().episode_edges(t);
+        crate::epmem::prof::end(5, pt);
+        let pt_build = crate::epmem::prof::start();
         let mut ids: FxMap<u64, Sym> = fx::map();
         ids.insert(0, hdr);
         let mut n = 0i64;
@@ -1138,6 +1148,7 @@ impl Kernel {
             }
         }
         self.ep.st.ncb_wmes = n;
+        crate::epmem::prof::end(6, pt_build);
         if let Some(d) = self.ep.info.get_mut(&state) {
             d.ids = ids;
             d.struct_ep = t;
@@ -1480,6 +1491,7 @@ impl Kernel {
         }
         self.ep.st.qry_pos = 0;
         self.ep.st.qry_neg = 0;
+        let pt_cue = crate::epmem::prof::start();
         let root = Lit { id_sym: None, val_sym: pos, val_is_id: true, is_leaf: false, attr: None, child: Some(EVal::Node(0)), is_neg: false, weight: 0.0, ..Default::default() };
         let mut lits = vec![root];
         let mut cache: Vec<(u32, usize)> = vec![];
@@ -1544,7 +1556,10 @@ impl Kernel {
         let cue = Cue { lits, sym_inc, perfect_card, order, required };
         let mut tr: Vec<String> = vec![];
         let trace = self.ep_trace_on();
+        crate::epmem::prof::end(2, pt_cue);
+        let pt = crate::epmem::prof::start();
         let r = crate::epmem::run_query(self.ep.db.as_ref().unwrap(), cue, prohibit, before, after, self.ep.p.graph_match, self.ep.p.gm_order == 2, if trace { Some(&mut tr) } else { None });
+        crate::epmem::prof::end(3, pt);
         for m in tr {
             if m.starts_with("NEW KING") {
                 self.ep_print_warn(m);
@@ -1624,7 +1639,9 @@ impl Kernel {
         // experimental `^mapping true`: the cue mapped onto the retrieved episode by a bounded
         // search, also for a partial match; after a graph match only its ambiguity is added
         if let Some(ml) = map_lits {
+            let pt = crate::epmem::prof::start();
             let cm = crate::epmem::map_cue(self.ep.db.as_ref().unwrap(), &ml, r.best as u64, self.ep.p.map_limit);
+            crate::epmem::prof::end(8, pt);
             self.ep.st.map_searches += 1;
             self.ep.st.map_steps += cm.steps as i64;
             if !cm.complete {

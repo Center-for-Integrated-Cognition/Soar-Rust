@@ -6,6 +6,42 @@
 use crate::sym::Sym as SSym;
 use crate::kernel::fx::{FxMap, FxSet};
 
+/// Timing of episodic memory's parts, on only with the environment variable SOAR_EPMEM_PROF.
+pub mod prof {
+    use std::cell::RefCell;
+    use std::time::Instant;
+    pub const NAMES: [&str; 12] = ["store", "respond (all)", "query: cue", "query: walk (all)", "query: graph match", "install: episode edges", "install: build", "changes", "map cue", "wm phase", "walk: pedge rows", "walk: interval times"];
+    thread_local! {
+        static T: RefCell<[(u128, u64); 12]> = const { RefCell::new([(0, 0); 12]) };
+        static ON: bool = std::env::var("SOAR_EPMEM_PROF").is_ok();
+    }
+    pub fn on() -> bool {
+        ON.with(|x| *x)
+    }
+    pub fn start() -> Option<Instant> {
+        if on() { Some(Instant::now()) } else { None }
+    }
+    pub fn end(i: usize, t: Option<Instant>) {
+        if let Some(t) = t {
+            T.with(|x| {
+                let mut x = x.borrow_mut();
+                x[i].0 += t.elapsed().as_nanos();
+                x[i].1 += 1;
+            });
+        }
+    }
+    pub fn report() -> String {
+        T.with(|x| {
+            let x = x.borrow();
+            let mut o = String::new();
+            for (i, n) in NAMES.iter().enumerate() {
+                o += &format!("{:26} {:9.1} ms {:8} calls\n", n, x[i].0 as f64 / 1e6, x[i].1);
+            }
+            o
+        })
+    }
+}
+
 /// Soar's `LLONG_MAX` stand-in: the last episode of an edge still present.
 pub const EP_INF: i64 = 4611686018427387904;
 /// `EPMEM_HASH_ACCEPTABLE`: the attribute acceptable-preference elements are stored under.
@@ -671,7 +707,9 @@ impl Walk {
         let t: Triple = (Some(parent), attr, child);
         match self.pcache.get(&(vid, t)).copied() {
             None => {
+                let pt = prof::start();
                 let rows = pedge_rows(db, vid, t, after);
+                prof::end(10, pt);
                 if rows.is_empty() {
                     return false;
                 }
@@ -1218,7 +1256,9 @@ fn process_pedge(db: &EpDB, after: i64, q: &mut QState, pi: usize) {
     let mut ch = false;
     match w.ucache.get(&(is_id, t)).copied() {
         None => {
+            let pt = prof::start();
             let (st, en) = iv_times(db, is_id, eid, q.cur);
+            prof::end(11, pt);
             if !(st.is_empty() && en.is_empty()) {
                 let ui = w.add_uedge(Uedge { triple: t, is_id, pedges: vec![pi], ..Default::default() });
                 if !st.is_empty() {
@@ -1310,7 +1350,10 @@ fn consider(gm: bool, order: &[usize], perfect_card: i64, q: &mut QState, next_e
         let found = if gm {
             let mut b = vec![];
             let mut bound = Bound::default();
-            if gmatch(&q.w, &ord, &mut b, &mut bound) {
+            let pt = prof::start();
+            let r = gmatch(&q.w, &ord, &mut b, &mut bound);
+            prof::end(4, pt);
+            if r {
                 Some(b)
             } else {
                 None
