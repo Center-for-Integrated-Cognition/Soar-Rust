@@ -678,12 +678,14 @@ pub mod reorder {
 
     pub const MAX_COST: u64 = 10000005;
 
-    /// (extension, with the Rete's value index: SOAR_RETE_VALUE_ORDER) The cost of a condition
-    /// whose identifier is not bound yet, whose attribute is a constant and whose value is a
-    /// bound variable: joined through the value index. Above an ordinary condition on a bound
-    /// identifier (1 or 8), below one with a variable attribute and a new value (64) and below a
-    /// declared multi-attribute with a new value (80 and up).
-    pub const VALUE_JOIN_COST: u64 = 16;
+    /// (extension, with the Rete's value index: SOAR_RETE_VALUE_ORDER; `order_fast` only) A
+    /// condition `(<r> ^const <v>)` whose identifier is not bound and whose value is, is joined
+    /// through the value index, at one less than the cost of the condition it stands in for:
+    /// the cheapest other condition that would bind `<r>` as its value, when that one has a
+    /// variable attribute (64) or a declared multi-attribute of 8 or more (64 and up). It so
+    /// takes that condition's place in the order and goes ahead of nothing else. Without such
+    /// a condition it keeps Soar's cost (never first).
+    pub const VALUE_JOIN_MIN_BINDER: u64 = 64;
     pub fn value_order() -> bool {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *ON.get_or_init(|| std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())
@@ -709,9 +711,6 @@ pub mod reorder {
         let simple = [&p.id, &p.attr, &p.val].iter().all(|t| eqs(t) <= 1 && ltis(t) == 0);
         if roots.is_empty() && simple {
             if !term_bound(bound, &i) {
-                if value_order() && matches!(a, Term::Sym(_)) && matches!(&v, Term::Var(x) if bound.contains(x)) {
-                    return VALUE_JOIN_COST;
-                }
                 return MAX_COST;
             }
             let r = if term_bound(bound, &a) {
@@ -1130,14 +1129,41 @@ pub mod reorder {
         let mut roots_on = !roots.is_empty();
         let tb = |bs: &[bool], t: u32| t & KC != 0 || bs[t as usize];
         let vord = value_order();
+        // per condition: the cost it has as a value join (MAX_COST: none)
+        let mut vcost: Vec<u64> = vec![MAX_COST; items.len()];
+        if vord {
+            for k in 0..items.len() {
+                let c = &items[k];
+                if !(c.pos && c.simple && c.attr & KC != 0 && c.val & KC == 0 && c.val != dummy) {
+                    continue;
+                }
+                let Some(r) = c.id_eq else { continue };
+                if r & KC != 0 {
+                    continue;
+                }
+                let mut best = MAX_COST;
+                for (j, b) in items.iter().enumerate() {
+                    if j == k || !b.pos || !b.simple || b.val != r || b.id == r {
+                        continue;
+                    }
+                    // the binder's cost once its identifier is bound and its value is new
+                    let bc = if b.attr & KC != 0 { if b.attr_str { b.attr_multi * 8 } else { 8 } } else { 64 };
+                    if bc >= VALUE_JOIN_MIN_BINDER {
+                        best = best.min(bc - 1);
+                    }
+                }
+                vcost[k] = best;
+            }
+        }
+        let item_at = |c: &CItem| -> usize { (c as *const CItem as usize - items.as_ptr() as usize) / std::mem::size_of::<CItem>() };
         let cost = |bs: &[bool], ron: bool, c: &CItem| -> u64 {
             if !c.pos {
                 return if c.req.iter().all(|&v| bs[v as usize]) { 1 } else { MAX_COST };
             }
             if !ron && c.simple {
                 if !tb(bs, c.id) {
-                    if vord && c.attr & KC != 0 && c.val & KC == 0 && bs[c.val as usize] {
-                        return VALUE_JOIN_COST;
+                    if vord && c.val & KC == 0 && bs[c.val as usize] {
+                        return vcost[item_at(c)];
                     }
                     return MAX_COST;
                 }
