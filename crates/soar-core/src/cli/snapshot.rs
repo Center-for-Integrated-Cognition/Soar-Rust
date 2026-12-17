@@ -23,7 +23,9 @@
 //! the random-number generator), the rule-ordering data, production memory and the run
 //! counters. Settings the user chose (trace, print depth, aliases) and the host's hooks stay as
 //! they are. Input an SML client added between snapshots is not replayed: a restore that runs on
-//! from an earlier snapshot reaches decision D with the input of that snapshot.
+//! from an earlier snapshot reaches decision D with the input of that snapshot. (New input does
+//! not make a run take a new snapshot where it starts, so that a client that runs one decision
+//! at a time with new input each time does not copy the kernel at every decision.)
 
 use super::run::{RunEv, RunPos};
 use super::Agent;

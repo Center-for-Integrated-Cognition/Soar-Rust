@@ -1327,8 +1327,6 @@ impl Kernel {
         let names: Vec<String> = wmes.iter().flat_map(|w| [w.get("id").map(|s| s.to_string()), if w.get("valtype") == Some("id") { w.get("value").map(|s| s.to_string()) } else { None }]).flatten().collect();
         let looked: HashMap<String, u64> = self
             .with_cli(agent, act, |_, cli, _| {
-                // (the next run starts from new input: it takes a new snapshot there)
-                cli.snaps.dirty = true;
                 names.iter().filter_map(|n| cli.k.find_id_name(n).map(|k| (n.clone(), k))).collect()
             })
             .unwrap_or_default();
