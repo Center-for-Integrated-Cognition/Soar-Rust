@@ -556,6 +556,10 @@ pub struct Kernel {
     /// The host's right-hand-side functions (`exec`: SML's `AddRhsFunction`): the function's
     /// name and argument, its result (None: no host function has that name).
     pub ext_rhs: Option<ExtRhs>,
+    /// Runs a `cmd` whose result becomes a value (an element's value, or another function's
+    /// argument) at the firing, as Soar 9.6.6 does: the command line sets it
+    /// (`cli::cmd_value`). A `cmd` inside `write`, `log` or `trace` runs after the phase instead.
+    pub cmd_now: Option<fn(&Kernel, &str) -> String>,
     /// While a run fires Soar-RL templates: the agent's rule-ordering data (the command line
     /// lends it for each phase), and the rules the templates made (for its rule list).
     pub tmpl_ord: Option<Box<crate::agent::St>>,
@@ -800,6 +804,7 @@ impl Kernel {
             svs: None,
             pre_input: None,
             ext_rhs: None,
+            cmd_now: None,
             tmpl_ord: None,
             tmpl_new: vec![],
             ebc: Default::default(),

@@ -662,6 +662,7 @@ impl Agent {
 
     /// Tell the SML kernel (`run_hook`), with the trace so far printed.
     pub(crate) fn hook(&mut self, e: RunEv) {
+        self.snap_on_event(&e);
         if let Some(mut h) = self.run_hook.take() {
             self.emit_events();
             h(self, e);
