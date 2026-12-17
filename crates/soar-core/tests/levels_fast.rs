@@ -10,7 +10,8 @@ fn run(mode: &str) -> (String, String) {
         a.execute(&format!("levels fast {mode}")).unwrap();
     }
     let rules = [
-        "sp {init (state <s> ^superstate nil -^step) --> (<s> ^step 1)}",
+        "sp {init (state <s> ^superstate nil -^step) --> (<s> ^operator <o> + >) (<o> ^name init)}",
+        "sp {init*apply (state <s> ^operator.name init) --> (<s> ^step 1)}",
         "sp {tick*propose (state <s> ^superstate nil ^step <n> < 12) --> (<s> ^operator <o> + =) (<o> ^name tick ^n <n>)}",
         "sp {tick*apply (state <s> ^operator <o> ^step <n>) (<o> ^name tick ^n <n>) --> (<s> ^step <n> - (+ <n> 1))}",
         // a cycle a <-> b linked from the state by ^ring and, separately, by ^keep through c
