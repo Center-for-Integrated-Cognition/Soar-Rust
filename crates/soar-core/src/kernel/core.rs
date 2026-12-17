@@ -100,6 +100,11 @@ pub struct IdData {
     pub promotion_level: i32,
     pub link_count: u64,
     pub ul: u8,
+    /// (extension, `fast_levels`) An identifier that links to this one now, or NIL: set when a
+    /// link is added and none is recorded, cleared when a link from it is removed.
+    pub hint: Sym,
+    /// How many links the recorded linker has to this identifier now.
+    pub hint_n: u32,
     pub ul_link: Link,
     pub slots: Head,
     pub impasse_wmes: Head,
@@ -143,6 +148,8 @@ impl IdData {
             promotion_level: level,
             link_count: 0,
             ul: UL_NONE,
+            hint: NIL,
+            hint_n: 0,
             ul_link: Link::default(),
             slots: Head::default(),
             impasse_wmes: Head::default(),
@@ -449,6 +456,14 @@ pub struct Kernel {
     /// (extension) buckets keyed by (alpha mem, value), kept when `rete_value_hash`.
     pub vbk: Vec<Head>,
     pub rete_value_hash: bool,
+    /// (extension) 0: Soar's walk to update identifier levels; 1: the fast path when there is
+    /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding.
+    pub fast_levels: u8,
+    pub fast_marked: usize,
+    pub fast_levels_mismatch: u64,
+    /// Phases with identifiers of unknown level and one goal; those settled by the linkers alone.
+    pub fast_levels_phases: u64,
+    pub fast_levels_skipped: u64,
     pub toks: Arena<Tok>,
     /// Soar's `left_ht`: fixed buckets of tokens keyed by (node, referent).
     pub tbk: Vec<Head>,
@@ -713,6 +728,11 @@ impl Kernel {
             rbk: vec![Head::default(); super::rete::HT_SIZE],
             vbk: vec![Head::default(); super::rete::HT_SIZE],
             rete_value_hash: std::env::var_os("SOAR_RETE_VALUE_HASH").is_some(),
+            fast_levels: std::env::var("SOAR_FAST_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+            fast_marked: 0,
+            fast_levels_mismatch: 0,
+            fast_levels_phases: 0,
+            fast_levels_skipped: 0,
             toks,
             tbk: vec![Head::default(); super::rete::HT_SIZE],
             pinfo: vec![],

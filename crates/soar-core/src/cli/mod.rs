@@ -537,6 +537,7 @@ impl Agent {
             "trace" => self.cmd_trace(argv),
             "soar" => self.cmd_soar(argv),
             "rete" => self.cmd_rete(argv),
+            "levels" => self.cmd_levels(argv),
             "stats" if std::env::var("KMEM").is_ok() => Ok(self.k.mem_report()),
             "stats" => self.cmd_stats(argv),
             "wm" => self.cmd_wm(argv),
@@ -1346,6 +1347,9 @@ pub fn partial_match(w: &str) -> Result<&'static str, String> {
     if w == "rete" {
         return Ok("rete");
     }
+    if w == "levels" {
+        return Ok("levels");
+    }
     let wb = w.as_bytes();
     let mut poss: Vec<&'static str> = vec![];
     for index in 0..wb.len() {
@@ -1495,6 +1499,32 @@ impl Agent {
     /// the rules sourced with it (`rete_from_src`).
     /// `off` stops the reorderer using it for rules loaded later (rules already compiled keep
     /// their joins). The reorderer's setting is shared by every agent of the process.
+    /// `levels fast [on|off|check]` (an extension to Soar, off by default): a cheaper update of
+    /// identifier levels after links are removed, while there is one goal. Each identifier
+    /// records one identifier that links to it; when a link to it is removed and the chain of
+    /// recorded linkers still leads to the goal, it is reachable and nothing is walked.
+    /// Otherwise the reachable identifiers are found inside the marked set, not by a walk over
+    /// all of working memory. With substates Soar's own walk is used. `check` runs both and
+    /// counts disagreements (Soar's result is used). It can be switched at any time.
+    pub(crate) fn cmd_levels(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        match rest.as_slice() {
+            [] | ["fast"] => {}
+            ["fast", "on"] => self.k.fast_levels = 1,
+            ["fast", "off"] => self.k.fast_levels = 0,
+            ["fast", "check"] => self.k.fast_levels = 2,
+            _ => return Err("levels fast [on|off|check]".into()),
+        }
+        let k = &self.k;
+        Ok(format!(
+            "levels fast is {}; phases with one goal {}, settled without a walk {}, disagreements with Soar's walk {}\n",
+            ["off", "on", "check"][k.fast_levels.min(2) as usize],
+            k.fast_levels_phases,
+            k.fast_levels_skipped,
+            k.fast_levels_mismatch
+        ))
+    }
+
     /// A load compiles its rules together, so `rete value-joins on` anywhere in the files
     /// sourced together applies to all of their rules.
     pub(crate) fn rete_from_src(&mut self, src: &str) {
