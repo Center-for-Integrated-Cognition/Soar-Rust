@@ -32,6 +32,7 @@ use crate::syntax::*;
 
 links!(RmAm, Rm, amlink);
 links!(RmBucket, Rm, blink);
+links!(RmVal, Rm, vlink);
 links!(RmWme, Rm, wlink);
 links!(TokSib, Tok, sib);
 links!(TokNode, Tok, nlink);
@@ -97,6 +98,9 @@ pub struct Node {
     pub tests: Vec<KTest>,
     /// The referent hashed on: (levels up, field).
     pub hash: Option<(u32, u8)>,
+    /// The field of the joined element that the referent is compared with: 0, the identifier
+    /// (Soar), or 2, the value (`rete_value_hash`, an extension).
+    pub hf: u8,
     pub nearest: u32,
     pub r_unl: bool,
     pub l_unl: bool,
@@ -119,6 +123,7 @@ impl Node {
             in_am: false,
             tests: vec![],
             hash: None,
+            hf: 0,
             nearest: NIL,
             r_unl: false,
             l_unl: false,
@@ -152,6 +157,8 @@ pub struct Rm {
     pub amlink: Link,
     pub blink: Link,
     pub wlink: Link,
+    /// With `rete_value_hash`: the bucket list keyed by (alpha mem, value).
+    pub vlink: Link,
 }
 
 #[derive(Clone, Debug)]
@@ -268,6 +275,58 @@ impl Kernel {
             t = x.rlink.next;
         }
         NIL
+    }
+    /// The first right-memory entry of (`am`, key `r`): by identifier, or by value (`hf` 2).
+    #[inline]
+    fn rm_first(&self, am: u32, r: Sym, hf: u8) -> u32 {
+        if hf == 0 {
+            self.rm_in_bucket(self.rbk[hb(am, r)].first, am, r)
+        } else {
+            self.rm_in_vbucket(self.vbk[hb(am, r)].first, am, r)
+        }
+    }
+    #[inline]
+    fn rm_next(&self, rm: u32, am: u32, r: Sym, hf: u8) -> u32 {
+        let x = dl::at(&self.rms.items, rm);
+        if hf == 0 {
+            self.rm_in_bucket(x.blink.next, am, r)
+        } else {
+            self.rm_in_vbucket(x.vlink.next, am, r)
+        }
+    }
+    #[inline]
+    fn rm_in_vbucket(&self, mut rm: u32, am: u32, v: Sym) -> u32 {
+        while rm != NIL {
+            let x = dl::at(&self.rms.items, rm);
+            if x.am == am && self.wmes.get(x.w).val == v {
+                return rm;
+            }
+            rm = x.vlink.next;
+        }
+        NIL
+    }
+    /// Turns on hashing of joins on the value field (an extension to Soar's Rete: a condition
+    /// whose identifier is new but whose value is a variable bound earlier, such as
+    /// `(<r> ^argument1 <o>)`, is joined through a table instead of a scan). Rules loaded
+    /// before keep their nodes. The order of matches within a node is unchanged; nodes may be
+    /// shared differently, so the order of firings among rules can differ from Soar's.
+    pub fn rete_value_hash_on(&mut self) {
+        if self.rete_value_hash {
+            return;
+        }
+        self.rete_value_hash = true;
+        for a in 0..self.ams.len() {
+            let mut v = vec![];
+            let mut rm = self.ams[a].right_mems.first;
+            while rm != NIL {
+                v.push(rm);
+                rm = self.rms.get(rm).amlink.next;
+            }
+            for &rm in v.iter().rev() {
+                let val = self.wmes.get(self.rms.get(rm).w).val;
+                dl::push_front::<Rm, RmVal>(&mut self.rms.items, &mut self.vbk[hb(a as u32, val)], rm);
+            }
+        }
     }
     /// The first right-memory entry from `rm` on in its bucket that belongs to (`am`, `id`).
     #[inline]
@@ -605,15 +664,11 @@ impl Kernel {
 
     /// Join token `t` with the elements of `am` (those with id `r` when `r` is set).
     fn join_left(&mut self, node: u32, am: u32, t: u32, r: Sym, hashed: bool) {
-        let mut rm = if hashed {
-            self.rm_in_bucket(self.rbk[hb(am, r)].first, am, r)
-        } else {
-            self.ams[am as usize].right_mems.first
-        };
+        let hf = self.nodes[node as usize].hf;
+        let mut rm = if hashed { self.rm_first(am, r, hf) } else { self.ams[am as usize].right_mems.first };
         while rm != NIL {
-            let x = self.rms.get(rm);
-            let next = if hashed { self.rm_in_bucket(x.blink.next, am, r) } else { x.amlink.next };
-            let w = x.w;
+            let next = if hashed { self.rm_next(rm, am, r, hf) } else { self.rms.get(rm).amlink.next };
+            let w = self.rms.get(rm).w;
             if self.tests_ok(node, t, w) {
                 self.children_add(node, t, w);
             }
@@ -673,15 +728,11 @@ impl Kernel {
         let r = self.hash_ref(h, tok, w);
         let t = self.new_tok(node, tok, w, r);
         let hashed = h.is_some();
-        let mut rm = if hashed {
-            self.rm_in_bucket(self.rbk[hb(am, r)].first, am, r)
-        } else {
-            self.ams[am as usize].right_mems.first
-        };
+        let hf = self.nodes[node as usize].hf;
+        let mut rm = if hashed { self.rm_first(am, r, hf) } else { self.ams[am as usize].right_mems.first };
         while rm != NIL {
-            let x = self.rms.get(rm);
-            let next = if hashed { self.rm_in_bucket(x.blink.next, am, r) } else { x.amlink.next };
-            let rw = x.w;
+            let next = if hashed { self.rm_next(rm, am, r, hf) } else { self.rms.get(rm).amlink.next };
+            let rw = self.rms.get(rm).w;
             if self.tests_ok(node, t, rw) {
                 self.add_negrm(node, t, rw);
             }
@@ -827,7 +878,7 @@ impl Kernel {
             }
         }
         let hashed = self.nodes[parent as usize].hash.is_some();
-        let id = self.wmes.get(w).id;
+        let id = self.wmes.get(w).field(self.nodes[node as usize].hf);
         let mut t = self.first_tok(parent, hashed, id);
         while t != NIL {
             let next = self.next_tok(t, hashed);
@@ -850,7 +901,7 @@ impl Kernel {
             }
         }
         let hashed = self.nodes[node as usize].hash.is_some();
-        let id = self.wmes.get(w).id;
+        let id = self.wmes.get(w).field(self.nodes[node as usize].hf);
         let mut t = self.first_tok(node, hashed, id);
         while t != NIL {
             let next = self.next_tok(t, hashed);
@@ -863,7 +914,7 @@ impl Kernel {
 
     fn neg_right(&mut self, node: u32, w: u32) {
         let hashed = self.nodes[node as usize].hash.is_some();
-        let id = self.wmes.get(w).id;
+        let id = self.wmes.get(w).field(self.nodes[node as usize].hf);
         let mut t = self.first_tok(node, hashed, id);
         while t != NIL {
             let next = self.next_tok(t, hashed);
@@ -1007,6 +1058,10 @@ impl Kernel {
         let items = &mut self.rms.items;
         dl::push_front::<Rm, RmAm>(items, &mut self.ams[a as usize].right_mems, rm);
         dl::push_front::<Rm, RmBucket>(items, &mut self.rbk[hb(a, id)], rm);
+        if self.rete_value_hash {
+            let val = self.wmes.items[w as usize].val;
+            dl::push_front::<Rm, RmVal>(items, &mut self.vbk[hb(a, val)], rm);
+        }
         dl::push_front::<Rm, RmWme>(items, &mut self.wmes.items[w as usize].right_mems, rm);
     }
 
@@ -1083,6 +1138,10 @@ impl Kernel {
             let items = &mut self.rms.items;
             dl::remove::<Rm, RmAm>(items, &mut self.ams[a as usize].right_mems, rm);
             dl::remove::<Rm, RmBucket>(items, &mut self.rbk[hb(a, id)], rm);
+            if self.rete_value_hash {
+                let val = self.wmes.items[w as usize].val;
+                dl::remove::<Rm, RmVal>(items, &mut self.vbk[hb(a, val)], rm);
+            }
             self.rms.free(rm);
             if self.ams[a as usize].right_mems.is_empty() {
                 let mut nd = self.ams[a as usize].beta.first;
@@ -1265,6 +1324,10 @@ impl Kernel {
             let items = &mut self.rms.items;
             dl::remove::<Rm, RmAm>(items, &mut self.ams[a as usize].right_mems, rm);
             dl::remove::<Rm, RmBucket>(items, &mut self.rbk[hb(a, id)], rm);
+            if self.rete_value_hash {
+                let val = self.wmes.items[w as usize].val;
+                dl::remove::<Rm, RmVal>(items, &mut self.vbk[hb(a, val)], rm);
+            }
             dl::remove::<Rm, RmWme>(items, &mut self.wmes.items[w as usize].right_mems, rm);
             self.rms.free(rm);
         }
@@ -1298,9 +1361,10 @@ impl Kernel {
         }
     }
 
-    fn new_pos(&mut self, mem: u32, am: u32, ts: Vec<KTest>) -> u32 {
+    fn new_pos(&mut self, mem: u32, am: u32, ts: Vec<KTest>, hf: u8) -> u32 {
         let mut n = Node::new(Kind::Pos, mem);
         n.am = am;
+        n.hf = hf;
         n.tests = ts;
         let i = self.add_node(n);
         self.relink_left(i);
@@ -1332,12 +1396,12 @@ impl Kernel {
         self.nodes[dst as usize].tokens = h;
     }
 
-    fn new_mp(&mut self, parent: u32, hash: Option<(u32, u8)>, am: u32, ts: Vec<KTest>) -> u32 {
+    fn new_mp(&mut self, parent: u32, hash: Option<(u32, u8)>, am: u32, ts: Vec<KTest>, hf: u8) -> u32 {
         let mut m = Node::new(Kind::Mem, parent);
         m.hash = hash;
         let mem = self.add_node(m);
         self.update_from_above(mem);
-        let pos = self.new_pos(mem, am, ts);
+        let pos = self.new_pos(mem, am, ts, hf);
         let pn_l_unl = self.nodes[pos as usize].l_unl;
         // `pos` sits on the memory's linked list; the memory goes away.
         self.nodes[mem as usize].linked = Head::default();
@@ -1391,40 +1455,40 @@ impl Kernel {
         mem
     }
 
-    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>) -> u32 {
+    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
         let fits = |y: &Node, k: Kind| y.kind == k && y.hash == hash;
         let mem_n = self.nodes[parent as usize].children.iter().copied().find(|c| fits(&self.nodes[*c as usize], Kind::Mem));
         match mem_n {
             Some(m) => {
                 for &c in &self.nodes[m as usize].children {
                     let y = &self.nodes[c as usize];
-                    if y.kind == Kind::Pos && y.am == am && y.tests == ts {
+                    if y.kind == Kind::Pos && y.am == am && y.hf == hf && y.tests == ts {
                         return c;
                     }
                 }
-                self.new_pos(m, am, ts)
+                self.new_pos(m, am, ts, hf)
             }
             None => {
                 let mp_n = self.nodes[parent as usize].children.iter().copied().find(|c| fits(&self.nodes[*c as usize], Kind::Mp));
                 match mp_n {
                     Some(mp) => {
                         let y = &self.nodes[mp as usize];
-                        if y.am == am && y.tests == ts {
+                        if y.am == am && y.hf == hf && y.tests == ts {
                             return mp;
                         }
                         let m = self.split_mp(mp);
-                        self.new_pos(m, am, ts)
+                        self.new_pos(m, am, ts, hf)
                     }
-                    None => self.new_mp(parent, hash, am, ts),
+                    None => self.new_mp(parent, hash, am, ts, hf),
                 }
             }
         }
     }
 
-    fn neg_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>) -> u32 {
+    fn neg_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
         for &c in &self.nodes[parent as usize].children {
             let y = &self.nodes[c as usize];
-            if y.kind == Kind::Neg && y.am == am && y.hash == hash && y.tests == ts {
+            if y.kind == Kind::Neg && y.am == am && y.hash == hash && y.hf == hf && y.tests == ts {
                 return c;
             }
         }
@@ -1432,6 +1496,7 @@ impl Kernel {
         n.am = am;
         n.tests = ts;
         n.hash = hash;
+        n.hf = hf;
         let i = self.add_node(n);
         let na = self.nearest_same_am(i, am);
         self.nodes[i as usize].nearest = na;
@@ -1468,7 +1533,7 @@ impl Kernel {
 
     /// The Rete form of a pattern at depth `d` (`crate::rete::compile`).
     /// (`vs` gains the pattern's new variables.)
-    fn compile<'a>(&mut self, vs: &mut Vars<'a>, d: u32, p: &'a Pat) -> (Sym, Sym, Sym, Vec<KTest>, Option<(u32, u8)>) {
+    fn compile<'a>(&mut self, vs: &mut Vars<'a>, d: u32, p: &'a Pat) -> (Sym, Sym, Sym, Vec<KTest>, Option<(u32, u8)>, u8) {
         let fields: [(u8, &Test); 3] = [(0, &p.id), (1, &p.attr), (2, &p.val)];
         for (f, t) in fields.iter() {
             for st in t.iter() {
@@ -1535,7 +1600,18 @@ impl Kernel {
                 }
             }
         }
-        (id_k, attr_k, val_k, tests, hash)
+        // (extension) no join on the identifier: hash on a value that an earlier condition bound
+        let mut hf = 0;
+        if hash.is_none() && self.rete_value_hash {
+            let k = tests.iter().position(|t| matches!(t, KTest::Eq(2, KRef::Loc(up, _)) if *up >= 1));
+            if let Some(k) = k {
+                if let KTest::Eq(2, KRef::Loc(up, fv)) = tests.remove(k) {
+                    hash = Some((up, fv));
+                    hf = 2;
+                }
+            }
+        }
+        (id_k, attr_k, val_k, tests, hash, hf)
     }
 
     fn build<'a>(&mut self, mut vars: Vars<'a>, d: u32, parent: u32, cs: &'a [RC]) -> u32 {
@@ -1545,17 +1621,17 @@ impl Kernel {
         };
         match c {
             RC::Pos(p) => {
-                let (ki, ka, kv, ts, h) = self.compile(&mut vars, d, p);
+                let (ki, ka, kv, ts, h, hf) = self.compile(&mut vars, d, p);
                 let am = self.am_for(ki, ka, kv, p.acc);
-                let nd = self.pos_cond(parent, am, ts, h);
+                let nd = self.pos_cond(parent, am, ts, h, hf);
                 self.build(vars, d + 1, nd, rest)
             }
             RC::Neg(p) => {
                 let n0 = vars.len();
-                let (ki, ka, kv, ts, h) = self.compile(&mut vars, d, p);
+                let (ki, ka, kv, ts, h, hf) = self.compile(&mut vars, d, p);
                 vars.truncate(n0);
                 let am = self.am_for(ki, ka, kv, p.acc);
-                let nd = self.neg_cond(parent, am, ts, h);
+                let nd = self.neg_cond(parent, am, ts, h, hf);
                 self.build(vars, d + 1, nd, rest)
             }
             RC::Ncc(sub) => {

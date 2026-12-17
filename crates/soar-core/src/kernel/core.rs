@@ -446,6 +446,9 @@ pub struct Kernel {
     pub rms: Arena<Rm>,
     /// Soar's `right_ht`: fixed buckets of right-memory entries keyed by (alpha mem, id).
     pub rbk: Vec<Head>,
+    /// (extension) buckets keyed by (alpha mem, value), kept when `rete_value_hash`.
+    pub vbk: Vec<Head>,
+    pub rete_value_hash: bool,
     pub toks: Arena<Tok>,
     /// Soar's `left_ht`: fixed buckets of tokens keyed by (node, referent).
     pub tbk: Vec<Head>,
@@ -708,6 +711,8 @@ impl Kernel {
             id_ams: fx::map(),
             rms: Arena::default(),
             rbk: vec![Head::default(); super::rete::HT_SIZE],
+            vbk: vec![Head::default(); super::rete::HT_SIZE],
+            rete_value_hash: std::env::var_os("SOAR_RETE_VALUE_HASH").is_some(),
             toks,
             tbk: vec![Head::default(); super::rete::HT_SIZE],
             pinfo: vec![],
