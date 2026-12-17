@@ -1658,7 +1658,7 @@ impl Kernel {
     /// `predict_srand_restore_snapshot`.
     fn predict_srand_restore_snapshot(&mut self, clear: bool) {
         if self.predict_seed != 0 {
-            self.rstate.rng = crate::rand::Mt::seed(self.predict_seed);
+            self.rstate.rng.reseed(self.predict_seed);
         }
         if clear {
             self.predict_seed = 0;

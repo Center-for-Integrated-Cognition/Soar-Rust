@@ -39,7 +39,7 @@ fn rete_net(argv: &[String]) -> Result<String, String> {
     if !non.is_empty() {
         return Err("Please specify a file name.".into());
     }
-    Err("Warning: rete-network files are not supported in Soar-Lite (its rule memory is not a Soar Rete).".into())
+    Err(format!("Warning: rete-network files are not supported in {} (its rule memory is not a Soar Rete).", crate::PRODUCT))
 }
 
 /// `load percepts` / `save percepts`: no stream is ever open; recording and replaying the
@@ -68,7 +68,7 @@ fn percepts(argv: &[String], save: bool) -> Result<String, String> {
             if !save && !std::path::Path::new(&path).is_file() {
                 return Err("Open file failed.".into());
             }
-            Err("Warning: recording and replaying percepts are not yet supported in Soar-Lite.".into())
+            Err(format!("Warning: recording and replaying percepts are not yet supported in {}.", crate::PRODUCT))
         }
         _ => Ok("closed\n".into()),
     }
@@ -90,7 +90,7 @@ impl Agent {
                 if !found {
                     return Err("load library failed: Library not found.".into());
                 }
-                Err("Warning: shared-library extensions are not supported in Soar-Lite.".into())
+                Err(format!("Warning: shared-library extensions are not supported in {}.", crate::PRODUCT))
             }
             "rete-network" => rete_net(argv),
             "percepts" => percepts(argv, false),

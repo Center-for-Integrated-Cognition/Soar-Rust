@@ -1,0 +1,7 @@
+'DirectRun completed' 2 0
+'DirectRun completed' 2 1
+'\n\n--> 1 decision cycle executed. No rules fired. ' 3 2
+'\n\n--> 1 decision cycle executed. No rules fired. ' 3 3
+'\n\n--> 1 decision cycle executed. No rules fired. ' 4 4
+'DirectRun completed' 18 4
+'DirectRun completed' 33 18

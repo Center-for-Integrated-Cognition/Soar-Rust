@@ -48,7 +48,10 @@ fn parse_opts(argv: &[String]) -> Result<(PrintOpts, Vec<String>), String> {
         ('u', "user", 0),
         ('v', "varprint", 0),
     ];
-    let (opts, args) = super::opts::process_options(argv, &OPTS)?;
+    let (opts, args) = super::opts::process_options_with(argv, &OPTS, |c, a| match c {
+        'd' if !matches!(a.parse::<i64>(), Ok(d) if d >= 0) => Err("Non-negative depth expected.".into()),
+        _ => Ok(()),
+    })?;
     let mut o = PrintOpts::default();
     for (c, a) in opts {
         match c {
@@ -132,7 +135,7 @@ impl Agent {
             return Ok(String::new());
         }
         if !o.other.is_empty() {
-            return Err(format!("Warning: print option '{}' is not yet implemented in Soar-Lite.\n", o.other.join(", ")));
+            return Err(format!("Warning: print option '{}' is not yet implemented in {}.\n", o.other.join(", "), crate::PRODUCT));
         }
         let depth = o.depth.unwrap_or(self.print_depth);
         let Some(arg) = args.first() else {
@@ -470,8 +473,8 @@ impl Agent {
     /// An identifier's augmentations as Soar lists them: each list (impasse and input
     /// elements, a slot's elements, its acceptable-preference elements) holds the newest first,
     /// and the list is sorted stably by the printed attribute (`compare_attr`).
-    fn augs_sorted(&self, wm: &[Wme], n: u64) -> Vec<Wme> {
-        let mut res: Vec<Wme> = wm.iter().filter(|w| w.id == n).cloned().collect();
+    fn augs_sorted(&self, wm: &WmIx, n: u64) -> Vec<Wme> {
+        let mut res: Vec<Wme> = wm.get(&n).cloned().unwrap_or_default();
         // (attribute name, acceptable flag, newest timetag first; stable)
         res.sort_by_cached_key(|w| (self.k.sname(&w.attr), w.acc, std::cmp::Reverse(self.disp_tt(w))));
         res
@@ -479,27 +482,37 @@ impl Agent {
 
     /// `do_print_for_identifier`: mark depths, then print.
     pub fn print_id(&mut self, n: u64, depth: i64, intern: bool, tree: bool) {
-        let wm: Vec<Wme> = self.k.wm_view().into_iter().map(|x| x.0).collect();
+        // (working memory indexed by identifier, in `wm_view` order)
+        let mut wm: WmIx = HashMap::new();
+        for (w, _, _) in self.k.wm_view() {
+            wm.entry(w.id).or_default().push(w);
+        }
         let mut marks: HashMap<u64, i64> = HashMap::new();
         self.mark_depths(&wm, n, depth, &mut marks);
         let mut printed: HashMap<u64, ()> = HashMap::new();
         self.print_augs(&wm, n, depth, depth, intern, tree, &marks, &mut printed);
     }
 
-    fn mark_depths(&self, wm: &[Wme], n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
-        if let Some(d) = marks.get(&n) {
-            if *d >= depth {
-                return;
-            }
-        }
+    /// `mark_depths_augs_of_id`: each identifier reachable from `n` gets the most depth left
+    /// on any path to it (`depth` less its shortest distance). Soar's recursive walk revisits an
+    /// identifier each time it finds a shorter path; a breadth-first walk over the index visits
+    /// each once, which keeps `print` fast when identifiers link to each other.
+    fn mark_depths(&self, wm: &WmIx, n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
+        let mut q = std::collections::VecDeque::new();
         marks.insert(n, depth);
-        if depth <= 1 {
-            return;
-        }
-        for w in wm.iter().filter(|w| w.id == n) {
-            for y in [&w.attr, &w.val] {
-                if let Sym::Id(m) = y {
-                    self.mark_depths(wm, *m, depth - 1, marks);
+        q.push_back((n, depth));
+        while let Some((id, d)) = q.pop_front() {
+            if d <= 1 {
+                continue;
+            }
+            for w in wm.get(&id).map(|v| v.as_slice()).unwrap_or(&[]) {
+                for y in [&w.attr, &w.val] {
+                    if let Sym::Id(m) = y {
+                        if marks.get(m).map_or(true, |&old| old < d - 1) {
+                            marks.insert(*m, d - 1);
+                            q.push_back((*m, d - 1));
+                        }
+                    }
                 }
             }
         }
@@ -508,7 +521,7 @@ impl Agent {
     #[allow(clippy::too_many_arguments)]
     fn print_augs(
         &mut self,
-        wm: &[Wme],
+        wm: &WmIx,
         n: u64,
         depth: i64,
         maxdepth: i64,
@@ -610,6 +623,9 @@ impl Agent {
         }
     }
 }
+
+/// Working memory by identifier.
+type WmIx = HashMap<u64, Vec<Wme>>;
 
 fn is_id_token(t: &str) -> bool {
     let mut cs = t.chars();

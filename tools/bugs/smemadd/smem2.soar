@@ -1,0 +1,1 @@
+smem --add {(@2 ^name second)}

@@ -26,7 +26,7 @@ impl Agent {
             }
             Some("port") => Ok("0\n".into()),
             Some("allocate") | Some("internal-symbols") => {
-                Err("Warning: memory pools and the symbol table are Soar kernel internals, not supported in Soar-Lite.".into())
+                Err(format!("Warning: memory pools and the symbol table are Soar kernel internals, not supported in {}.", crate::PRODUCT))
             }
             Some(x) => Err(format!("Debug| Invalid command: {}.\n\nSyntax: Debug [command]", x)),
         }
@@ -42,7 +42,7 @@ impl Agent {
         match argv.get(1).map(|s| s.as_str()) {
             None => Ok(VIZ_INTRO.into()),
             Some("?") | Some("help") => Ok(VIZ_HELP.into()),
-            Some(x) if SUBS.contains(&x) => Err("Warning: 'visualize' (GraphViz output) is not supported in Soar-Lite.".into()),
+            Some(x) if SUBS.contains(&x) => Err(format!("Warning: 'visualize' (GraphViz output) is not supported in {}.", crate::PRODUCT)),
             Some(_) => Err("Invalid visualize sub-command.  Use 'soar ?' to see a list of valid sub-commands and settings.".into()),
         }
     }

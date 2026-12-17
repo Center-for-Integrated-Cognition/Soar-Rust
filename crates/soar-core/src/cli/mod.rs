@@ -30,6 +30,7 @@ pub mod fs;
 pub mod help_text;
 pub mod source;
 pub mod decide;
+pub mod snapshot;
 
 use crate::agent::St;
 use crate::kernel::Kernel;
@@ -188,6 +189,13 @@ pub struct Agent {
     pub stop_all: bool,
     /// Whether the last command line (`execute_parts`) failed (`GetLastCommandLineResult`).
     pub last_err: bool,
+    /// `output log`'s open file (`m_pLogFile`); its name is `output_params.log`.
+    pub log_file: Option<std::fs::File>,
+    /// The agent's name, as the log writes it before each command line.
+    pub agent_name: String,
+    /// Command lines being run inside one another (`execute_parts`): only the outermost is
+    /// logged, as `DoCommand` logs the line a client sent.
+    pub exec_depth: u32,
     /// The XML trace being built (`xml_trace`), whether anyone listens to it, and the messages
     /// flushed for the listeners.
     pub xml: crate::xml::XmlTrace,
@@ -196,6 +204,8 @@ pub struct Agent {
     /// The SML kernel's run events (`crate::cli::run::RunEv`), given the agent; `None` when
     /// nothing listens.
     pub run_hook: Option<Box<dyn FnMut(&mut Agent, run::RunEv)>>,
+    /// Copies of the agent by decision, for stepping back (`snapshot`).
+    pub snaps: snapshot::Snapshots,
     /// `set_interrupt_check_rate`: steps of the run scheduler between interrupt checks.
     pub interrupt_rate: u64,
     /// Whether a run is going on (`is_running`, and a `run` inside a run is refused).
@@ -229,7 +239,27 @@ pub fn new_kernel() -> Kernel {
     k.tflags = crate::kernel::trace::TR_DECISIONS;
     k.init_agent_memory();
     k.events.clear();
+    k.cmd_now = Some(cmd_value);
     k
+}
+
+/// A `cmd` whose result is a value (`Kernel::cmd_now`): run on a copy of the kernel as it is
+/// at the firing, with the command line's default settings. An identifier argument is passed
+/// by its Soar name.
+pub fn cmd_value(k: &Kernel, c: &str) -> String {
+    let mut a = Agent::new();
+    a.k = k.clone();
+    a.k.events.clear();
+    a.k.cmd_snaps.clear();
+    let c: String = c
+        .split(' ')
+        .map(|w| match w.strip_prefix("#ID").and_then(|d| d.parse::<u64>().ok()) {
+            Some(n) => k.gname(n),
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    a.execute(&c)
 }
 
 /// Split a command line into words (Soar's `soar::tokenizer`: whitespace separates words;
@@ -369,10 +399,14 @@ impl Agent {
             stop_pending: false,
             stop_all: false,
             last_err: false,
+            log_file: None,
+            agent_name: "soar".into(),
+            exec_depth: 0,
             xml: Default::default(),
             xml_on: false,
             xml_msgs: vec![],
             run_hook: None,
+            snaps: snapshot::Snapshots::new(),
             interrupt_rate: 10,
             running: false,
             run_forever: false,
@@ -382,7 +416,8 @@ impl Agent {
 
     /// Write to the print stream, keeping track of the column.
     pub fn print(&mut self, s: &str) {
-        if s.is_empty() {
+        // (`output enabled off`: nothing is printed, and the column is not moved)
+        if s.is_empty() || !self.printing() {
             return;
         }
         self.out.push_str(s);
@@ -447,11 +482,39 @@ impl Agent {
         }
     }
 
+    /// A command line, and what it printed and gave (`CommandLineInterface::DoCommand`). With
+    /// a log open, the outermost line goes to it as `NAME> LINE`, then what it printed and
+    /// gave (the print events the command trapped and its result).
     pub fn execute_parts(&mut self, line: &str) -> (String, String) {
+        let top = self.exec_depth == 0;
+        if top {
+            let head = format!("{}> {}\n", self.agent_name, line);
+            self.log_write(&head);
+        }
+        self.exec_depth += 1;
+        let (o, r) = self.execute_parts_inner(line);
+        self.exec_depth -= 1;
+        if top && self.log_file.is_some() {
+            let t = format!("{}{}\n", o, r);
+            self.log_write(&t);
+        }
+        (o, r)
+    }
+
+    /// Text to the open log file, if any.
+    pub(crate) fn log_write(&mut self, t: &str) {
+        if let Some(f) = self.log_file.as_mut() {
+            use std::io::Write;
+            let _ = f.write_all(t.as_bytes());
+        }
+    }
+
+    fn execute_parts_inner(&mut self, line: &str) -> (String, String) {
         // (the XML trace is built only for a listener)
         self.xml.off = !self.xml_on;
         // (the tokenizer's own error: `Source` reports it alone)
         if crate::loader::brace_delta(line) > 0 {
+            self.last_err = true;
             return (String::new(), "unexpected eof, unmatched opening brace\n".into());
         }
         let mut argv = tokenize(line);
@@ -468,7 +531,14 @@ impl Agent {
             }
             Ok(cmd) => (cmd, self.dispatch(cmd, &argv)),
         };
-        let (cmd, res) = res;
+        let (cmd, mut res) = res;
+        if !self.printing() {
+            if let Ok(r) = &res {
+                if Self::printed_by_om(&argv, r) {
+                    res = Ok(String::new());
+                }
+            }
+        }
         let mut o = std::mem::take(&mut self.out);
         let r = match res {
             // a command's result is returned, not printed: the print stream's column stays
@@ -525,7 +595,9 @@ impl Agent {
     }
 
     pub(crate) fn dispatch(&mut self, cmd: &str, argv: &[String]) -> Result<String, String> {
+        self.snap_note_command(cmd, argv);
         match cmd {
+            "snapshot" => self.cmd_snapshot(argv),
             "alias" => self.cmd_alias(argv),
             "echo" => Ok(self.cmd_echo(argv)),
             "load" => self.cmd_load(argv),
@@ -556,7 +628,7 @@ impl Agent {
             "learn" if cfg!(feature = "chunking") => self.cmd_learn(argv),
             "svs" if cfg!(feature = "svs") => self.cmd_svs(argv),
             "chunk" | "learn" | "rl" | "epmem" | "svs" | "explain" => self.cmd_excluded(cmd, argv),
-            _ => Err(format!("Warning: '{}' is not yet implemented in Soar-Lite.\n", cmd)),
+            _ => Err(format!("Warning: '{}' is not yet implemented in {}.\n", cmd, crate::PRODUCT)),
         }
     }
 
@@ -963,7 +1035,16 @@ fn heap_mb() -> usize {
         k.waitsnc = st.wait_snc;
         k.keep_top_oprefs = st.keep_top_oprefs;
         k.explore = st.explore;
+        // (the process's generator, if the agent shares it, stays shared; a seed in the
+        // file reseeds it)
+        let shared = k.rstate.rng.shared.take();
         k.rstate = crate::rhs::RState::new(st.rng.clone());
+        if shared.is_some() {
+            k.rstate.rng.shared = shared;
+            if st.rng_seeded {
+                k.rstate.rng.set_state(&st.rng);
+            }
+        }
         k.smem_on = st.smem_on;
         k.smem_db = Some(Box::new(st.smem.clone()));
     }
@@ -1184,10 +1265,10 @@ fn heap_mb() -> usize {
             return Ok("Agent counters:\nCounter          Value\n---------------- -----------\n".into());
         }
         if has('l') {
-            return Ok("Warning: chunking statistics are not supported in Soar-Lite (the feature is excluded).\n".into());
+            return Ok(format!("Warning: chunking statistics are not supported in {} (the feature is excluded).\n", crate::PRODUCT));
         }
         if has('d') {
-            return Ok(format!("{}\n", self.k.decision_phases_count));
+            return Ok(self.k.decision_phases_count.to_string());
         }
         // (`--cycle-csv` and `--cycle` read the per-cycle tracking table; with none (never
         // tracked, or stopped) Soar stops with what it has printed. Soar-Rust adds a column:
@@ -1201,7 +1282,7 @@ fn heap_mb() -> usize {
             return Ok(o);
         }
         if has('m') || has('r') {
-            return Err("Warning: memory and Rete statistics are Soar kernel internals, not supported in Soar-Lite.".into());
+            return Err(format!("Warning: memory and Rete statistics are Soar kernel internals, not supported in {}.", crate::PRODUCT));
         }
         let mut o = String::new();
         if has('M') {
@@ -1343,7 +1424,11 @@ pub fn set_alias(aliases: &mut Vec<(String, Vec<String>)>, argv: &[String]) {
 /// `Parser::PartialMatch`: a command by a unique prefix (an exact match wins once a second
 /// letter has been compared).
 pub fn partial_match(w: &str) -> Result<&'static str, String> {
-    // (an extension's command, by its full name only, so that Soar's prefixes stay as they are)
+    // (commands that Soar 9.6.6 lacks are matched only in full, so that the abbreviations of
+    // Soar's own commands stay as they are: `snapshot`, and the extensions `rete` and `levels`)
+    if w == "snapshot" {
+        return Ok("snapshot");
+    }
     if w == "rete" {
         return Ok("rete");
     }

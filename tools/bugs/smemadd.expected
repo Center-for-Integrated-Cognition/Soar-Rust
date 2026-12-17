@@ -1,0 +1,27 @@
+   smem --set database memory => 'database is now memory\n'
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+smem --set database memory / source smem1.soar -> nodes 1
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+smem --stats / source smem1.soar -> nodes 1
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+   init-soar => '\nAgent reinitialized.\n'
+   smem --clear => 'Semantic memory system cleared.\n'
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+source smem1.soar / init-soar / smem --clear / source smem1.soar -> nodes 1
+   source rule1.soar => '*\nTotal: 1 production sourced.\n'
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+source rule1.soar / source smem1.soar -> nodes 1
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+   source smem2.soar => '@Total: 0 productions sourced.\n'
+source smem1.soar / source smem2.soar -> nodes 2
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+source smem1.soar -> nodes 1
+   smem --enable => 'Semantic memory enabled.\n'
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+   source smem2.soar => '@Total: 0 productions sourced.\n'
+smem --enable / source smem1.soar / source smem2.soar -> nodes 2
+   source rule1.soar => '*\nTotal: 1 production sourced.\n'
+   source smem1.soar => 'learning is now on\n@Total: 0 productions sourced.\n'
+   smem --remove {(@1 ^name first)} => '@\n\nSMem| Removal complete.\n'
+   source smem2.soar => '@Total: 0 productions sourced.\n'
+source rule1.soar / source smem1.soar / smem --remove {(@1 ^name first)} / source smem2.soar -> nodes 2

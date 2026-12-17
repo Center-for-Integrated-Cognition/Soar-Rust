@@ -123,6 +123,68 @@ impl Agent {
         Agent { s: Arc::new(Shared { a: Embedded::new(), owner: Mutex::new((None, 0)), cv: Condvar::new() }) }
     }
 
+    // -- a run of several agents (sml.py's port of `RunScheduledAgents`) --
+
+    /// A run command's options: (error or None, count or None, unit, --self, interleave or None).
+    #[allow(clippy::type_complexity)]
+    fn run_opts(&self, py: Python<'_>, line: &str) -> PyResult<(Option<String>, Option<i64>, char, bool, Option<char>)> {
+        let _e = self.s.enter(py);
+        Ok(match self.s.a.run_opts(line).map_err(|_| busy())? {
+            Ok((c, u, me, i)) => (None, c, u, me, i),
+            Err(e) => (Some(e), None, 'd', false, None),
+        })
+    }
+
+    fn sched_counter(&self, py: Python<'_>, unit: char) -> PyResult<u64> {
+        let _e = self.s.enter(py);
+        self.s.a.sched_counter(unit).map_err(|_| busy())
+    }
+
+    fn sched_mark(&self, py: Python<'_>) -> PyResult<()> {
+        let _e = self.s.enter(py);
+        self.s.a.sched_mark().map_err(|_| busy())
+    }
+
+    fn sched_begin(&self, py: Python<'_>) -> PyResult<()> {
+        let _e = self.s.enter(py);
+        let s: &Shared = &self.s;
+        py.allow_threads(|| s.a.sched_begin()).map_err(|_| busy())
+    }
+
+    /// One interleave step (handlers run in it): (result code, stop asked, for all).
+    fn sched_step(&self, py: Python<'_>, unit: char, stop_dc: bool) -> PyResult<(u8, bool, bool)> {
+        let _e = self.s.enter(py);
+        let s: &Shared = &self.s;
+        py.allow_threads(|| s.a.sched_step(unit, stop_dc)).map_err(|_| busy())
+    }
+
+    fn sched_run_ends(&self, py: Python<'_>) -> PyResult<String> {
+        let _e = self.s.enter(py);
+        let s: &Shared = &self.s;
+        py.allow_threads(|| s.a.sched_run_ends()).map_err(|_| busy())
+    }
+
+    fn sched_finish(&self, py: Python<'_>) -> PyResult<()> {
+        let _e = self.s.enter(py);
+        self.s.a.sched_finish().map_err(|_| busy())
+    }
+
+    fn sched_result(&self, py: Python<'_>, interrupted: bool, halted: bool) -> PyResult<(String, String)> {
+        let _e = self.s.enter(py);
+        self.s.a.sched_result(interrupted, halted).map_err(|_| busy())
+    }
+
+    /// (position 0 input .. 4 output, stop phase, outputs generated, halted)
+    fn sched_state(&self, py: Python<'_>) -> PyResult<(u8, u8, u64, bool)> {
+        let _e = self.s.enter(py);
+        self.s.a.sched_state().map_err(|_| busy())
+    }
+
+    /// The agent's name (for `output log`).
+    fn set_name(&self, name: &str) {
+        self.s.a.set_name(name);
+    }
+
     /// A command line: (printed text, result). A run releases the GIL.
     fn execute(&self, py: Python<'_>, line: &str) -> PyResult<(String, String)> {
         self.execute_ok(py, line).map(|(o, r, _)| (o, r))

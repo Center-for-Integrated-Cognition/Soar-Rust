@@ -1,6 +1,7 @@
 """Bug 6 (CIC report on 0.0.4): a plain run, or Kernel.RunAllAgents, must run every agent
 in the kernel, as Soar 9.6.6's RunScheduler does. Prints decision counts and the event order.
 usage: multirun.py SOAR966_BIN host|client|inproc PORT (LD_LIBRARY_PATH=SOAR966_BIN).
+multirun-inproc.expected: the same with an in-process 9.6.6 kernel (inproc mode; its Run* methods return "DirectRun completed").
 multirun.expected is a remote 9.6.6 kernel's output (host in one process, client in another);
 run the client against soar-sml --port PORT and diff."""
 import os, sys, time
