@@ -686,10 +686,17 @@ pub mod reorder {
     /// takes that condition's place in the order and goes ahead of nothing else. Without such
     /// a condition it keeps Soar's cost (never first).
     pub const VALUE_JOIN_MIN_BINDER: u64 = 64;
+    /// Whether the reorderer places value joins (process-wide; set by the environment
+    /// variables SOAR_RETE_VALUE_HASH and SOAR_RETE_VALUE_ORDER at the first use, or by the
+    /// `rete value-joins` command). It applies to rules loaded afterwards.
     pub fn value_order() -> bool {
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ON.get_or_init(|| std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())
+        VALUE_ORDER.get_or_init(|| std::sync::atomic::AtomicBool::new(std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())).load(std::sync::atomic::Ordering::Relaxed)
     }
+    pub fn set_value_order(on: bool) {
+        value_order();
+        VALUE_ORDER.get().unwrap().store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+    static VALUE_ORDER: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
 
     pub fn term_bound(bound: &[IStr], t: &Term) -> bool {
         match t {

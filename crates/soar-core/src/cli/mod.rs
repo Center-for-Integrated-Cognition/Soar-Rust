@@ -536,6 +536,7 @@ impl Agent {
             "run" => self.cmd_run(argv),
             "trace" => self.cmd_trace(argv),
             "soar" => self.cmd_soar(argv),
+            "rete" => self.cmd_rete(argv),
             "stats" if std::env::var("KMEM").is_ok() => Ok(self.k.mem_report()),
             "stats" => self.cmd_stats(argv),
             "wm" => self.cmd_wm(argv),
@@ -746,6 +747,7 @@ impl Agent {
         }
         // (Soar orders each rule with the multi-attribute declarations made before it)
         let init = if first { vec![] } else { self.ord.multi.clone() };
+        self.rete_from_src(&ld.src);
         let (byp, fin) = crate::config::multi_attributes_by_prod(&ld.src, &init);
         for p in &b.pm {
             // (`multi-attributes --whole-file on`: every rule of the file is ordered with all
@@ -861,6 +863,7 @@ impl Agent {
                         return false;
                     }
                 };
+                self.rete_from_src(src);
                 (byp, fin) = crate::config::multi_attributes_by_prod(src, &[]);
                 saved = Some((self.k.clone(), self.ord.clone()));
                 self.src_live = false;
@@ -1339,6 +1342,10 @@ pub fn set_alias(aliases: &mut Vec<(String, Vec<String>)>, argv: &[String]) {
 /// `Parser::PartialMatch`: a command by a unique prefix (an exact match wins once a second
 /// letter has been compared).
 pub fn partial_match(w: &str) -> Result<&'static str, String> {
+    // (an extension's command, by its full name only, so that Soar's prefixes stay as they are)
+    if w == "rete" {
+        return Ok("rete");
+    }
     let wb = w.as_bytes();
     let mut poss: Vec<&'static str> = vec![];
     for index in 0..wb.len() {
@@ -1477,5 +1484,43 @@ impl PmRule {
             }
         }
         Production { name: self.name.clone(), ..self.head.clone() }
+    }
+}
+
+impl Agent {
+    /// `rete value-joins [on|off]` (an extension to Soar, off by default): joins on the value
+    /// field through an index, and a reorderer that places such a join where a condition with
+    /// a variable attribute or a declared multi-attribute of 8 or more would otherwise bind the
+    /// variable. It applies to rules loaded after it is turned on; in a file, it applies to all
+    /// the rules sourced with it (`rete_from_src`).
+    /// `off` stops the reorderer using it for rules loaded later (rules already compiled keep
+    /// their joins). The reorderer's setting is shared by every agent of the process.
+    /// A load compiles its rules together, so `rete value-joins on` anywhere in the files
+    /// sourced together applies to all of their rules.
+    pub(crate) fn rete_from_src(&mut self, src: &str) {
+        if src.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["rete", "value-joins", "on"]) {
+            self.k.rete_value_hash_on();
+            crate::matching::reorder::set_value_order(true);
+        }
+    }
+
+    pub(crate) fn cmd_rete(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        let state = |k: &crate::kernel::core::Kernel| {
+            format!("value-joins is {} (index {})\n", if crate::matching::reorder::value_order() { "on" } else { "off" }, if k.rete_value_hash { "kept" } else { "not kept" })
+        };
+        match rest.as_slice() {
+            [] | ["value-joins"] => Ok(state(&self.k)),
+            ["value-joins", "on"] => {
+                self.k.rete_value_hash_on();
+                crate::matching::reorder::set_value_order(true);
+                Ok(state(&self.k))
+            }
+            ["value-joins", "off"] => {
+                crate::matching::reorder::set_value_order(false);
+                Ok(state(&self.k))
+            }
+            _ => Err("rete value-joins [on|off]".into()),
+        }
     }
 }
