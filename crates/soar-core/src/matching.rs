@@ -678,6 +678,17 @@ pub mod reorder {
 
     pub const MAX_COST: u64 = 10000005;
 
+    /// (extension, with the Rete's value index: SOAR_RETE_VALUE_ORDER) The cost of a condition
+    /// whose identifier is not bound yet, whose attribute is a constant and whose value is a
+    /// bound variable: joined through the value index. Above an ordinary condition on a bound
+    /// identifier (1 or 8), below one with a variable attribute and a new value (64) and below a
+    /// declared multi-attribute with a new value (80 and up).
+    pub const VALUE_JOIN_COST: u64 = 16;
+    pub fn value_order() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())
+    }
+
     pub fn term_bound(bound: &[IStr], t: &Term) -> bool {
         match t {
             Term::Sym(_) => true,
@@ -698,6 +709,9 @@ pub mod reorder {
         let simple = [&p.id, &p.attr, &p.val].iter().all(|t| eqs(t) <= 1 && ltis(t) == 0);
         if roots.is_empty() && simple {
             if !term_bound(bound, &i) {
+                if value_order() && matches!(a, Term::Sym(_)) && matches!(&v, Term::Var(x) if bound.contains(x)) {
+                    return VALUE_JOIN_COST;
+                }
                 return MAX_COST;
             }
             let r = if term_bound(bound, &a) {
@@ -1115,12 +1129,16 @@ pub mod reorder {
         }
         let mut roots_on = !roots.is_empty();
         let tb = |bs: &[bool], t: u32| t & KC != 0 || bs[t as usize];
+        let vord = value_order();
         let cost = |bs: &[bool], ron: bool, c: &CItem| -> u64 {
             if !c.pos {
                 return if c.req.iter().all(|&v| bs[v as usize]) { 1 } else { MAX_COST };
             }
             if !ron && c.simple {
                 if !tb(bs, c.id) {
+                    if vord && c.attr & KC != 0 && c.val & KC == 0 && bs[c.val as usize] {
+                        return VALUE_JOIN_COST;
+                    }
                     return MAX_COST;
                 }
                 let r = if tb(bs, c.attr) { if c.attr_str { c.attr_multi } else { 1 } } else { 8 };
