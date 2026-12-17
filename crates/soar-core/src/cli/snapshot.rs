@@ -85,9 +85,17 @@ impl SnapState {
         // (the host's hooks into the kernel stay the agent's own)
         let pre_input = a.k.pre_input.take();
         let ext_rhs = a.k.ext_rhs.take();
+        // (two settings the user chose stay as they are too: the cheaper update of identifier
+        // levels, and the index for joins on a value, which a restored kernel must keep if the
+        // reorderer goes on placing such joins)
+        let (fast_levels, value_hash) = (a.k.fast_levels, a.k.rete_value_hash);
         a.k = self.k.clone();
         a.k.pre_input = pre_input;
         a.k.ext_rhs = ext_rhs;
+        a.k.fast_levels = fast_levels;
+        if value_hash {
+            a.k.rete_value_hash_on();
+        }
         a.ord = self.ord.clone();
         a.pm = self.pm.clone();
         a.last_dc = self.last_dc;

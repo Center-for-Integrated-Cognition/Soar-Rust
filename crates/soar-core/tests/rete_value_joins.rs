@@ -25,7 +25,8 @@ fn found(on: bool) -> (usize, u64) {
     let out = a.take_prints().join("");
     let n = out.matches("FOUND ").count();
     let seen = a.execute("print -d 1 s1").map(|x| format!("{}{}{}", x.0, x.1, a.take_prints().join(""))).unwrap_or_default();
-    let used = soar_core::kernel::rete::VALUE_HASH_CONDS.load(std::sync::atomic::Ordering::Relaxed);
+    let st = a.execute("rete").map(|x| format!("{}{}{}", x.0, x.1, a.take_prints().join(""))).unwrap();
+    let used: u64 = st.rsplit("joined on a value ").next().unwrap().trim().parse().unwrap();
     (n * 1000 + seen.matches("^seen").count().max(seen.matches("seen ").count()), used)
 }
 

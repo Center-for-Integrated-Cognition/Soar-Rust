@@ -98,6 +98,41 @@ Changes in 0.0.7
   Input an SML client added between snapshots is not replayed. Snapshots are off until
   "snapshot --on", and cost the kernel memory while on.
 
+Options added in 0.0.8 (none in 9.6.6; all off unless asked for, so an agent that does not
+use them runs as before):
+- Episodic memory, on a command an agent's rules put on ^epmem.command:
+    ^query <q> ^require <n>          <n> is an identifier inside the cue <q>: only episodes
+                                     that match everything under <n> are considered (the rest
+                                     of the cue is matched as usual, partially if need be)
+    ^next <id> ^changes update|only  (also with ^previous) the result has ^changes
+                                     (^from-episode, ^to-episode) with what differs from the
+                                     episode retrieved before: ^added and ^removed entries
+                                     (^id, ^attribute, ^value) and ^changed entries (^id,
+                                     ^attribute, ^old, ^new), in the retrieved episode's
+                                     identifiers. "only" builds no new episode; "update"
+                                     changes the retrieved one in place.
+                                     ^changes-root <id> limits it to what is reachable from
+                                     <id>; ^changes-exclude <attr> leaves an attribute out
+    ^until <cond> ^max-steps N       with ^changes: steps on to the first episode that matches
+                                     the cue <cond> (at most N episodes, default 100) and
+                                     reports the changes over all the steps
+  and one setting:
+    epmem --set retrieval on         queries are answered while learning (storing) is off
+                                     (default: with-learning, as 9.6.6)
+- rete value-joins on | off          a condition whose identifier is new and whose value is
+                                     already bound, (<r> ^argument1 <o>), is joined through an
+                                     index on the value, and is placed where a condition with
+                                     a variable attribute or a declared multi-attribute of 8
+                                     or more would otherwise bind <r>. For rules loaded after
+                                     it; in a file, for all the rules loaded with that file.
+                                     Decisions and firings are unchanged in the tests; the
+                                     order of firings among rules can differ from 9.6.6
+- levels fast on | off | check       a cheaper update of identifier levels after links are
+                                     removed while there is one state (with substates 9.6.6's
+                                     walk is used). "check" runs both and counts
+                                     disagreements. Can be switched at any time
+  "rete" and "levels" with no argument show the setting.
+
 Changes in 0.0.6
 ================
 Fixes for the second round of THOR-Soar and DroneSoar reports (on 0.0.5), each checked

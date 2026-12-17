@@ -17,8 +17,6 @@ pub struct EpParams {
     /// Experimental `retrieval on`: commands are answered even when `learning` (storage) is off.
     /// Default `with-learning` (Soar's behaviour: learning off turns episodic memory off).
     pub retrieval_on: bool,
-    /// Experimental `^mapping true` on a query: search steps allowed for the cue mapping.
-    pub map_limit: usize,
     pub database_file: bool,
     pub append: bool,
     pub path: String,
@@ -45,7 +43,6 @@ impl Default for EpParams {
         EpParams {
             learning: false,
             retrieval_on: false,
-            map_limit: 100,
             database_file: false,
             append: false,
             path: String::new(),
@@ -78,10 +75,6 @@ pub struct EpStats {
     pub qry_ret: i64,
     pub qry_card: i64,
     pub qry_lits: i64,
-    /// experimental `^mapping true`: searches, their steps, and those stopped by the limit
-    pub map_searches: i64,
-    pub map_steps: i64,
-    pub map_incomplete: i64,
 }
 
 /// A state's `epmem_info`.
@@ -398,15 +391,10 @@ impl Kernel {
         if !self.ep_on() {
             return;
         }
-        use crate::epmem::prof;
         if self.ep.p.learning {
-            let pt = prof::start();
             self.ep_consider_new_episode();
-            prof::end(0, pt);
         }
-        let pt = prof::start();
         self.ep_respond_to_cmd();
-        prof::end(1, pt);
     }
 
     /// `epmem_consider_new_episode`.
@@ -761,9 +749,7 @@ impl Kernel {
             state = self.idd(state).higher_goal;
         }
         if do_wm_phase {
-            let pt = crate::epmem::prof::start();
             self.do_working_memory_phase();
-            crate::epmem::prof::end(9, pt);
         }
     }
 
@@ -772,8 +758,9 @@ impl Kernel {
     }
 
     /// `_epmem_respond_to_cmd_parse` and the dispatch of `epmem_respond_to_cmd`.
+    // (the empty name keeps the positions of the names after it)
     fn ep_process_cmds(&mut self, state: Sym, cmds: &[u32]) -> bool {
-        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require", "changes", "changes-root", "changes-exclude", "mapping", "until", "max-steps"];
+        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require", "changes", "changes-root", "changes-exclude", "", "until", "max-steps"];
         let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
         let mut cue: Vec<u32> = vec![];
         let mut retrieve = 0u64;
@@ -786,8 +773,6 @@ impl Kernel {
         let mut changes: u8 = 0;
         let mut ch_root = NIL;
         let mut ch_excl: Vec<Sym> = vec![];
-        // experimental: `^mapping true` on a query, the cue's mapping even for partial matches
-        let mut want_map = false;
         // experimental: `^until <cond>` (and `^max-steps N`) with `^changes`
         let mut until = NIL;
         let mut max_steps: i64 = 0;
@@ -908,14 +893,6 @@ impl Kernel {
                     Some(i) if i > 0 && (max_steps == 0 || max_steps == i) => max_steps = i,
                     _ => good = false,
                 }
-            } else if a == ns[12] {
-                let t = matches!(self.syms.sym(v), SSym::Str(x) if &**x == "true");
-                if t && (path == 0 || path == 3) {
-                    want_map = true;
-                    path = 3;
-                } else {
-                    good = false;
-                }
             } else if a == ns[11] {
                 if !vid && !ch_excl.contains(&v) {
                     ch_excl.push(v);
@@ -971,7 +948,7 @@ impl Kernel {
                     meta.push((result, s, if next != NIL { next } else { previous }));
                 }
                 _ => {
-                    self.ep_process_query(state, query, negq, &prohibit, &require, want_map, before, after, &mut cue, &mut meta, &mut retr);
+                    self.ep_process_query(state, query, negq, &prohibit, &require, before, after, &mut cue, &mut meta, &mut retr);
                     self.ep.st.queries += 1;
                 }
             }
@@ -1072,10 +1049,7 @@ impl Kernel {
         let now = self.ep.db.as_ref().unwrap().time;
         let nm = self.syms.intern(&SSym::int(now as i128));
         meta.push((result, s_pid, nm));
-        let pt = crate::epmem::prof::start();
         let (ies, cs) = self.ep.db.as_ref().unwrap().episode_edges(t);
-        crate::epmem::prof::end(5, pt);
-        let pt_build = crate::epmem::prof::start();
         let mut ids: FxMap<u64, Sym> = fx::map();
         ids.insert(0, hdr);
         let mut n = 0i64;
@@ -1148,7 +1122,6 @@ impl Kernel {
             }
         }
         self.ep.st.ncb_wmes = n;
-        crate::epmem::prof::end(6, pt_build);
         if let Some(d) = self.ep.info.get_mut(&state) {
             d.ids = ids;
             d.struct_ep = t;
@@ -1192,7 +1165,7 @@ impl Kernel {
                 if !db.valid_ep(t as i64) {
                     break;
                 }
-                if crate::epmem::cue_holds(db, &lits, t, self.ep.p.map_limit.max(1000)) {
+                if crate::epmem::cue_holds(db, &lits, t, crate::epmem::UNTIL_SEARCH_LIMIT) {
                     found = t;
                     break;
                 }
@@ -1482,7 +1455,7 @@ impl Kernel {
 
     /// `epmem_process_query`.
     #[allow(clippy::too_many_arguments)]
-    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], want_map: bool, before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
         if pos == NIL || (before != 0 && after != 0 && before <= after) {
             let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
@@ -1491,7 +1464,6 @@ impl Kernel {
         }
         self.ep.st.qry_pos = 0;
         self.ep.st.qry_neg = 0;
-        let pt_cue = crate::epmem::prof::start();
         let root = Lit { id_sym: None, val_sym: pos, val_is_id: true, is_leaf: false, attr: None, child: Some(EVal::Node(0)), is_neg: false, weight: 0.0, ..Default::default() };
         let mut lits = vec![root];
         let mut cache: Vec<(u32, usize)> = vec![];
@@ -1552,14 +1524,10 @@ impl Kernel {
                 }
             }
         }
-        let map_lits = if want_map { Some(lits.clone()) } else { None };
         let cue = Cue { lits, sym_inc, perfect_card, order, required };
         let mut tr: Vec<String> = vec![];
         let trace = self.ep_trace_on();
-        crate::epmem::prof::end(2, pt_cue);
-        let pt = crate::epmem::prof::start();
         let r = crate::epmem::run_query(self.ep.db.as_ref().unwrap(), cue, prohibit, before, after, self.ep.p.graph_match, self.ep.p.gm_order == 2, if trace { Some(&mut tr) } else { None });
-        crate::epmem::prof::end(3, pt);
         for m in tr {
             if m.starts_with("NEW KING") {
                 self.ep_print_warn(m);
@@ -1592,14 +1560,12 @@ impl Kernel {
         }
         let mut node_map: Vec<(u64, Sym)> = vec![];
         let mut node_mem: Vec<(u64, Sym)> = vec![];
-        let mut map_sym = NIL;
         if self.ep.p.graph_match {
             let v = self.syms.intern(&SSym::Int(if r.gm { crate::sym::I128::from(1) } else { crate::sym::I128::from(0) }));
             meta.push((result, ns[5], v));
             if r.gm {
                 let lvl = self.level(result);
                 let m = self.make_id(b'M', lvl);
-                map_sym = m;
                 meta.push((result, ns[6], m));
                 let mut binds = r.binds.clone();
                 binds.sort_by_key(|b| b.0);
@@ -1634,42 +1600,6 @@ impl Kernel {
                 if let Some(&(_, nsym)) = node_map.iter().find(|e| e.0 == cn) {
                     meta.push((nsym, s_ret, y));
                 }
-            }
-        }
-        // experimental `^mapping true`: the cue mapped onto the retrieved episode by a bounded
-        // search, also for a partial match; after a graph match only its ambiguity is added
-        if let Some(ml) = map_lits {
-            let pt = crate::epmem::prof::start();
-            let cm = crate::epmem::map_cue(self.ep.db.as_ref().unwrap(), &ml, r.best as u64, self.ep.p.map_limit);
-            crate::epmem::prof::end(8, pt);
-            self.ep.st.map_searches += 1;
-            self.ep.st.map_steps += cm.steps as i64;
-            if !cm.complete {
-                self.ep.st.map_incomplete += 1;
-            }
-            let lvl = self.level(result);
-            let names = ["mapping", "node", "cue", "retrieved", "ambiguous", "complete", "true", "false", "match-count"];
-            let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
-            if map_sym == NIL {
-                let m = self.make_id(b'M', lvl);
-                map_sym = m;
-                meta.push((result, ns[0], m));
-                let ids = self.ep.info.get(&state).map(|d| d.ids.clone()).unwrap_or_default();
-                for (v, n) in &cm.binds {
-                    let Some(&y) = ids.get(n) else { continue };
-                    let nsym = self.make_id(b'N', lvl);
-                    meta.push((m, ns[1], nsym));
-                    meta.push((nsym, ns[2], *v));
-                    meta.push((nsym, ns[3], y));
-                }
-            }
-            let c = self.syms.intern(&SSym::int(cm.score as i128));
-            meta.push((map_sym, ns[8], c));
-            if cm.ambiguous {
-                meta.push((map_sym, ns[4], ns[6]));
-            }
-            if !cm.complete {
-                meta.push((map_sym, ns[5], ns[7]));
             }
         }
     }

@@ -4,12 +4,7 @@
 
 use soar_core::embed::Agent;
 
-fn run(mode: &str) -> (String, String) {
-    let a = Agent::new();
-    if mode != "off" {
-        a.execute(&format!("levels fast {mode}")).unwrap();
-    }
-    let rules = [
+const RULES: &[&str] = &[
         "sp {init (state <s> ^superstate nil -^step) --> (<s> ^operator <o> + >) (<o> ^name init)}",
         "sp {init*apply (state <s> ^operator.name init) --> (<s> ^step 1)}",
         "sp {tick*propose (state <s> ^superstate nil ^step <n> < 12) --> (<s> ^operator <o> + =) (<o> ^name tick ^n <n>)}",
@@ -26,8 +21,15 @@ fn run(mode: &str) -> (String, String) {
         "sp {build2 (state <s> ^operator.name tick ^step 8) --> (<s> ^loop <x>) (<x> ^up <s> ^peer <y>) (<y> ^peer <x>)}",
         "sp {drop-loop (state <s> ^operator.name tick ^step 10 ^loop <x>) --> (<s> ^loop <x> -)}",
         "sp {see (state <s> ^superstate nil ^step <n>) (<q> ^tag <t>) (state <s> ^<< ring keep >> <r>) (<r> ^<< next holds tag >> <z>) --> (write |SEE | <n> | | <t> (crlf))}",
-    ];
-    for r in rules {
+];
+
+fn run(mode: &str) -> (String, String) {
+    let a = Agent::new();
+    if mode != "off" {
+        a.execute(&format!("levels fast {mode}")).unwrap();
+    }
+    let rules = RULES;
+    for &r in rules {
         a.execute(r).unwrap();
     }
     a.execute("run 14").unwrap();
@@ -49,4 +51,26 @@ fn garbage_in_cycles_goes_and_the_rest_stays() {
     assert!(st_on.contains("levels fast is on"), "{}", st_on);
     assert!(!st_on.contains("phases with one goal 0,"), "{}", st_on);
     assert!(off.len() >= 2 && !off.ends_with('0'), "{}", off);
+}
+
+/// With `snapshot`: a restore keeps the setting, and the run after it ends as a plain run does.
+#[test]
+fn a_restore_keeps_the_setting() {
+    let (off, _) = run("off");
+    let a = Agent::new();
+    a.execute("levels fast check").unwrap();
+    a.execute("snapshot --on").unwrap();
+    for r in RULES {
+        a.execute(r).unwrap();
+    }
+    a.execute("run 9").unwrap();
+    a.execute("snapshot --restore 4").unwrap();
+    a.execute("run 10").unwrap();
+    let _ = a.take_prints();
+    let wm = a.execute("print -d 4 s1").map(|x| format!("{}{}{}", x.0, x.1, a.take_prints().join(""))).unwrap();
+    let st = a.execute("levels").map(|x| format!("{}{}{}", x.0, x.1, a.take_prints().join(""))).unwrap();
+    assert!(st.contains("levels fast is check"), "{}", st);
+    assert!(st.contains("disagreements with Soar's walk 0"), "{}", st);
+    let count = wm.lines().filter(|l| l.contains('^')).count().to_string();
+    assert_eq!(off, count + &wm.matches("^tag").count().to_string());
 }

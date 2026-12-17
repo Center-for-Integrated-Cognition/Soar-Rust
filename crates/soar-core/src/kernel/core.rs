@@ -456,6 +456,8 @@ pub struct Kernel {
     /// (extension) buckets keyed by (alpha mem, value), kept when `rete_value_hash`.
     pub vbk: Vec<Head>,
     pub rete_value_hash: bool,
+    /// How many conditions were compiled to a join on the value.
+    pub value_join_conds: u64,
     /// (extension) 0: Soar's walk to update identifier levels; 1: the fast path when there is
     /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding.
     pub fast_levels: u8,
@@ -732,6 +734,7 @@ impl Kernel {
             rbk: vec![Head::default(); super::rete::HT_SIZE],
             vbk: vec![Head::default(); super::rete::HT_SIZE],
             rete_value_hash: std::env::var_os("SOAR_RETE_VALUE_HASH").is_some(),
+            value_join_conds: 0,
             fast_levels: std::env::var("SOAR_FAST_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
             fast_marked: 0,
             fast_levels_mismatch: 0,

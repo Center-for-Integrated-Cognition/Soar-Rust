@@ -13,9 +13,6 @@
 
 use super::list::{self as dl, Head, Link, NIL};
 
-/// How many conditions were compiled to a join hashed on the value (`rete_value_hash`).
-pub static VALUE_HASH_CONDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Soar's `LOG2_LEFT_HT_SIZE` / `LOG2_RIGHT_HT_SIZE`.
 pub const HT_LOG2: u32 = 14;
 pub const HT_SIZE: usize = 1 << HT_LOG2;
@@ -1611,7 +1608,7 @@ impl Kernel {
                 if let KTest::Eq(2, KRef::Loc(up, fv)) = tests.remove(k) {
                     hash = Some((up, fv));
                     hf = 2;
-                    VALUE_HASH_CONDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    self.value_join_conds += 1;
                 }
             }
         }

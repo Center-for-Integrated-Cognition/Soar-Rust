@@ -1622,7 +1622,12 @@ impl Agent {
     pub(crate) fn cmd_rete(&mut self, argv: &[String]) -> Result<String, String> {
         let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
         let state = |k: &crate::kernel::core::Kernel| {
-            format!("value-joins is {} (index {})\n", if crate::matching::reorder::value_order() { "on" } else { "off" }, if k.rete_value_hash { "kept" } else { "not kept" })
+            format!(
+                "value-joins is {} (index {}); conditions joined on a value {}\n",
+                if crate::matching::reorder::value_order() { "on" } else { "off" },
+                if k.rete_value_hash { "kept" } else { "not kept" },
+                k.value_join_conds
+            )
         };
         match rest.as_slice() {
             [] | ["value-joins"] => Ok(state(&self.k)),
