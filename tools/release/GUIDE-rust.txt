@@ -33,15 +33,16 @@ There are these ways in, plus the command line:
    In the debugger's connect panel, under "Attach to a running kernel", give host
    127.0.0.1 and port 12121. The agents in soar-sml appear as tabs, and you can create more
    with "+". Everything that works over SML works: the trace, run controls, working
-   memory, rules, timeline and breakpoints, Fast Execution, smem/epmem/RL views and the
-   datamap check. Tested with the debugger's own SML test suite against this soar-sml.
-   Not available when attached: stepping back and checkpoints (the debugger offers them
-   only for kernels it starts itself), and chunk explanations (Soar-Rust does not explain
-   chunks yet).
-   The debugger's "Start Soar-Rust" button does not use this build: it runs a copy of
-   Soar-Rust compiled into the debugger (an earlier version, without the 0.0.5 and 0.0.6 fixes), and
-   that is the mode with stepping back. Its "Start CSoar" button runs Soar 9.6's own soar
-   program; do not point it at soar-sml.
+   memory, rules, timeline and breakpoints, Fast Execution, smem/epmem/RL views, the
+   datamap check, and (from 0.0.7, with debugger 0.2.0) stepping back: the kernel keeps
+   snapshots of each agent with the "snapshot" command. Chunk explanations are not
+   available (Soar-Rust does not explain chunks yet).
+   Easier: the debugger's "Start Soar-Rust" button (debugger 0.2.0 and later) finds the
+   newest soar-sml installed on the computer, starts it and attaches, with stepping back
+   and checkpoints. It looks in the folder named by SOAR_RUST_HOME, on the PATH, and in
+   folders whose names mention Soar under your home, Downloads, Desktop, Documents,
+   GitHub and OneDrive folders; or pick this folder with its Folder... button. Its "Start
+   CSoar" button runs Soar 9.6's own soar program; do not point it at soar-sml.
 
 2. Any SML client program, in any language, over a socket
    A program built against Soar 9.6.6's own SML client library (Java sml.jar, C++
