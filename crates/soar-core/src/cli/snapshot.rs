@@ -51,6 +51,9 @@ pub struct SnapState {
     maxs: super::run::MaxStats,
     pending_out: bool,
     defer_out: bool,
+    /// The process's random-number generator, when the agent draws from it (soar-sml and
+    /// the embedding interface): the kernel copy shares it rather than holds it.
+    process_rng: Option<(Vec<u32>, usize)>,
 }
 
 impl SnapState {
@@ -74,6 +77,7 @@ impl SnapState {
             maxs: a.maxs.clone(),
             pending_out: a.pending_out,
             defer_out: a.defer_out,
+            process_rng: a.k.rstate.rng.shared.as_ref().map(|p| p.lock().unwrap_or_else(|e| e.into_inner()).clone()),
         }
     }
 
@@ -99,6 +103,9 @@ impl SnapState {
         a.pending_out = self.pending_out;
         a.defer_out = self.defer_out;
         a.tt_cache.replace(None);
+        if let (Some(p), Some(saved)) = (&a.k.rstate.rng.shared, &self.process_rng) {
+            *p.lock().unwrap_or_else(|e| e.into_inner()) = saved.clone();
+        }
     }
 }
 
@@ -379,6 +386,22 @@ sp {apply (state <s> ^operator <o> ^count <n>) (<o> ^n <n> ^name <nm>)
         // (`init-soar` drops them)
         let _ = a.execute("init-soar");
         assert!(a.snaps.decisions().is_empty());
+    }
+
+    #[test]
+    fn restore_replays_the_process_generator() {
+        let mut a = agent();
+        a.k.rstate.rng.join_process();
+        let _ = a.execute("snapshot --on --every 5");
+        let _ = a.execute("run 12 -d");
+        while a.pos() != RunPos::Input {
+            let _ = a.execute("run -p 1");
+        }
+        let _ = a.execute("run 12 -d");
+        let at24 = state(&mut a);
+        assert_eq!(a.execute("snapshot --restore 12").trim(), "12");
+        let _ = a.execute("run 12 -d");
+        assert_eq!(state(&mut a), at24);
     }
 
     #[test]

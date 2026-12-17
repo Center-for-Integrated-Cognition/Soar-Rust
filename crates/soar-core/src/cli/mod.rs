@@ -523,20 +523,6 @@ impl Agent {
         }
         self.expand_alias(&mut argv);
         self.last_err = false;
-        // (`snapshot`, which Soar 9.6.6 lacks, is matched only in full, so that the
-        // abbreviations of Soar's own commands stay as they are)
-        if argv[0] == "snapshot" {
-            return match self.cmd_snapshot(&argv) {
-                Ok(r) => (std::mem::take(&mut self.out), r),
-                Err(e) => {
-                    self.last_err = true;
-                    (std::mem::take(&mut self.out), format!("{}\n", e))
-                }
-            };
-        }
-        if let Ok(c) = partial_match(&argv[0]) {
-            self.snap_note_command(c, &argv);
-        }
         let res = match partial_match(&argv[0]) {
             // (an unknown command fails before the command runs, without the source error)
             Err(e) => {
@@ -609,7 +595,9 @@ impl Agent {
     }
 
     pub(crate) fn dispatch(&mut self, cmd: &str, argv: &[String]) -> Result<String, String> {
+        self.snap_note_command(cmd, argv);
         match cmd {
+            "snapshot" => self.cmd_snapshot(argv),
             "alias" => self.cmd_alias(argv),
             "echo" => Ok(self.cmd_echo(argv)),
             "load" => self.cmd_load(argv),
@@ -1432,6 +1420,11 @@ pub fn set_alias(aliases: &mut Vec<(String, Vec<String>)>, argv: &[String]) {
 /// `Parser::PartialMatch`: a command by a unique prefix (an exact match wins once a second
 /// letter has been compared).
 pub fn partial_match(w: &str) -> Result<&'static str, String> {
+    // (`snapshot`, which Soar 9.6.6 lacks, is matched only in full, so that the abbreviations
+    // of Soar's own commands stay as they are)
+    if w == "snapshot" {
+        return Ok("snapshot");
+    }
     let wb = w.as_bytes();
     let mut poss: Vec<&'static str> = vec![];
     for index in 0..wb.len() {
