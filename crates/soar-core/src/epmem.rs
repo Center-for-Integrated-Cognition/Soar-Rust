@@ -66,29 +66,37 @@ impl EEdge {
         }
         0
     }
-    fn open_at(&mut self, t: u64) {
+    fn open_at(&mut self, t: u64) -> bool {
         if self.now.is_none() {
             self.now = Some(t);
+            return true;
         }
+        false
     }
-    fn close_at(&mut self, t: u64) {
+    fn close_at(&mut self, t: u64) -> bool {
+        self.maxed = true;
         if let Some(s) = self.now.take() {
             self.closed.insert(0, (s, t - 1));
+            return true;
         }
-        self.maxed = true;
+        false
     }
-    fn open_lti(&mut self, t: u64, l: u64) {
+    fn open_lti(&mut self, t: u64, l: u64) -> bool {
         if self.now.is_none() {
             self.now = Some(t);
             self.lti = l;
+            return true;
         }
+        false
     }
-    fn close_lti(&mut self, t: u64, l: u64) {
+    fn close_lti(&mut self, t: u64, l: u64) -> bool {
+        self.maxed = true;
         if let Some(s) = self.now.take() {
             self.closed.insert(0, (s, t - 1));
             self.closed_lti.insert(0, l);
+            return true;
         }
-        self.maxed = true;
+        false
     }
 }
 
@@ -108,6 +116,11 @@ pub struct EpDB {
     wc_idx: FxMap<(u64, u32, u32), usize>,
     pub wis: Vec<EEdge>,
     wi_pa: FxMap<(u64, u32), Vec<usize>>,
+    /// Identifier edges by parent node (for reachability within an episode).
+    wi_p: FxMap<u64, Vec<usize>>,
+    /// Time index: for episode t, the constant and identifier edges whose presence differs
+    /// between episodes t-1 and t (an interval starts at t or ended at t-1). Used by `^changes`.
+    touched: FxMap<u64, (Vec<usize>, Vec<usize>)>,
     /// The number the next episode will get (episodes are 1 .. time-1).
     pub time: u64,
     pub next_node: u64,
@@ -122,6 +135,8 @@ impl Default for EpDB {
             wc_idx: FxMap::default(),
             wis: vec![],
             wi_pa: FxMap::default(),
+            wi_p: FxMap::default(),
+            touched: FxMap::default(),
             time: 1,
             next_node: 1,
         };
@@ -173,31 +188,45 @@ impl EpDB {
         let k = self.wis.len();
         self.wis.push(EEdge::new(p, a, EVal::Node(child), lti));
         self.wi_pa.entry((p, a)).or_default().push(k);
+        self.wi_p.entry(p).or_default().push(k);
         k
     }
 
     /// Open and close intervals at episode `t` (`epmem_new_episode`'s last part).
     pub fn open_close(&mut self, t: u64, nodes_q: &[usize], edges_q: &[(usize, u64)], node_rem: &[(usize, bool)], edge_rem: &[(usize, bool)]) {
+        let mut tc: Vec<usize> = vec![];
+        let mut ti: Vec<usize> = vec![];
         for &i in nodes_q {
-            self.wcs[i].open_at(t);
+            if self.wcs[i].open_at(t) {
+                tc.push(i);
+            }
         }
         for &(i, l) in edges_q {
             let e = &mut self.wis[i];
-            e.open_lti(t, l);
+            if e.open_lti(t, l) {
+                ti.push(i);
+            }
             e.last_ep = EP_INF;
         }
         for &(i, b) in node_rem {
-            if b {
-                self.wcs[i].close_at(t);
+            if b && self.wcs[i].close_at(t) {
+                tc.push(i);
             }
         }
         for &(i, b) in edge_rem {
             if b {
                 let e = &mut self.wis[i];
                 let l = e.lti;
-                e.close_lti(t, l);
+                if e.close_lti(t, l) {
+                    ti.push(i);
+                }
                 e.last_ep = t as i64 - 1;
             }
+        }
+        if !tc.is_empty() || !ti.is_empty() {
+            let x = self.touched.entry(t).or_default();
+            x.0.extend(tc);
+            x.1.extend(ti);
         }
     }
 
@@ -223,6 +252,92 @@ impl EpDB {
             }))
             .collect();
         (ids, cs)
+    }
+
+    /// Rebuild the time and parent indexes from the stored intervals (after reading a file).
+    pub fn rebuild_index(&mut self) {
+        self.touched.clear();
+        self.wi_p.clear();
+        fn mark(e: &EEdge, k: usize, id: bool, tch: &mut FxMap<u64, (Vec<usize>, Vec<usize>)>) {
+            let mut put = |t: u64| {
+                let x = tch.entry(t).or_default();
+                if id { x.1.push(k) } else { x.0.push(k) }
+            };
+            for &(a, b) in &e.closed {
+                if a <= b {
+                    put(a);
+                    put(b + 1);
+                }
+            }
+            if let Some(a) = e.now {
+                put(a);
+            }
+        }
+        for (k, e) in self.wcs.iter().enumerate() {
+            mark(e, k, false, &mut self.touched);
+        }
+        for (k, e) in self.wis.iter().enumerate() {
+            mark(e, k, true, &mut self.touched);
+            self.wi_p.entry(e.parent).or_default().push(k);
+        }
+    }
+
+    /// The net difference between episodes `from` and `to` (either order), read from the time
+    /// index: (constant edges added, removed; identifier edges added, removed), each sorted.
+    /// "Added" is present at `to` and not at `from`. Cost is proportional to the number of
+    /// changes recorded between the two episodes.
+    pub fn diff(&self, from: u64, to: u64) -> (Vec<usize>, Vec<usize>, Vec<usize>, Vec<usize>) {
+        let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
+        let mut cs: Vec<usize> = vec![];
+        let mut is: Vec<usize> = vec![];
+        for t in lo + 1..=hi {
+            if let Some(x) = self.touched.get(&t) {
+                cs.extend_from_slice(&x.0);
+                is.extend_from_slice(&x.1);
+            }
+        }
+        cs.sort_unstable();
+        cs.dedup();
+        is.sort_unstable();
+        is.dedup();
+        let (mut ca, mut cr, mut ia, mut ir) = (vec![], vec![], vec![], vec![]);
+        for k in cs {
+            let e = &self.wcs[k];
+            match (e.at(from), e.at(to)) {
+                (false, true) => ca.push(k),
+                (true, false) => cr.push(k),
+                _ => {}
+            }
+        }
+        for k in is {
+            let e = &self.wis[k];
+            match (e.at(from), e.at(to)) {
+                (false, true) => ia.push(k),
+                (true, false) => ir.push(k),
+                _ => {}
+            }
+        }
+        (ca, cr, ia, ir)
+    }
+
+    /// The nodes reachable from `root` through identifier edges present at episode `t`.
+    pub fn reachable(&self, root: u64, t: u64, out: &mut FxSet<u64>) {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            if !out.insert(n) {
+                continue;
+            }
+            if let Some(es) = self.wi_p.get(&n) {
+                for &k in es {
+                    let e = &self.wis[k];
+                    if e.at(t) {
+                        if let EVal::Node(c) = e.child {
+                            stack.push(c);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// All episode numbers' edges, as (parent, attr, child) for `epmem --print`.
@@ -648,6 +763,9 @@ struct QState {
     best_card: i64,
     best_bind: Vec<(usize, (Option<u64>, EVal))>,
     changed: bool,
+    /// Leaf literals that must all be satisfied for an episode to be considered
+    /// (`^require`, an experimental extension; empty: Soar 9.6's behaviour).
+    required: Vec<usize>,
 }
 
 type Bound = FxMap<(bool, EVal), u32>;
@@ -714,6 +832,246 @@ fn gmatch(w: &Walk, order: &[usize], b: &mut Vec<(usize, (Option<u64>, EVal))>, 
     false
 }
 
+/// Search steps allowed when `^until` checks its condition against one episode.
+pub const UNTIL_SEARCH_LIMIT: usize = 1000;
+
+/// The result of mapping a cue onto one episode (the search behind `^until`).
+#[derive(Clone, Debug, Default)]
+pub struct CueMap {
+    /// Cue identifier (the caller's symbol) and the episode node it maps to; only matched ones.
+    pub binds: Vec<(u32, u64)>,
+    /// Positive cue elements (other than the root) matched by the assignment.
+    pub score: usize,
+    /// Another assignment with the same score, different on some identifier, was found.
+    pub ambiguous: bool,
+    /// The search finished within its step limit (otherwise the best found so far).
+    pub complete: bool,
+    /// Search steps taken.
+    pub steps: usize,
+}
+
+struct MapSearch<'a> {
+    db: &'a EpDB,
+    t: u64,
+    lits: &'a [Lit],
+    /// cue identifier variables in search order; var 0 is the root (node 0)
+    vars: Vec<u32>,
+    /// for each var, the positive identifier literals whose value it is
+    var_lits: Vec<Vec<usize>>,
+    /// literals decided when each var is assigned, by var position
+    decided_at: Vec<Vec<usize>>,
+    /// for each literal: (parent var position, own var position if identifier-valued)
+    lit_vars: Vec<(usize, Option<usize>)>,
+    asg: Vec<Option<u64>>,
+    used: FxSet<u64>,
+    best: Option<(usize, Vec<Option<u64>>)>,
+    ambiguous: bool,
+    steps: usize,
+    limit: usize,
+    /// stop as soon as an assignment reaches this score (`^until`'s all-elements check)
+    goal: usize,
+    reached: bool,
+}
+
+impl MapSearch<'_> {
+    fn sat(&self, li: usize) -> bool {
+        let l = &self.lits[li];
+        let (pv, ov) = self.lit_vars[li];
+        let Some(p) = self.asg[pv] else { return false };
+        let Some(a) = l.attr else { return false };
+        match ov {
+            None => match l.child {
+                Some(EVal::Const(v)) => self.db.wc_find(p, a, v).map(|k| self.db.wcs[k].at(self.t)).unwrap_or(false),
+                _ => false,
+            },
+            Some(o) => {
+                let Some(c) = self.asg[o] else { return false };
+                self.db.wi_pa.get(&(p, a)).map(|es| es.iter().any(|&k| self.db.wis[k].child == EVal::Node(c) && self.db.wis[k].at(self.t))).unwrap_or(false)
+            }
+        }
+    }
+    /// The most the literals decided after position `k` can still add, given the assignment
+    /// up to `k`: a literal counts unless a variable it needs is left unassigned, or its
+    /// parent is assigned and has no edge it could match.
+    fn bound_after(&self, k: usize) -> usize {
+        let mut n = 0;
+        for pos in k + 1..self.vars.len() {
+            for &li in &self.decided_at[pos] {
+                let (pv, ov) = self.lit_vars[li];
+                if let Some(o) = ov {
+                    if o <= k && self.asg[o].is_none() {
+                        continue;
+                    }
+                }
+                if pv <= k {
+                    let Some(p) = self.asg[pv] else { continue };
+                    let Some(a) = self.lits[li].attr else { continue };
+                    let ok = match (ov, self.lits[li].child) {
+                        (None, Some(EVal::Const(v))) => self.db.wc_find(p, a, v).map(|e| self.db.wcs[e].at(self.t)).unwrap_or(false),
+                        (None, _) => false,
+                        (Some(o), _) => self.db.wi_pa.get(&(p, a)).map(|es| {
+                            es.iter().any(|&e| {
+                                let x = &self.db.wis[e];
+                                x.at(self.t) && match (x.child, o <= k) {
+                                    (EVal::Node(c), true) => self.asg[o] == Some(c),
+                                    (EVal::Node(c), false) => !self.used.contains(&c),
+                                    _ => false,
+                                }
+                            })
+                        }).unwrap_or(false),
+                    };
+                    if !ok {
+                        continue;
+                    }
+                }
+                n += 1;
+            }
+        }
+        n
+    }
+    fn gain(&self, k: usize) -> usize {
+        self.decided_at[k].iter().filter(|&&li| self.sat(li)).count()
+    }
+    fn candidates(&self, k: usize) -> Vec<u64> {
+        let mut out: Vec<u64> = vec![];
+        for &li in &self.var_lits[k] {
+            let (pv, _) = self.lit_vars[li];
+            let (Some(p), Some(a)) = (self.asg[pv], self.lits[li].attr) else { continue };
+            if let Some(es) = self.db.wi_pa.get(&(p, a)) {
+                for &e in es {
+                    let x = &self.db.wis[e];
+                    if let EVal::Node(c) = x.child {
+                        if x.at(self.t) && !self.used.contains(&c) && !out.contains(&c) {
+                            out.push(c);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+    fn dfs(&mut self, k: usize, cur: usize, rest: &[usize]) {
+        if self.steps >= self.limit || self.reached {
+            return;
+        }
+        self.steps += 1;
+        if k == self.vars.len() {
+            if cur >= self.goal {
+                self.reached = true;
+            }
+            match &self.best {
+                Some((b, ba)) if cur < *b => {}
+                Some((b, ba)) if cur == *b => {
+                    if *ba != self.asg {
+                        self.ambiguous = true;
+                    }
+                }
+                _ => {
+                    self.best = Some((cur, self.asg.clone()));
+                    self.ambiguous = false;
+                }
+            }
+            return;
+        }
+        // options: each candidate node, best immediate gain first, then unassigned
+        let mut opts: Vec<(usize, usize, Option<u64>)> = vec![];
+        for c in self.candidates(k) {
+            self.asg[k] = Some(c);
+            self.used.insert(c);
+            opts.push((self.gain(k), self.bound_after(k), Some(c)));
+            self.used.remove(&c);
+        }
+        self.asg[k] = None;
+        opts.push((self.gain(k), self.bound_after(k), None));
+        // the most promising first: gain, then what may follow
+        opts.sort_by(|x, y| (y.0 + y.1).cmp(&(x.0 + x.1)).then(y.0.cmp(&x.0)).then(x.2.is_none().cmp(&y.2.is_none())));
+        let _ = rest;
+        for (g, bnd, c) in opts {
+            let ub = cur + g + bnd;
+            if let Some((b, _)) = &self.best {
+                if ub < *b || (ub == *b && self.ambiguous) {
+                    continue;
+                }
+            }
+            self.asg[k] = c;
+            if let Some(n) = c {
+                self.used.insert(n);
+            }
+            self.dfs(k + 1, cur + g, rest);
+            if let Some(n) = c {
+                self.used.remove(&n);
+            }
+            self.asg[k] = None;
+            if self.steps >= self.limit || self.reached {
+                return;
+            }
+        }
+    }
+}
+
+/// Whether every positive element of the cue (other than the root) matches episode `t` under
+/// one assignment (experimental `^until`), searching at most `limit` steps.
+pub fn cue_holds(db: &EpDB, lits: &[Lit], t: u64, limit: usize) -> bool {
+    let total = lits.iter().enumerate().filter(|(i, l)| *i != 0 && !l.is_neg).count();
+    let m = map_cue_goal(db, lits, t, limit, total);
+    m.score >= total
+}
+
+fn map_cue_goal(db: &EpDB, lits: &[Lit], t: u64, limit: usize, goal: usize) -> CueMap {
+    // the identifier variables, breadth first from the root
+    let root_sym = lits[0].val_sym;
+    let mut vars: Vec<u32> = vec![root_sym];
+    let mut k = 0;
+    while k < vars.len() {
+        let v = vars[k];
+        for (li, l) in lits.iter().enumerate() {
+            if li == 0 || l.is_neg || !l.val_is_id {
+                continue;
+            }
+            let pv = l.parents.first().map(|&pl| lits[pl].val_sym);
+            if pv == Some(v) && !vars.contains(&l.val_sym) {
+                vars.push(l.val_sym);
+            }
+        }
+        k += 1;
+    }
+    let pos_of = |s: u32| vars.iter().position(|&x| x == s);
+    let mut var_lits: Vec<Vec<usize>> = vec![vec![]; vars.len()];
+    let mut decided_at: Vec<Vec<usize>> = vec![vec![]; vars.len()];
+    let mut lit_vars: Vec<(usize, Option<usize>)> = vec![(0, None); lits.len()];
+    for (li, l) in lits.iter().enumerate() {
+        if li == 0 || l.is_neg {
+            continue;
+        }
+        let Some(pv) = l.parents.first().and_then(|&pl| pos_of(lits[pl].val_sym)) else { continue };
+        let ov = if l.val_is_id { pos_of(l.val_sym) } else { None };
+        if l.val_is_id && ov.is_none() {
+            continue;
+        }
+        lit_vars[li] = (pv, ov);
+        if let Some(o) = ov {
+            var_lits[o].push(li);
+        }
+        decided_at[pv.max(ov.unwrap_or(0))].push(li);
+    }
+    // the most each later position can still add
+    let mut rest = vec![0usize; vars.len() + 1];
+    for k in (0..vars.len()).rev() {
+        rest[k] = rest[k + 1] + decided_at[k].len();
+    }
+    let n = vars.len();
+    let mut m = MapSearch { db, t, lits, vars, var_lits, decided_at, lit_vars, asg: vec![None; n], used: FxSet::default(), best: None, ambiguous: false, steps: 0, limit, goal, reached: false };
+    m.asg[0] = Some(0);
+    m.used.insert(0);
+    // (the root is fixed: its own literals are decided first)
+    let g0 = m.gain(0);
+    m.dfs(1, g0, &rest);
+    let complete = m.steps < m.limit;
+    let (score, asg) = m.best.clone().unwrap_or((g0, m.asg.clone()));
+    let binds = m.vars.iter().zip(asg.iter()).skip(1).filter_map(|(&v, a)| a.map(|n| (v, n))).collect();
+    CueMap { binds, score, ambiguous: m.ambiguous, complete, steps: m.steps }
+}
+
 /// What a cue-based retrieval found.
 #[derive(Clone, Debug, Default)]
 pub struct QueryResult {
@@ -732,6 +1090,9 @@ pub struct Cue {
     pub sym_inc: FxMap<u32, u64>,
     pub perfect_card: i64,
     pub order: Vec<usize>,
+    /// Positive leaf literals that an episode must satisfy to be a candidate at all
+    /// (experimental `^require`; empty for an ordinary query).
+    pub required: Vec<usize>,
 }
 
 /// `epmem_process_query`'s interval walk.
@@ -757,7 +1118,7 @@ pub fn run_query(db: &EpDB, cue: Cue, prohib: &[i64], before: i64, after: i64, g
     w.add_uedge(Uedge { triple: root_t, is_id: true, ..Default::default() });
     let mut pr = prohib.to_vec();
     pr.sort();
-    let mut q = QState { w, cur: before2, after, prohib: pr, best: 0, best_score: 0.0, best_gm: false, best_card: 0, best_bind: vec![], changed: false };
+    let mut q = QState { w, cur: before2, after, prohib: pr, best: 0, best_score: 0.0, best_gm: false, best_card: 0, best_bind: vec![], changed: false, required: cue.required };
     let order = cue.order;
     let perfect_card = cue.perfect_card;
     // outer
@@ -923,6 +1284,10 @@ fn process_iv(q: &mut QState, vi: usize) {
 
 /// Score the episode beginning the current stretch (Soar's "new king" test).
 fn consider(gm: bool, order: &[usize], perfect_card: i64, q: &mut QState, next_ep: i64, mcv: bool) -> bool {
+    // `^require`: an episode that does not satisfy every required leaf is not a candidate
+    if !q.required.iter().all(|&li| !q.w.lits[li].mts.is_empty()) {
+        return false;
+    }
     if !(q.cur > next_ep && q.changed && (q.best == 0 || q.w.score > q.best_score || (gm && q.w.score == q.best_score && !q.best_gm))) {
         return false;
     }
@@ -941,7 +1306,8 @@ fn consider(gm: bool, order: &[usize], perfect_card: i64, q: &mut QState, next_e
         let found = if gm {
             let mut b = vec![];
             let mut bound = Bound::default();
-            if gmatch(&q.w, &ord, &mut b, &mut bound) {
+            let r = gmatch(&q.w, &ord, &mut b, &mut bound);
+            if r {
                 Some(b)
             } else {
                 None
@@ -1084,6 +1450,7 @@ impl EpDB {
         }
         db.time = u64::get(&ts, &mut i)?;
         db.next_node = u64::get(&ts, &mut i)?;
+        db.rebuild_index();
         Some(db)
     }
 }

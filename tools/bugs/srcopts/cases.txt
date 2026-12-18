@@ -1,0 +1,20 @@
+source -v rule2.soar
+source rule2.soar -v
+source -d rule2.soar
+source -a rule2.soar
+source -v -d rule2.soar
+source -x rule2.soar
+source rule2.soar extra
+source rule2.soar a b
+source
+source -a nest.soar
+source -v nest.soar
+source -c rule2.soar
+source badopt.soar
+source badopt2.soar
+source infile.soar
+source noarg.soar
+source many.soar
+source -a infile.soar
+source --verb rule2.soar
+source -av rule2.soar

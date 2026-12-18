@@ -263,6 +263,8 @@ impl Agent {
             }
             return Err("Too many arguments.".into());
         };
+        // (a later first load must not replace the store or the settings: `Cli::fresh`)
+        self.fresh = false;
         match op {
             'e' | 'd' => {
                 nargs(0, 0)?;

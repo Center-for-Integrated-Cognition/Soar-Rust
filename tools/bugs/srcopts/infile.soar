@@ -1,0 +1,2 @@
+source rule2.soar -v
+source -d sub/inner.soar extra

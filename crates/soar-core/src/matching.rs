@@ -678,6 +678,26 @@ pub mod reorder {
 
     pub const MAX_COST: u64 = 10000005;
 
+    /// (extension, with the Rete's value index: SOAR_RETE_VALUE_ORDER; `order_fast` only) A
+    /// condition `(<r> ^const <v>)` whose identifier is not bound and whose value is, is joined
+    /// through the value index, at one less than the cost of the condition it stands in for:
+    /// the cheapest other condition that would bind `<r>` as its value, when that one has a
+    /// variable attribute (64) or a declared multi-attribute of 8 or more (64 and up). It so
+    /// takes that condition's place in the order and goes ahead of nothing else. Without such
+    /// a condition it keeps Soar's cost (never first).
+    pub const VALUE_JOIN_MIN_BINDER: u64 = 64;
+    /// Whether the reorderer places value joins (process-wide; set by the environment
+    /// variables SOAR_RETE_VALUE_HASH and SOAR_RETE_VALUE_ORDER at the first use, or by the
+    /// `rete value-joins` command). It applies to rules loaded afterwards.
+    pub fn value_order() -> bool {
+        VALUE_ORDER.get_or_init(|| std::sync::atomic::AtomicBool::new(std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())).load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn set_value_order(on: bool) {
+        value_order();
+        VALUE_ORDER.get().unwrap().store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+    static VALUE_ORDER: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+
     pub fn term_bound(bound: &[IStr], t: &Term) -> bool {
         match t {
             Term::Sym(_) => true,
@@ -1115,12 +1135,43 @@ pub mod reorder {
         }
         let mut roots_on = !roots.is_empty();
         let tb = |bs: &[bool], t: u32| t & KC != 0 || bs[t as usize];
+        let vord = value_order();
+        // per condition: the cost it has as a value join (MAX_COST: none)
+        let mut vcost: Vec<u64> = vec![MAX_COST; items.len()];
+        if vord {
+            for k in 0..items.len() {
+                let c = &items[k];
+                if !(c.pos && c.simple && c.attr & KC != 0 && c.val & KC == 0 && c.val != dummy) {
+                    continue;
+                }
+                let Some(r) = c.id_eq else { continue };
+                if r & KC != 0 {
+                    continue;
+                }
+                let mut best = MAX_COST;
+                for (j, b) in items.iter().enumerate() {
+                    if j == k || !b.pos || !b.simple || b.val != r || b.id == r {
+                        continue;
+                    }
+                    // the binder's cost once its identifier is bound and its value is new
+                    let bc = if b.attr & KC != 0 { if b.attr_str { b.attr_multi * 8 } else { 8 } } else { 64 };
+                    if bc >= VALUE_JOIN_MIN_BINDER {
+                        best = best.min(bc - 1);
+                    }
+                }
+                vcost[k] = best;
+            }
+        }
+        let item_at = |c: &CItem| -> usize { (c as *const CItem as usize - items.as_ptr() as usize) / std::mem::size_of::<CItem>() };
         let cost = |bs: &[bool], ron: bool, c: &CItem| -> u64 {
             if !c.pos {
                 return if c.req.iter().all(|&v| bs[v as usize]) { 1 } else { MAX_COST };
             }
             if !ron && c.simple {
                 if !tb(bs, c.id) {
+                    if vord && c.val & KC == 0 && bs[c.val as usize] {
+                        return vcost[item_at(c)];
+                    }
                     return MAX_COST;
                 }
                 let r = if tb(bs, c.attr) { if c.attr_str { c.attr_multi } else { 1 } } else { 8 };

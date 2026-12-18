@@ -14,6 +14,9 @@ pub const TR_EPMEM: u32 = 1 << 20;
 #[derive(Clone, Debug)]
 pub struct EpParams {
     pub learning: bool,
+    /// Experimental `retrieval on`: commands are answered even when `learning` (storage) is off.
+    /// Default `with-learning` (Soar's behaviour: learning off turns episodic memory off).
+    pub retrieval_on: bool,
     pub database_file: bool,
     pub append: bool,
     pub path: String,
@@ -39,6 +42,7 @@ impl Default for EpParams {
     fn default() -> Self {
         EpParams {
             learning: false,
+            retrieval_on: false,
             database_file: false,
             append: false,
             path: String::new(),
@@ -88,6 +92,13 @@ pub struct EpInfo {
     pub last_cmd_count: u64,
     pub last_memory: u64,
     pub prefs: Vec<u32>,
+    /// The last episode reconstruction on this state: its stored nodes and their identifiers
+    /// (node 0 is the `^retrieved` header), the episode the structure shows and the header.
+    pub ids: FxMap<u64, Sym>,
+    pub struct_ep: u64,
+    pub hdr: Sym,
+    /// Whether the last command clearing kept that structure's `^retrieved` (for `^changes`).
+    pub prior_kept: bool,
 }
 
 /// Episodic memory's state in the agent.
@@ -126,7 +137,7 @@ fn al_set(v: &mut Vec<(usize, bool)>, k: usize, b: bool) {
 
 impl Kernel {
     pub fn ep_on(&self) -> bool {
-        cfg!(feature = "epmem") && self.ep.p.learning
+        cfg!(feature = "epmem") && (self.ep.p.learning || self.ep.p.retrieval_on)
     }
     fn ep_connected(&self) -> bool {
         cfg!(feature = "epmem") && self.ep.db.is_some()
@@ -351,6 +362,10 @@ impl Kernel {
                     d.last_cmd_time = 0;
                     d.last_cmd_count = 0;
                     d.last_memory = 0;
+                    d.ids.clear();
+                    d.struct_ep = 0;
+                    d.hdr = NIL;
+                    d.prior_kept = false;
                     std::mem::take(&mut d.prefs)
                 }
                 None => vec![],
@@ -376,7 +391,9 @@ impl Kernel {
         if !self.ep_on() {
             return;
         }
-        self.ep_consider_new_episode();
+        if self.ep.p.learning {
+            self.ep_consider_new_episode();
+        }
         self.ep_respond_to_cmd();
     }
 
@@ -631,17 +648,33 @@ impl Kernel {
 
     // ------------------------------------------------------------------ commands
 
-    /// `epmem_clear_result`.
-    fn ep_clear_result(&mut self, state: Sym) {
+    /// `epmem_clear_result`. With `keep_retrieved` (a `^changes` command follows), the
+    /// `^retrieved` element of the last reconstruction stays, so its structure stays in working
+    /// memory.
+    fn ep_clear_result(&mut self, state: Sym, keep_retrieved: bool) {
+        let s_ret = self.s_ep("retrieved");
+        let (result, hdr) = self.ep.info.get(&state).map(|d| (d.result, d.hdr)).unwrap_or((NIL, NIL));
+        let mut kept: Vec<u32> = vec![];
         loop {
             let p = match self.ep.info.get_mut(&state).and_then(|d| d.prefs.pop()) {
                 Some(p) => p,
                 None => break,
             };
+            if keep_retrieved && hdr != NIL {
+                let x = self.prefs.get(p);
+                if x.in_tm && x.id == result && x.attr == s_ret && x.value == hdr {
+                    kept.push(p);
+                    continue;
+                }
+            }
             if self.prefs.get(p).in_tm {
                 self.remove_pref_from_tm(p);
             }
             self.pref_remove_ref(p);
+        }
+        if let Some(d) = self.ep.info.get_mut(&state) {
+            d.prior_kept = !kept.is_empty();
+            d.prefs = kept;
         }
     }
 
@@ -663,6 +696,9 @@ impl Kernel {
             let mut queue: std::collections::VecDeque<Sym> = std::collections::VecDeque::new();
             queue.push_back(cmd);
             let mut newest = last_time;
+            // (experimental `^changes-root` points into a retrieved structure, which is not part
+            // of the command: it is not walked, so its changes do not re-issue the command)
+            let s_root = self.s_ep("changes-root");
             while let Some(parent) = queue.pop_front() {
                 if !seen.insert(parent) {
                     if cmds.is_none() {
@@ -679,7 +715,7 @@ impl Kernel {
                         newest = tt;
                     }
                     let v = self.wmes.get(w).val;
-                    if self.is_id(v) {
+                    if self.is_id(v) && !(parent == cmd && self.wmes.get(w).attr == s_root) {
                         queue.push_back(v);
                     }
                 }
@@ -696,7 +732,12 @@ impl Kernel {
             }
             let _ = last_count;
             if new_cue {
-                self.ep_clear_result(state);
+                // (experimental `^changes`: the last reconstruction is kept for the command)
+                let keep = wme_count > 0 && {
+                    let sc = self.s_ep("changes");
+                    cmds.as_deref().unwrap_or(&[]).iter().any(|&w| self.wmes.get(w).attr == sc)
+                };
+                self.ep_clear_result(state, keep);
                 do_wm_phase = true;
             }
             if new_cue && wme_count > 0 {
@@ -717,13 +758,24 @@ impl Kernel {
     }
 
     /// `_epmem_respond_to_cmd_parse` and the dispatch of `epmem_respond_to_cmd`.
+    // (the empty name keeps the positions of the names after it)
     fn ep_process_cmds(&mut self, state: Sym, cmds: &[u32]) -> bool {
-        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit"];
+        let names = ["retrieve", "next", "previous", "query", "neg-query", "before", "after", "prohibit", "require", "changes", "changes-root", "changes-exclude", "", "until", "max-steps"];
         let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
         let mut cue: Vec<u32> = vec![];
         let mut retrieve = 0u64;
         let (mut next, mut previous, mut query, mut negq) = (NIL, NIL, NIL, NIL);
         let mut prohibit: Vec<i64> = vec![];
+        // experimental: `^require <id>`, a node of the query cue whose subtree must match
+        let mut require: Vec<Sym> = vec![];
+        // experimental: `^changes update|only` on `^next`/`^previous`, with `^changes-root <id>`
+        // and `^changes-exclude <attr>`
+        let mut changes: u8 = 0;
+        let mut ch_root = NIL;
+        let mut ch_excl: Vec<Sym> = vec![];
+        // experimental: `^until <cond>` (and `^max-steps N`) with `^changes`
+        let mut until = NIL;
+        let mut max_steps: i64 = 0;
         let (mut before, mut after) = (0i64, 0i64);
         let mut good = true;
         let mut path = 0;
@@ -804,11 +856,60 @@ impl Kernel {
                     }
                     _ => good = false,
                 }
+            } else if a == ns[8] {
+                if vid && (path == 0 || path == 3) {
+                    if !require.contains(&v) {
+                        require.push(v);
+                    }
+                    path = 3;
+                } else {
+                    good = false;
+                }
+            } else if a == ns[9] {
+                let m = match self.syms.sym(v) {
+                    SSym::Str(x) if &**x == "update" => 1,
+                    SSym::Str(x) if &**x == "only" => 2,
+                    _ => 0,
+                };
+                if m == 0 || (changes != 0 && changes != m) {
+                    good = false;
+                } else {
+                    changes = m;
+                }
+            } else if a == ns[10] {
+                if vid && (ch_root == NIL || ch_root == v) {
+                    ch_root = v;
+                } else {
+                    good = false;
+                }
+            } else if a == ns[13] {
+                if vid && (until == NIL || until == v) {
+                    until = v;
+                } else {
+                    good = false;
+                }
+            } else if a == ns[14] {
+                match int {
+                    Some(i) if i > 0 && (max_steps == 0 || max_steps == i) => max_steps = i,
+                    _ => good = false,
+                }
+            } else if a == ns[11] {
+                if !vid && !ch_excl.contains(&v) {
+                    ch_excl.push(v);
+                } else if vid {
+                    good = false;
+                }
             } else {
                 good = false;
             }
         }
         if (path == 3 && query == NIL) || path == 0 {
+            good = false;
+        }
+        if (changes != 0 && path != 2) || (changes == 0 && (ch_root != NIL || !ch_excl.is_empty() || until != NIL)) {
+            good = false;
+        }
+        if max_steps != 0 && until == NIL {
             good = false;
         }
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
@@ -819,6 +920,16 @@ impl Kernel {
                 1 => {
                     self.ep_install_memory(state, retrieve, &mut meta, &mut retr, None);
                     self.ep.st.retrievals += 1;
+                }
+                2 if changes != 0 => {
+                    if next != NIL {
+                        self.ep.st.nexts += 1;
+                    } else {
+                        self.ep.st.prevs += 1;
+                    }
+                    let cmd_sym = if next != NIL { next } else { previous };
+                    let ms = if max_steps > 0 { max_steps as u64 } else { 100 };
+                    self.ep_changes(state, next != NIL, changes == 1, cmd_sym, ch_root, &ch_excl, until, ms, &mut cue, &mut meta, &mut retr);
                 }
                 2 => {
                     let last = self.ep.info.get(&state).map(|d| d.last_memory).unwrap_or(0);
@@ -837,7 +948,7 @@ impl Kernel {
                     meta.push((result, s, if next != NIL { next } else { previous }));
                 }
                 _ => {
-                    self.ep_process_query(state, query, negq, &prohibit, before, after, &mut cue, &mut meta, &mut retr);
+                    self.ep_process_query(state, query, negq, &prohibit, &require, before, after, &mut cue, &mut meta, &mut retr);
                     self.ep.st.queries += 1;
                 }
             }
@@ -1011,6 +1122,248 @@ impl Kernel {
             }
         }
         self.ep.st.ncb_wmes = n;
+        if let Some(d) = self.ep.info.get_mut(&state) {
+            d.ids = ids;
+            d.struct_ep = t;
+            d.hdr = hdr;
+        }
+    }
+
+    /// Experimental `^next`/`^previous` with `^changes update|only`: the changes between the
+    /// episode the last reconstruction stepped to and the next (or previous) one, read from the
+    /// store's time index, in the identifiers of that reconstruction. With `update` the kept
+    /// structure is changed in place to the new episode (the changes are then those from the
+    /// episode it shows); with `only` it is left as it is.
+    #[allow(clippy::too_many_arguments)]
+    fn ep_changes(&mut self, state: Sym, forward: bool, update: bool, cmd_sym: Sym, root: Sym, excl: &[Sym], until: Sym, max_steps: u64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+        let (result, last, struct_ep, hdr, kept) = match self.ep.info.get(&state) {
+            Some(d) => (d.result, d.last_memory, d.struct_ep, d.hdr, d.prior_kept),
+            None => return,
+        };
+        let s_fail = self.s_ep("failure");
+        if !kept || hdr == NIL || last == 0 {
+            let r = self.s_ep("no-prior-retrieval");
+            meta.push((result, s_fail, r));
+            return;
+        }
+        let to = if until == NIL {
+            let to = if forward { last + 1 } else { last.saturating_sub(1) };
+            if !self.ep.db.as_ref().unwrap().valid_ep(to as i64) {
+                let r = self.s_ep("no-memory");
+                meta.push((result, s_fail, r));
+                return;
+            }
+            to
+        } else {
+            // `^until`: the first episode, stepping from the last one, in which the condition
+            // (a cue rooted at the top state; every element must match) holds
+            let lits = self.ep_cue_lits(until, cue_w);
+            let db = self.ep.db.as_ref().unwrap();
+            let mut found = 0u64;
+            for k in 1..=max_steps {
+                let t = if forward { last + k } else if last > k { last - k } else { break };
+                if !db.valid_ep(t as i64) {
+                    break;
+                }
+                if crate::epmem::cue_holds(db, &lits, t, crate::epmem::UNTIL_SEARCH_LIMIT) {
+                    found = t;
+                    break;
+                }
+            }
+            if found == 0 {
+                let r = self.s_ep("until-not-found");
+                meta.push((result, s_fail, r));
+                return;
+            }
+            found
+        };
+        let from = if update { struct_ep } else { last };
+        let mut ids = self.ep.info.get(&state).map(|d| d.ids.clone()).unwrap_or_default();
+        // the reported part: below ^changes-root (in either episode), without excluded attributes
+        let scope: Option<FxSet<u64>> = if root != NIL {
+            let Some((&n, _)) = ids.iter().find(|(_, &y)| y == root) else {
+                let (a, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
+                meta.push((result, a, b));
+                return;
+            };
+            let db = self.ep.db.as_ref().unwrap();
+            // (each episode walked separately: a shared visited set would stop the second walk)
+            let mut set: FxSet<u64> = fx::set();
+            db.reachable(n, from, &mut set);
+            let mut set2: FxSet<u64> = fx::set();
+            db.reachable(n, to, &mut set2);
+            set.extend(set2);
+            Some(set)
+        } else {
+            None
+        };
+        let excl_h: Vec<u32> = excl.iter().map(|&x| {
+            let v = self.syms.sym(x).clone();
+            self.ep.db.as_ref().unwrap().hash_get(&v)
+        }).collect();
+        // (parent, attr, value, value is a node, added)
+        let mut all: Vec<(u64, u32, u64, bool, bool)> = vec![];
+        {
+            let db = self.ep.db.as_ref().unwrap();
+            let (ca, cr, ia, ir) = db.diff(from, to);
+            let cv = |k: usize| match db.wcs[k].child { EVal::Const(h) => h as u64, EVal::Node(n) => n };
+            let iv = |k: usize| match db.wis[k].child { EVal::Node(n) => n, EVal::Const(h) => h as u64 };
+            for k in cr {
+                all.push((db.wcs[k].parent, db.wcs[k].attr, cv(k), false, false));
+            }
+            for k in ir {
+                all.push((db.wis[k].parent, db.wis[k].attr, iv(k), true, false));
+            }
+            for k in ca {
+                all.push((db.wcs[k].parent, db.wcs[k].attr, cv(k), false, true));
+            }
+            for k in ia {
+                all.push((db.wis[k].parent, db.wis[k].attr, iv(k), true, true));
+            }
+        }
+        let lvl = self.level(result);
+        let attr_sym = |k: &mut Kernel, a: u32| -> Sym {
+            let x = k.ep.db.as_ref().unwrap().rhash(a).clone();
+            k.syms.intern(&x)
+        };
+        // the identifier of a node: the reconstruction's, or a new one
+        let node_sym = |k: &mut Kernel, ids: &mut FxMap<u64, Sym>, n: u64, a: u32| -> Sym {
+            if let Some(&y) = ids.get(&n) {
+                return y;
+            }
+            let letter = match k.ep.db.as_ref().unwrap().rhash(a) {
+                SSym::Str(t) => t.bytes().next().unwrap_or(b'E').to_ascii_uppercase(),
+                _ => b'E',
+            };
+            let y = k.make_id(letter, lvl);
+            ids.insert(n, y);
+            y
+        };
+        let val_sym = |k: &mut Kernel, ids: &mut FxMap<u64, Sym>, v: u64, is_node: bool, a: u32| -> Sym {
+            if is_node {
+                node_sym(k, ids, v, a)
+            } else {
+                let x = k.ep.db.as_ref().unwrap().rhash(v as u32).clone();
+                k.syms.intern(&x)
+            }
+        };
+        // update: the kept structure is changed to the new episode (all changes, unfiltered)
+        if update {
+            for &(p, a, v, is_node, added) in &all {
+                if added {
+                    continue;
+                }
+                let Some(&ps) = ids.get(&p) else { continue };
+                let vs = if is_node {
+                    match ids.get(&v) {
+                        Some(&y) => y,
+                        None => continue,
+                    }
+                } else {
+                    val_sym(self, &mut ids, v, false, a)
+                };
+                let asym = attr_sym(self, a);
+                let sl = self.find_slot(ps, asym);
+                if sl == NIL {
+                    continue;
+                }
+                let ws = self.wl_vec(&self.slots.get(sl).wmes);
+                for w in ws {
+                    if self.wmes.get(w).val == vs {
+                        let pr = self.wmes.get(w).pref;
+                        if pr != NIL && self.prefs.get(pr).in_tm {
+                            self.remove_pref_from_tm(pr);
+                        }
+                    }
+                }
+            }
+            // parents first, so a new object's identifier is made from its own attribute
+            let mut adds: Vec<&(u64, u32, u64, bool, bool)> = all.iter().filter(|x| x.4).collect();
+            adds.sort_by_key(|x| (!x.3, x.0));
+            for &&(p, a, v, is_node, _) in &adds {
+                if is_node {
+                    node_sym(self, &mut ids, v, a);
+                }
+                let _ = p;
+            }
+            for &(p, a, v, is_node, added) in &all {
+                if !added {
+                    continue;
+                }
+                let ps = node_sym(self, &mut ids, p, a);
+                let asym = attr_sym(self, a);
+                let vs = val_sym(self, &mut ids, v, is_node, a);
+                retr.push((ps, asym, vs));
+            }
+        }
+        // the report
+        let rep: Vec<(u64, u32, u64, bool, bool)> = all
+            .iter()
+            .copied()
+            .filter(|x| !excl_h.contains(&x.1) && scope.as_ref().map(|s| s.contains(&x.0)).unwrap_or(true))
+            .collect();
+        let names = ["changes", "from-episode", "to-episode", "added", "removed", "changed", "id", "attribute", "value", "old", "new"];
+        let ns: Vec<Sym> = names.iter().map(|n| self.s_ep(n)).collect();
+        let c = self.make_id(b'C', lvl);
+        meta.push((result, ns[0], c));
+        let f = self.syms.intern(&SSym::int(from as i128));
+        meta.push((c, ns[1], f));
+        let tt = self.syms.intern(&SSym::int(to as i128));
+        meta.push((c, ns[2], tt));
+        // one removal and one addition of the same (id, attribute): reported once as ^changed
+        let mut groups: Vec<((u64, u32), usize, usize)> = vec![];
+        for x in &rep {
+            match groups.iter_mut().find(|g| g.0 == (x.0, x.1)) {
+                Some(g) => {
+                    if x.4 { g.2 += 1 } else { g.1 += 1 }
+                }
+                None => groups.push(((x.0, x.1), usize::from(!x.4), usize::from(x.4))),
+            }
+        }
+        let paired = |p: u64, a: u32| groups.iter().any(|g| g.0 == (p, a) && g.1 == 1 && g.2 == 1);
+        let mut done: Vec<(u64, u32)> = vec![];
+        for &(p, a, v, is_node, added) in &rep {
+            let ps = node_sym(self, &mut ids, p, a);
+            let asym = attr_sym(self, a);
+            let vs = val_sym(self, &mut ids, v, is_node, a);
+            let e = self.make_id(b'C', lvl);
+            if paired(p, a) {
+                if done.contains(&(p, a)) {
+                    continue;
+                }
+                done.push((p, a));
+                let (old, new) = {
+                    let o = rep.iter().find(|x| (x.0, x.1) == (p, a) && !x.4).copied().unwrap();
+                    let n = rep.iter().find(|x| (x.0, x.1) == (p, a) && x.4).copied().unwrap();
+                    (o, n)
+                };
+                let os = val_sym(self, &mut ids, old.2, old.3, a);
+                let nsy = val_sym(self, &mut ids, new.2, new.3, a);
+                meta.push((c, ns[5], e));
+                meta.push((e, ns[6], ps));
+                meta.push((e, ns[7], asym));
+                meta.push((e, ns[9], os));
+                meta.push((e, ns[10], nsy));
+                continue;
+            }
+            meta.push((c, if added { ns[3] } else { ns[4] }, e));
+            meta.push((e, ns[6], ps));
+            meta.push((e, ns[7], asym));
+            meta.push((e, ns[8], vs));
+        }
+        let (s_mid, s_pid, s_suc) = (self.s_ep("memory-id"), self.s_ep("present-id"), self.s_ep("success"));
+        meta.push((result, s_mid, tt));
+        let now = self.ep.db.as_ref().unwrap().time;
+        let nm = self.syms.intern(&SSym::int(now as i128));
+        meta.push((result, s_pid, nm));
+        meta.push((result, s_suc, cmd_sym));
+        if let Some(d) = self.ep.info.get_mut(&state) {
+            d.last_memory = to;
+            d.ids = ids;
+            if update {
+                d.struct_ep = to;
+            }
+        }
     }
 
     fn smem_lti_exists(&self, lti: u64) -> bool {
@@ -1077,9 +1430,32 @@ impl Kernel {
         Some(idx)
     }
 
+    /// The literals of a positive cue rooted at `root` (literal 0 the root), for `^until`.
+    fn ep_cue_lits(&mut self, root: Sym, cue_w: &mut Vec<u32>) -> Vec<Lit> {
+        let r = Lit { id_sym: None, val_sym: root, val_is_id: true, is_leaf: false, attr: None, child: Some(EVal::Node(0)), is_neg: false, weight: 0.0, ..Default::default() };
+        let mut lits = vec![r];
+        let mut cache: Vec<(u32, usize)> = vec![];
+        let mut leaves: Vec<usize> = vec![];
+        let mut sym_inc: FxMap<u32, u64> = FxMap::default();
+        let mut dfs: Vec<usize> = vec![];
+        let mut visiting: Vec<Sym> = vec![root];
+        let (p0, n0) = (self.ep.st.qry_pos, self.ep.st.qry_neg);
+        for w in self.ep_augs(root) {
+            if let Some(c) = self.ep_build_dnf(w, &mut lits, &mut cache, &mut leaves, &mut sym_inc, &mut dfs, false, &mut visiting, cue_w) {
+                lits[c].id_sym = Some(root);
+                crate::epmem::sorted_insert(&mut lits[c].parents, 0);
+                crate::epmem::sorted_insert(&mut lits[0].children, c);
+            }
+        }
+        // (the query statistics are not this check's)
+        self.ep.st.qry_pos = p0;
+        self.ep.st.qry_neg = n0;
+        lits
+    }
+
     /// `epmem_process_query`.
     #[allow(clippy::too_many_arguments)]
-    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
         if pos == NIL || (before != 0 && after != 0 && before <= after) {
             let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
@@ -1124,7 +1500,31 @@ impl Kernel {
         };
         let n_leaves = leaves.len();
         let lit_val: Vec<(bool, u32)> = lits.iter().map(|l| (l.val_is_id, l.val_sym)).collect();
-        let cue = Cue { lits, sym_inc, perfect_card, order };
+        // `^require`: the positive leaves at or below each required node of the positive cue
+        let mut required: Vec<usize> = vec![];
+        for &r in require {
+            let mut stack: Vec<usize> = if r == pos {
+                vec![0]
+            } else {
+                (0..lits.len()).filter(|&i| lits[i].val_is_id && lits[i].val_sym == r && !lits[i].is_neg).collect()
+            };
+            if stack.is_empty() {
+                // not a node of the query cue
+                let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
+                meta.push((result, s, b));
+                return;
+            }
+            while let Some(i) = stack.pop() {
+                if lits[i].is_leaf {
+                    if !lits[i].is_neg && i != 0 && !required.contains(&i) {
+                        required.push(i);
+                    }
+                } else {
+                    stack.extend(lits[i].children.iter().copied());
+                }
+            }
+        }
+        let cue = Cue { lits, sym_inc, perfect_card, order, required };
         let mut tr: Vec<String> = vec![];
         let trace = self.ep_trace_on();
         let r = crate::epmem::run_query(self.ep.db.as_ref().unwrap(), cue, prohibit, before, after, self.ep.p.graph_match, self.ep.p.gm_order == 2, if trace { Some(&mut tr) } else { None });
@@ -1223,5 +1623,6 @@ fn reopen(mut db: EpDB) -> EpDB {
         }
         e.maxed = true;
     }
+    db.rebuild_index();
     db
 }

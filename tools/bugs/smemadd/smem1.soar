@@ -1,0 +1,4 @@
+smem --set learning on
+smem --add {
+   (@1 ^name first)
+}

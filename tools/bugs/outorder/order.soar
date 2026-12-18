@@ -1,0 +1,45 @@
+sp {first*rule
+   (state <s> ^superstate nil ^io.output-link <ol>)
+-->
+   (<ol> ^report <r>)
+   (<r> ^name drone ^x 10 ^y 20)}
+sp {second*rule
+   (state <s> ^superstate nil ^io.output-link.report <r>)
+-->
+   (<r> ^speed 100 ^heading 180)}
+# nested structure, a multi-valued slot, a second command, later additions and a removal
+sp {third*rule
+   (state <s> ^superstate nil ^io.output-link <ol>)
+-->
+   (<ol> ^move <m> ^log done)
+   (<m> ^where <w> ^tag a ^tag b ^tag c ^when 3)
+   (<w> ^lat 1.5 ^lon 2.5 ^name |home port|)}
+sp {fourth*rule
+   (state <s> ^superstate nil ^io.output-link.move <m>)
+   (<m> ^where <w>)
+-->
+   (<m> ^tag d ^extra <e>)
+   (<e> ^k 1)
+   (<w> ^alt 7)}
+sp {fifth*rule
+   (state <s> ^superstate nil ^io.output-link <ol>)
+   (<ol> ^move.extra <e>)
+-->
+   (<s> ^operator <o> +) (<o> ^name drop)}
+sp {apply*drop
+   (state <s> ^operator.name drop ^io.output-link <ol>)
+   (<ol> ^report <r> ^log done)
+   (<r> ^x 10)
+-->
+   (<r> ^x 10 - ^z 30)
+   (<ol> ^log done - ^log later)}
+sp {apply*drop*more
+   (state <s> ^operator.name drop ^io.output-link <ol>)
+-->
+   (<ol> ^late <l>)
+   (<l> ^a 1 ^b 2 ^sub <q>)
+   (<q> ^c 3)}
+sp {elab*late
+   (state <s> ^superstate nil ^io.output-link.late <l>)
+-->
+   (<l> ^d 4)}

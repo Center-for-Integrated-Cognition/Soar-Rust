@@ -609,6 +609,15 @@ impl Kernel {
         if from == NIL {
             return;
         }
+        if self.fast_levels != 0 {
+            let d = self.idm(to);
+            if d.hint == NIL {
+                d.hint = from;
+                d.hint_n = 1;
+            } else if d.hint == from {
+                d.hint_n += 1;
+            }
+        }
         let (fp, tp) = (self.idd(from).promotion_level, self.idd(to).promotion_level);
         if fp == tp {
             return;
@@ -720,6 +729,12 @@ impl Kernel {
         {
             let d = self.idm(to);
             d.link_count = d.link_count.saturating_sub(1);
+            if from != NIL && d.hint == from {
+                d.hint_n = d.hint_n.saturating_sub(1);
+                if d.hint_n == 0 {
+                    d.hint = NIL;
+                }
+            }
         }
         match self.link_mode {
             LinkMode::JustCount => return,
@@ -903,6 +918,33 @@ impl Kernel {
         if self.ids_with_unknown_level.is_empty() {
             return;
         }
+        // (extension, `fast_levels`: with one goal, an identifier whose chain of recorded
+        // linkers leads to the goal is still reachable, and so is all it links to: it needs no
+        // marking. Often that is every identifier, and nothing is walked at all.)
+        let one_goal = self.top_goal != NIL && self.idd(self.top_goal).lower_goal == NIL;
+        let mut proven: Vec<Sym> = vec![];
+        if self.fast_levels != 0 && one_goal {
+            let mut dc = self.ids_with_unknown_level.first;
+            while dc != NIL {
+                let next = self.ids.get(dc).ul_link.next;
+                let id = self.id_sym(dc);
+                if self.hint_reaches_goal(id) {
+                    if self.fast_levels == 2 {
+                        proven.push(id);
+                    } else {
+                        self.ul_remove(id);
+                    }
+                }
+                dc = next;
+            }
+            self.fast_levels_phases += 1;
+            if self.ids_with_unknown_level.is_empty() {
+                self.fast_levels_skipped += 1;
+            }
+            if self.ids_with_unknown_level.is_empty() {
+                return;
+            }
+        }
         self.highest_level_anything_could_fall_from = LOWEST_POSSIBLE_GOAL_LEVEL;
         self.lowest_level_anything_could_fall_to = -1;
         self.mark_tc = self.new_tc();
@@ -913,18 +955,53 @@ impl Kernel {
             self.mark_id_and_tc_as_unknown_level(id);
             dc = self.ids.get(dc).ul_link.next;
         }
-        let mut g = self.top_goal;
-        while g != NIL {
-            let gl = self.level(g);
-            if gl > self.lowest_level_anything_could_fall_to {
-                break;
+        // (extension, `fast_levels`: with one goal, the identifiers still reachable are found
+        // inside the marked set, without the walk over all of working memory)
+        let fast = if self.fast_levels != 0 && one_goal { Some(self.fast_reached()) } else { None };
+        if self.fast_levels != 2 {
+            if let Some(reached) = &fast {
+                let wl = self.level(self.top_goal);
+                for &id in reached {
+                    self.ul_remove(id);
+                    let d = self.idm(id);
+                    d.level = wl;
+                    d.promotion_level = wl;
+                }
             }
-            if gl >= self.highest_level_anything_could_fall_from {
-                self.walk_level = gl;
-                self.walk_tc = self.new_tc();
-                self.walk_and_update_levels(g);
+        }
+        if fast.is_none() || self.fast_levels == 2 {
+            let mut g = self.top_goal;
+            while g != NIL {
+                let gl = self.level(g);
+                if gl > self.lowest_level_anything_could_fall_to {
+                    break;
+                }
+                if gl >= self.highest_level_anything_could_fall_from {
+                    self.walk_level = gl;
+                    self.walk_tc = self.new_tc();
+                    self.walk_and_update_levels(g);
+                }
+                g = self.idd(g).lower_goal;
             }
-            g = self.idd(g).lower_goal;
+            // (`fast_levels` 2: Soar's walk decides; the fast result is compared with it)
+            if let Some(reached) = &fast {
+                let bad = reached.iter().filter(|&&id| self.idd(id).ul != UL_NONE).count();
+                let mut left = 0usize;
+                let mut dc = self.ids_with_unknown_level.first;
+                while dc != NIL {
+                    left += 1;
+                    dc = self.ids.get(dc).ul_link.next;
+                }
+                let bad_proof = proven.iter().filter(|&&id| self.idd(id).ul != UL_NONE).count();
+                if bad_proof != 0 {
+                    self.fast_levels_mismatch += 1;
+                    eprintln!("fast_levels mismatch: {} identifiers proven reachable by their linkers, not reached by Soar", bad_proof);
+                }
+                if bad != 0 || left + reached.len() != self.fast_marked {
+                    self.fast_levels_mismatch += 1;
+                    eprintln!("fast_levels mismatch: marked {} fast-reached {} of which Soar did not reach {}; Soar left {}", self.fast_marked, reached.len(), bad, left);
+                }
+            }
         }
         self.link_mode = LinkMode::JustCount;
         while self.ids_with_unknown_level.first != NIL {
@@ -934,6 +1011,139 @@ impl Kernel {
             self.garbage_collect_id(id);
         }
         self.link_mode = LinkMode::Normally;
+    }
+
+    /// The identifiers one identifier links to, as `link_count` counts them: the value and
+    /// attribute of each of its elements (acceptable-preference elements included) and the
+    /// value, attribute and (binary) referent of each of its preferences.
+    fn links_from(&self, id: Sym, out: &mut Vec<Sym>) {
+        let d = self.idd(id);
+        let lists = [d.input_wmes.first, d.impasse_wmes.first];
+        for mut w in lists {
+            while w != NIL {
+                let x = self.wmes.get(w);
+                out.push(x.val);
+                out.push(x.attr);
+                w = x.slink.next;
+            }
+        }
+        let mut sl = d.slots.first;
+        while sl != NIL {
+            let sx = self.slots.get(sl);
+            for mut w in [sx.wmes.first, sx.acc_wmes.first] {
+                while w != NIL {
+                    let x = self.wmes.get(w);
+                    out.push(x.val);
+                    out.push(x.attr);
+                    w = x.slink.next;
+                }
+            }
+            let mut p = sx.all_prefs.first;
+            while p != NIL {
+                let x = self.prefs.get(p);
+                out.push(x.value);
+                out.push(x.attr);
+                if pref_is_binary(x.ty) {
+                    out.push(x.referent);
+                }
+                p = x.aslink.next;
+            }
+            sl = sx.link.next;
+        }
+    }
+
+    /// (extension) Whether the chain of recorded linkers from an identifier leads to a goal.
+    /// Each recorded linker has a link to the identifier now (`post_link_removal` clears the
+    /// record when a link from it goes), so such a chain is a path from the goal.
+    fn hint_reaches_goal(&self, id: Sym) -> bool {
+        let mut cur = id;
+        for _ in 0..64 {
+            if self.syms.get(cur).goal {
+                return true;
+            }
+            cur = self.idd(cur).hint;
+            if cur == NIL {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// (extension) Of the identifiers marked as of unknown level, those still reachable, when
+    /// there is one goal. Every identifier outside the marked set is reachable (the marked set
+    /// is closed under links, so nothing outside depends on it). A marked identifier is
+    /// therefore reachable if it is the goal, if it has a link that does not come from a
+    /// marked identifier (its `link_count` exceeds the links counted from inside), or if a
+    /// reachable marked identifier links to it. The cost is the size of the marked set.
+    fn fast_reached(&mut self) -> Vec<Sym> {
+        use super::fx::FxMap;
+        let mut marked: Vec<Sym> = vec![];
+        let mut dc = self.ids_with_unknown_level.first;
+        while dc != NIL {
+            marked.push(self.id_sym(dc));
+            dc = self.ids.get(dc).ul_link.next;
+        }
+        self.fast_marked = marked.len();
+        let mut inside: FxMap<Sym, u64> = FxMap::default();
+        for &u in &marked {
+            inside.insert(u, 0);
+        }
+        let mut buf = vec![];
+        for &u in &marked {
+            buf.clear();
+            self.links_from(u, &mut buf);
+            for &x in &buf {
+                if !self.is_id(x) || self.syms.get(x).goal || self.idd(x).isa_impasse {
+                    continue;
+                }
+                if let Some(c) = inside.get_mut(&x) {
+                    *c += 1;
+                }
+            }
+        }
+        let mut stack: Vec<Sym> = vec![];
+        for &u in &marked {
+            let entry = if self.syms.get(u).goal {
+                true
+            } else if self.idd(u).isa_impasse {
+                false
+            } else {
+                self.idd(u).link_count > inside[&u]
+            };
+            if entry {
+                stack.push(u);
+            }
+        }
+        let mut reached: Vec<Sym> = vec![];
+        // (the count map doubles as the visited set: an entry is taken out when reached)
+        while let Some(u) = stack.pop() {
+            if inside.remove(&u).is_none() {
+                continue;
+            }
+            reached.push(u);
+            buf.clear();
+            self.links_from(u, &mut buf);
+            let mut sl = self.idd(u).slots.first;
+            while sl != NIL {
+                let sx = self.slots.get(sl);
+                if sx.impasse_id != NIL {
+                    buf.push(sx.impasse_id);
+                }
+                sl = sx.link.next;
+            }
+            for &x in &buf {
+                if self.is_id(x) && inside.contains_key(&x) {
+                    stack.push(x);
+                    // (a recorded linker for the next time)
+                    if self.idd(x).hint == NIL && !self.syms.get(x).goal && !self.idd(x).isa_impasse {
+                        // (one link is known; a second removal from `u` clears it early: safe)
+                        self.idm(x).hint = u;
+                        self.idm(x).hint_n = 1;
+                    }
+                }
+            }
+        }
+        reached
     }
 
     /// `do_buffered_link_changes`.

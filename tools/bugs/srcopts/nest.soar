@@ -1,0 +1,4 @@
+sp {n*a (state <s> ^superstate nil) --> (<s> ^na 1)}
+source -v sub/inner.soar
+sp {n*b (state <s> ^superstate nil) --> (<s> ^nb 1)}
+sp {rule*one (state <s> ^superstate nil) --> (<s> ^one 2)}

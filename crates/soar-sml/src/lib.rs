@@ -73,6 +73,12 @@ struct Slot {
     out_tags: BTreeMap<u64, bool>,
     last_run_result: i64,
     on_run_list: bool,
+    /// `AgentSML::HasCompletedOutputPhase` / `HasGeneratedOutput`, in a run of every agent.
+    completed_output: bool,
+    generated_output: bool,
+    /// `AgentSML::m_OutputCounter` and `m_InitialRunCount`.
+    init_out: u64,
+    init_run: u64,
 }
 
 #[derive(Default)]
@@ -86,6 +92,9 @@ struct Core {
     shutdown: bool,
     next_seq: usize,
     interrupt_rate: u64,
+    /// A run of every agent (`RunScheduler` with more than one agent): the system and
+    /// update-world events are the scheduler's, not each agent's.
+    multi: bool,
 }
 
 /// The kernel: shared state, the message queue, and messages put back while waiting.
@@ -151,6 +160,14 @@ impl Kernel {
         while !self.core.borrow().shutdown {
             let Some(inc) = self.next() else { break };
             self.handle(inc, None);
+        }
+    }
+
+    /// `KernelSML::ReceiveAllMessages` during a run: handle what clients sent meanwhile (a
+    /// stop, a print), without waiting.
+    fn pump(&self, mut act: Option<&mut Act>) {
+        while let Ok(inc) = self.rx.try_recv() {
+            self.handle(inc, act.as_deref_mut());
         }
     }
 
@@ -331,6 +348,9 @@ impl Kernel {
         let io = IoCell::shared();
         let mut cli = Box::new(Cli::new());
         cli.attach_io(io.clone());
+        cli.agent_name = name.to_string();
+        // (every agent of the process draws from one random generator, as 9.6.6's gSoarRand)
+        cli.k.rstate.rng.join_process();
         let k = self.clone();
         let nm = name.to_string();
         cli.run_hook = Some(Box::new(move |cli: &mut Cli, e: RunEv| {
@@ -350,6 +370,10 @@ impl Kernel {
             out_tags: BTreeMap::new(),
             last_run_result: 3,
             on_run_list: false,
+            completed_output: false,
+            generated_output: false,
+            init_out: 0,
+            init_run: 0,
         });
         self.agent_event(name, "after-agent-created", None);
     }
@@ -473,10 +497,14 @@ impl Kernel {
         match e {
             RunEv::Start => {
                 self.core.borrow_mut().running = true;
-                if let Some(s) = self.core.borrow_mut().agents.iter_mut().find(|s| s.name == a.name) {
-                    s.on_run_list = true;
+                if !self.core.borrow().multi {
+                    if let Some(s) = self.core.borrow_mut().agents.iter_mut().find(|s| s.name == a.name) {
+                        s.on_run_list = true;
+                    }
                 }
-                self.system_event("system-start", Some(a));
+                if !self.core.borrow().multi {
+                    self.system_event("system-start", Some(a));
+                }
                 self.run_event(a, "before-run-starts", a.cli.pos() as u8);
                 self.run_event(a, "before-running", a.cli.pos() as u8);
             }
@@ -484,6 +512,11 @@ impl Kernel {
                 self.system_event("interrupt-check", Some(a));
             }
             RunEv::BeforePhase(p) => {
+                // (the scheduler reads the clients' messages at each step; with several agents
+                // `run_sched` does it)
+                if !self.core.borrow().multi {
+                    self.pump(Some(a));
+                }
                 self.run_event(a, &format!("before-{}-phase", phase_name(p)), p);
                 if p == 0 {
                     self.run_event(a, "before-decision-cycle", p);
@@ -497,9 +530,19 @@ impl Kernel {
                 self.flush_xml(a);
                 self.flush_prints(a);
                 self.run_event(a, "after-decision-cycle", 4);
-                self.update_event("after-all-output-phases", Some(a));
-                if changed {
-                    self.update_event("after-all-generated-output", Some(a));
+                if self.core.borrow().multi {
+                    // (the scheduler fires the update-world events once every agent's output
+                    // phase is done: `TestForFiringUpdateWorldEvents`)
+                    let og = a.cli.out_gen;
+                    if let Some(s) = self.core.borrow_mut().agents.iter_mut().find(|s| s.name == a.name) {
+                        s.completed_output = true;
+                        s.generated_output |= og != s.init_out;
+                    }
+                } else {
+                    self.update_event("after-all-output-phases", Some(a));
+                    if changed {
+                        self.update_event("after-all-generated-output", Some(a));
+                    }
                 }
             }
             RunEv::End => {
@@ -537,8 +580,10 @@ impl Kernel {
                 self.flush_prints(a);
             }
             RunEv::Stop => {
-                self.core.borrow_mut().running = false;
-                self.system_event("system-stop", Some(a));
+                if !self.core.borrow().multi {
+                    self.core.borrow_mut().running = false;
+                    self.system_event("system-stop", Some(a));
+                }
             }
         }
         if self.core.borrow().shutdown {
@@ -574,10 +619,25 @@ impl Kernel {
                 cmd.kids.push(el);
             }
         };
+        // (an element the client made goes with the client's own timetag, as
+        // `OutputListener::CreateTagIOWme` sends `GetClientTimetag`: the client knows it already)
+        let client_tag: HashMap<u64, String> = match a.cli.io.as_ref() {
+            Some(io) => {
+                let b = io.borrow();
+                slot.tags.iter().filter_map(|(t, h)| b.wmes.get(h).map(|tt| (*tt, t.clone()))).collect()
+            }
+            None => HashMap::new(),
+        };
+        let retag = |tt: u64, mut el: XEl| -> XEl {
+            if let Some(t) = client_tag.get(&tt) {
+                el.attrs.insert("tag".into(), t.clone());
+            }
+            el
+        };
         for (tt, el) in order {
-            add(tt, el, &mut cmd, &mut slot.out_tags);
+            add(tt, retag(tt, el), &mut cmd, &mut slot.out_tags);
         }
-        add(link_tt, link_el, &mut cmd, &mut slot.out_tags);
+        add(link_tt, retag(link_tt, link_el), &mut cmd, &mut slot.out_tags);
         let gone: Vec<u64> = slot.out_tags.iter().filter(|(_, v)| !**v).map(|(k, _)| *k).collect();
         for t in gone {
             slot.out_tags.remove(&t);
@@ -923,6 +983,11 @@ impl Kernel {
             // which here is the one agent the command names)
             let me = toks.iter().skip(1).any(|t| *t == "--self" || (t.starts_with('-') && !t.starts_with("--") && t.contains('s')));
             self.core.borrow_mut().run_flags = if me { 1 } else { 2 };
+            // (with several agents, the run scheduler: a plain run runs every agent in the
+            // kernel, `ScheduleAllAgentsToRun`)
+            if self.core.borrow().agents.len() > 1 {
+                return self.run_sched(agent, line, act);
+            }
         }
         let r = self.with_cli(agent, act, |k, cli, _| {
             cli.xml_on = k.listening(agent, "xml-trace-output");
@@ -953,6 +1018,305 @@ impl Kernel {
             (r, err)
         });
         r.unwrap_or_else(|| (format!("Could not find an agent with name: {}", agent), true))
+    }
+
+    /// A run in a kernel of several agents: a port of `RunScheduler::RunScheduledAgents`.
+    /// Agents run in name order (`m_AgentMap`), each one interleave step at a time, until
+    /// each has run one step of the run's size; then the update-world events are tested,
+    /// and so on until every agent has run its count or stopped. A run by decisions, or
+    /// forever, then moves each agent on to the stop phase. The result is the commanding
+    /// agent's.
+    fn run_sched(&self, agent: &str, line: &str, mut act: Option<&mut Act>) -> (String, bool) {
+        let parsed = self.with_cli(agent, act.as_deref_mut(), |_, cli, _| cli.run_opts_line(line));
+        let (count, unit, me, inter) = match parsed {
+            None => return (format!("Could not find an agent with name: {}", agent), true),
+            Some(Err(e)) => return (format!("{}\nError while sourcing file\n", e), true),
+            Some(Ok(x)) => x,
+        };
+        let forever = count.is_none();
+        let mut count: u64 = count.map_or(1, |c| c.max(0) as u64);
+        // (`DefaultInterleaveStepSize`, `VerifyStepSizeForRunType`)
+        let inter = inter.unwrap_or(if forever { 'p' } else { unit });
+        let ok = if forever {
+            "pedo".contains(inter)
+        } else {
+            match unit {
+                'p' => inter == 'p',
+                'e' => inter == 'e',
+                'd' => "ped".contains(inter),
+                _ => "pedo".contains(inter),
+            }
+        };
+        if !ok {
+            return ("Run type and interleave setting incompatible.\nError while sourcing file\n".into(), true);
+        }
+        let mut names: Vec<String> = self.core.borrow().agents.iter().map(|s| s.name.clone()).collect();
+        names.sort();
+        let n = names.len();
+        // (`ScheduleAllAgentsToRun` / `ScheduleAgentToRun`: a halted agent keeps its flags)
+        let halted0: Vec<bool> = names.iter().map(|nm| self.with_cli(nm, act.as_deref_mut(), |_, c, _| c.k.system_halted).unwrap_or(true)).collect();
+        let mut sched = vec![false; n];
+        let mut was_on = vec![false; n];
+        let mut init_run = vec![0u64; n];
+        let mut flag_dc = vec![false; n];
+        let mut result = vec![3i64; n];
+        {
+            let mut core = self.core.borrow_mut();
+            core.run_flags = if me { 1 } else { 2 };
+            for (i, nm) in names.iter().enumerate() {
+                let s = core.agents.iter_mut().find(|s| s.name == *nm).unwrap();
+                if !halted0[i] {
+                    s.on_run_list = !me || nm == agent;
+                }
+                sched[i] = !halted0[i] && s.on_run_list;
+                was_on[i] = s.on_run_list;
+                init_run[i] = s.init_run;
+                result[i] = s.last_run_result;
+            }
+        }
+        // (0 stopped, 2 halted, 3 interrupted: `ClearAllInterrupts` leaves only halts)
+        let mut state: Vec<u8> = halted0.iter().map(|h| if *h { 2 } else { 0 }).collect();
+        let cmd_ctl = self.with_cli(agent, act.as_deref_mut(), |_, c, _| c.sched_mark());
+        // `InitializeRunCounters`
+        for i in 0..n {
+            if sched[i] {
+                init_run[i] = self.with_cli(&names[i], act.as_deref_mut(), |_, c, _| c.sched_counter(unit)).unwrap_or(0);
+            }
+        }
+        let mut local = vec![0u64; n];
+        {
+            let mut core = self.core.borrow_mut();
+            core.multi = true;
+            core.running = true;
+        }
+        self.system_event("system-start", act.as_deref_mut());
+        // (a run stopped before the update-world events tests them now)
+        self.test_update_world(&names, &sched, &was_on, &state, act.as_deref_mut());
+        // `InitializeUpdateWorldEvents`
+        for nm in &names {
+            let og = self.with_cli(nm, act.as_deref_mut(), |_, c, _| c.out_gen).unwrap_or(0);
+            if let Some(s) = self.core.borrow_mut().agents.iter_mut().find(|s| s.name == *nm) {
+                s.completed_output = false;
+                s.generated_output = false;
+                s.init_out = og;
+            }
+        }
+        // `FireBeforeRunStartsEvents`
+        let mut ctls: Vec<Option<soar_core::cli::run::RunCtl>> = vec![None; n];
+        for i in 0..n {
+            if sched[i] {
+                let me2 = self.clone();
+                let nm = names[i].clone();
+                ctls[i] = self.with_cli(&names[i], act.as_deref_mut(), move |_, c, _| {
+                    c.xml_on = me2.listening(&nm, "xml-trace-output");
+                    c.sched_begin()
+                });
+                result[i] = 3;
+            }
+        }
+        let stop_at: Vec<soar_core::cli::run::RunPos> = names.iter().map(|nm| self.with_cli(nm, act.as_deref_mut(), |_, c, _| soar_core::cli::run::RunPos::of_stop_phase(&c.soar_params.stop_phase)).unwrap()).collect();
+        let pos = |k: &Kernel, nm: &str, act: Option<&mut Act>| k.with_cli(nm, act, |_, c, _| c.pos()).unwrap();
+        let counter = |k: &Kernel, nm: &str, act: Option<&mut Act>, u: char| k.with_cli(nm, act, |_, c, _| c.sched_counter(u)).unwrap_or(0);
+        // (bug #710: a run by decisions that starts away from the stop phase runs one fewer)
+        if unit == 'd' && !forever && count > 0 {
+            let all_at = (0..n).filter(|i| sched[*i]).all(|i| pos(self, &names[i], act.as_deref_mut()) == stop_at[i]);
+            if !all_at {
+                count -= 1;
+            }
+        }
+        let finished = |k: &Kernel, i: usize, act: Option<&mut Act>, init_run: &[u64], flag_dc: &[bool]| {
+            let cur = counter(k, &names[i], act, unit);
+            let mut f = cur.wrapping_sub(init_run[i]) >= count && !forever;
+            if (unit == 'd' || forever) && flag_dc[i] {
+                f = true;
+            }
+            f
+        };
+        let all_finished = |k: &Kernel, act: &mut Option<&mut Act>, init_run: &[u64], flag_dc: &[bool]| (0..n).all(|i| finished(k, i, act.as_deref_mut(), init_run, flag_dc));
+        let mut run_finished = count == 0 || all_finished(self, &mut act, &init_run, &flag_dc);
+        let rate = self.core.borrow().interrupt_rate.max(1);
+        let mut step_count: u64 = 0;
+        // One interleave step of agent i (`StepInClientThread`), its stop requests passed on.
+        let step = |k: &Kernel, i: usize, u: char, act: &mut Option<&mut Act>, state: &mut Vec<u8>, flag_dc: &mut Vec<bool>| -> i64 {
+            if state[i] != 0 {
+                return 0;
+            }
+            let fd = flag_dc[i];
+            let (r, stop, all) = k
+                .with_cli(&names[i], act.as_deref_mut(), |_, c, _| {
+                    let r = c.sched_step(u, fd);
+                    let stop = std::mem::take(&mut c.stop_pending);
+                    (r, stop, c.stop_all)
+                })
+                .unwrap();
+            if stop {
+                for j in 0..n {
+                    if all || j == i {
+                        flag_dc[j] = true;
+                    }
+                }
+            }
+            use soar_core::cli::run::SchedRes;
+            match r {
+                SchedRes::Halted => {
+                    state[i] = 2;
+                    3
+                }
+                SchedRes::Deep => {
+                    // (`InterruptAllAgents(sml_STOP_AFTER_PHASE)`)
+                    for s in state.iter_mut() {
+                        if *s == 0 {
+                            *s = 3;
+                        }
+                    }
+                    state[i] = 3;
+                    2
+                }
+                SchedRes::Completed => 3,
+                SchedRes::CompletedInterrupted => {
+                    state[i] = 3;
+                    4
+                }
+                SchedRes::Interrupted => {
+                    state[i] = 3;
+                    2
+                }
+            }
+        };
+        while !run_finished {
+            run_finished = true;
+            let mut on_step = sched.clone();
+            while (0..n).any(|i| sched[i] && on_step[i]) {
+                if step_count % rate == 0 {
+                    self.system_event("interrupt-check", act.as_deref_mut());
+                }
+                self.pump(act.as_deref_mut());
+                step_count += 1;
+                self.system_event("before-agents-run-step", act.as_deref_mut());
+                for i in 0..n {
+                    if !on_step[i] {
+                        continue;
+                    }
+                    let res = step(self, i, inter, &mut act, &mut state, &mut flag_dc);
+                    // (`CompletedRunType`)
+                    if counter(self, &names[i], act.as_deref_mut(), unit) > init_run[i] + local[i] {
+                        local[i] += 1;
+                        on_step[i] = false;
+                    } else {
+                        run_finished = false;
+                    }
+                    let fin = finished(self, i, act.as_deref_mut(), &init_run, &flag_dc);
+                    if state[i] != 0 || fin {
+                        sched[i] = false;
+                        result[i] = res;
+                        if unit != 'd' && !forever {
+                            self.with_cli(&names[i], act.as_deref_mut(), |_, c, _| c.sched_run_ends());
+                        }
+                    } else {
+                        run_finished = false;
+                    }
+                }
+            }
+            self.test_update_world(&names, &sched, &was_on, &state, act.as_deref_mut());
+            if all_finished(self, &mut act, &init_run, &flag_dc) {
+                run_finished = true;
+            }
+        }
+        // `MoveTo_StopBeforePhase`
+        if unit == 'd' || forever {
+            for i in 0..n {
+                if !was_on[i] {
+                    continue;
+                }
+                let mut r = result[i];
+                if pos(self, &names[i], act.as_deref_mut()) == stop_at[i] && state[i] == 0 && flag_dc[i] {
+                    // (the interrupt is forced, but the stopped agent cannot step)
+                    state[i] = 3;
+                    r = step(self, i, 'p', &mut act, &mut state, &mut flag_dc);
+                }
+                while pos(self, &names[i], act.as_deref_mut()) != stop_at[i] && r == 3 {
+                    r = step(self, i, 'p', &mut act, &mut state, &mut flag_dc);
+                    if pos(self, &names[i], act.as_deref_mut()) == soar_core::cli::run::RunPos::Input {
+                        break;
+                    }
+                }
+                result[i] = r;
+            }
+            self.test_update_world(&names, &sched, &was_on, &state, act.as_deref_mut());
+            for i in 0..n {
+                if !was_on[i] {
+                    continue;
+                }
+                let mut r = result[i];
+                while pos(self, &names[i], act.as_deref_mut()) != stop_at[i] && r == 3 {
+                    r = step(self, i, 'p', &mut act, &mut state, &mut flag_dc);
+                }
+                result[i] = r;
+                self.with_cli(&names[i], act.as_deref_mut(), |_, c, _| c.sched_run_ends());
+            }
+        }
+        self.system_event("system-stop", act.as_deref_mut());
+        for nm in &names {
+            self.with_cli(nm, act.as_deref_mut(), |_, c, _| {
+                if c.running {
+                    c.sched_finish();
+                }
+            });
+        }
+        {
+            let mut core = self.core.borrow_mut();
+            core.multi = false;
+            core.running = false;
+            for (i, nm) in names.iter().enumerate() {
+                if let Some(s) = core.agents.iter_mut().find(|s| s.name == *nm) {
+                    s.init_run = init_run[i];
+                    s.last_run_result = result[i];
+                }
+            }
+        }
+        // (`GetOverallRunResult`, `AnAgentHaltedDuringRun`)
+        let interrupted = result.iter().any(|r| *r == 2);
+        let halted = (0..n).any(|i| was_on[i] && state[i] == 2);
+        let r = self.with_cli(agent, act.as_deref_mut(), |_, c, _| {
+            let r = c.sched_result(cmd_ctl.unwrap(), interrupted, halted);
+            format!("{}{}", std::mem::take(&mut c.out), r)
+        });
+        (r.unwrap_or_default(), false)
+    }
+
+    /// `TestForFiringUpdateWorldEvents`: once every agent still scheduled to run (or, when
+    /// none is, some agent that was on the run list and is not halted) is past its output
+    /// phase; then, if every scheduled agent generated output, the generated-output event.
+    fn test_update_world(&self, names: &[String], sched: &[bool], was_on: &[bool], state: &[u8], mut act: Option<&mut Act>) {
+        let (fire, gen) = {
+            let core = self.core.borrow();
+            let slot = |n: &str| core.agents.iter().find(|s| s.name == n);
+            let running: Vec<&String> = names.iter().enumerate().filter(|(i, _)| sched[*i]).map(|(_, n)| n).collect();
+            let fire = if !running.is_empty() {
+                running.iter().all(|n| slot(n).is_some_and(|s| s.completed_output))
+            } else {
+                names.iter().enumerate().any(|(i, n)| was_on[i] && state[i] != 2 && slot(n).is_some_and(|s| s.completed_output))
+            };
+            let gen = running.iter().all(|n| slot(n).is_some_and(|s| s.generated_output));
+            (fire, gen)
+        };
+        if !fire {
+            return;
+        }
+        self.update_event("after-all-output-phases", act.as_deref_mut());
+        for s in self.core.borrow_mut().agents.iter_mut() {
+            s.completed_output = false;
+        }
+        if gen {
+            self.update_event("after-all-generated-output", act.as_deref_mut());
+            let gens: Vec<(String, u64)> = names.iter().map(|nm| (nm.clone(), self.with_cli(nm, act.as_deref_mut(), |_, c, _| c.out_gen).unwrap_or(0))).collect();
+            for s in self.core.borrow_mut().agents.iter_mut() {
+                s.generated_output = false;
+                if let Some((_, g)) = gens.iter().find(|(nm, _)| *nm == s.name) {
+                    s.init_out = *g;
+                }
+            }
+        }
     }
 
     /// `HandleInput` (buffered to the next input phase, as `AgentSML::AddToPendingInputList`).
@@ -1051,26 +1415,9 @@ fn out_elems(cli: &mut Cli) -> Option<(XEl, u64, Vec<(u64, XEl)>)> {
     let out = io.borrow().output.clone();
     let ol = soar_core::agent::OUTPUT_LINK;
     let (link, link_tt, _) = cli.k.wm_view().into_iter().find(|(w, _, _)| matches!(w.val, Sym::Id(n) if n == ol) && w.attr == Sym::str("output-link"))?;
-    let mut order: Vec<&soar_core::embed::OutWme> = vec![];
-    let mut seen_ids: HashSet<u64> = HashSet::new();
-    let mut queue = vec![ol];
-    while let Some(id) = queue.pop() {
-        if !seen_ids.insert(id) {
-            continue;
-        }
-        let mut ws: Vec<&soar_core::embed::OutWme> = out.iter().filter(|w| w.id == id).collect();
-        ws.sort_by_key(|w| w.timetag);
-        let mut kids = vec![];
-        for w in ws {
-            order.push(w);
-            if let Sym::Id(n) = w.val {
-                kids.push(n);
-            }
-        }
-        for n in kids.into_iter().rev() {
-            queue.push(n);
-        }
-    }
+    // (the output link's closure, in Soar 9.6.6's order: `Agent::after_output_phase` keeps
+    // it so, as `get_io_wmes_for_output_link` gives it)
+    let order: Vec<&soar_core::embed::OutWme> = out.iter().collect();
     let wme_el = |id: &str, attr: &str, val: &Sym, vtext: &str, tt: u64| -> XEl {
         let mut e = XEl::new("wme").att("action", "add").att("id", id).att("attr", attr).att("value", vtext).att("tag", &tt.to_string());
         if let Some(t) = val_type(val) {

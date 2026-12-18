@@ -233,6 +233,9 @@ pub struct St {
     pub log: Vec<String>,
     pub hints: Vec<(u64, String)>,
     pub rng: Mt,
+    /// The loaded text set the seed (`srand`): only then does a first load seed the kernel's
+    /// generator (an unseeded file leaves it as it is, as Soar does).
+    pub rng_seeded: bool,
     pub pass_no: u64,
     pub max_elab: u64,
     pub firing: Firing,
@@ -400,6 +403,7 @@ impl St {
             log: vec![],
             hints: vec![],
             rng: Mt::seed(0),
+            rng_seeded: false,
             pass_no: 0,
             max_elab: 100,
             firing: Firing::Ie,

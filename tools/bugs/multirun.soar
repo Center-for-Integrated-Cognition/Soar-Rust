@@ -1,0 +1,36 @@
+sp {propose*init
+   (state <s> ^superstate nil -^count)
+-->
+   (<s> ^operator <o> +)
+   (<o> ^name init)}
+sp {apply*init
+   (state <s> ^operator.name init)
+-->
+   (<s> ^count 0)}
+sp {propose*inc
+   (state <s> ^count <c>)
+-->
+   (<s> ^operator <o> + =)
+   (<o> ^name inc ^count <c>)}
+sp {apply*inc
+   (state <s> ^operator <o> ^count <c> ^io.output-link <ol>)
+   (<o> ^name inc ^count <c>)
+-->
+   (<s> ^count <c> - (+ <c> 1))
+   (<ol> ^tick <c>)}
+sp {halt*two
+   (state <s> ^count 6 ^agent two)
+-->
+   (halt)}
+sp {stop*one
+   (state <s> ^count 18 ^agent one)
+-->
+   (cmd soar stop)}
+sp {interrupt*one
+   (state <s> ^count 24 ^agent one)
+-->
+   (interrupt)}
+sp {stopself*one
+   (state <s> ^count 30 ^agent one)
+-->
+   (cmd soar stop --self)}

@@ -10,6 +10,13 @@ pub type Opt = (char, &'static str, u8);
 /// argument is taken when the next word does not start with `-`.
 #[allow(clippy::type_complexity)]
 pub fn process_options(argv: &[String], table: &[Opt]) -> Result<(Vec<(char, String)>, Vec<String>), String> {
+    process_options_with(argv, table, |_, _| Ok(()))
+}
+
+/// `process_options`, each option checked by `check` as it is read (a command's `Parse`
+/// loop, which stops at the first bad option or argument).
+#[allow(clippy::type_complexity)]
+pub fn process_options_with(argv: &[String], table: &[Opt], mut check: impl FnMut(char, &str) -> Result<(), String>) -> Result<(Vec<(char, String)>, Vec<String>), String> {
     let is_neg_num = |s: &str| s.len() > 1 && s.starts_with('-') && s[1..].parse::<f64>().is_ok();
     let mut args: Vec<String> = argv[1..].to_vec();
     let mut opts = vec![];
@@ -74,6 +81,7 @@ pub fn process_options(argv: &[String], table: &[Opt]) -> Result<(Vec<(char, Str
             }
             _ => {}
         }
+        check(found.0, &arg)?;
         opts.push((found.0, arg));
     }
     Ok((opts, non))

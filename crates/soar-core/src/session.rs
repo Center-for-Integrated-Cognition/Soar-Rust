@@ -109,5 +109,6 @@ pub fn build_with(src: &str, pre: &[String], db: &DbDir, prods: Option<Vec<Produ
     let (xc, seed) = config::explore_config(&format!("{}\n{}", pre.join("\n"), src));
     st.explore = xc;
     st.rng = Mt::seed(seed.unwrap_or(0));
+    st.rng_seeded = seed.is_some();
     Ok(Built { st, pm, cfg, smem_file })
 }

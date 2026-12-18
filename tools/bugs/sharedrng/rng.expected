@@ -1,0 +1,34 @@
+== each runs 4 in turn
+alpha      1:    O: O1 (init)
+alpha      2:    O: O2 (a)pick a rand 51
+alpha      3:    O: O7 (c)pick c rand 14
+alpha      4:    O: O8 (a)
+beta      1:    O: O1 (init)
+beta      2:    O: O4 (c)pick c rand 20
+beta      3:    O: O5 (a)pick a rand 82
+beta      4:    O: O8 (a)
+== srand in beta, each runs 3
+alpha pick a rand 47
+alpha      5:    O: O13 (c)pick c rand 25
+alpha      6:    O: O14 (a)pick a rand 67
+alpha      7:    O: O19 (c)
+beta pick a rand 57
+beta      5:    O: O11 (a)pick a rand 23
+beta      6:    O: O16 (c)pick c rand 89
+beta      7:    O: O17 (a)
+== after init-soar
+alpha      0: ==>S: S1 
+beta      0: ==>S: S1 
+alpha      1:    O: O1 (init)
+alpha      2:    O: O2 (a)pick a rand 90
+alpha      3:    O: O7 (c)
+beta      1:    O: O1 (init)
+alpha pick c rand 39
+alpha      4:    O: O8 (a)pick a rand 68
+alpha      5:    O: O13 (c)
+beta      2:    O: O4 (c)pick c rand 0
+beta      3:    O: O5 (a)pick a rand 6
+beta      4:    O: O10 (c)pick c rand 44
+beta      5:    O: O12 (b)
+rand Random number generator seed set to 3
+

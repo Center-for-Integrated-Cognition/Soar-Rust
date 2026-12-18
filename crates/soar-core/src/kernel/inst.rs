@@ -368,8 +368,34 @@ impl Kernel {
                     }
                     return NIL;
                 }
+                // (a `cmd` given to a function other than `write`, `log` or `trace` gives its
+                // result now)
+                if !matches!(f.as_str(), "write" | "log" | "trace") {
+                    for v in vs.iter_mut() {
+                        *v = self.cmd_result(*v);
+                    }
+                }
                 self.rhs_call(f, &vs)
             }
+        }
+    }
+
+    /// A `cmd`'s result as a value: the command runs now (`Kernel::cmd_now`) and its text is
+    /// the value, as Soar 9.6.6's `cmd` returns it. Any other value is unchanged.
+    fn cmd_result(&mut self, v: Sym) -> Sym {
+        if v == NIL {
+            return v;
+        }
+        let c = match self.syms.sym(v) {
+            SSym::Str(t) if t.starts_with('\u{2}') => t[1..].to_string(),
+            _ => return v,
+        };
+        match self.cmd_now {
+            Some(f) => {
+                let r = f(self, &c);
+                self.syms.intern(&SSym::Str(crate::sym::IStr::from(r)))
+            }
+            None => v,
         }
     }
 
@@ -555,6 +581,7 @@ impl Kernel {
                 }
                 let first = self.first_letter(l_attr);
                 let l_value = self.instantiate_rhs_value(value, lvl, first, tok, w, binds);
+                let l_value = self.cmd_result(l_value);
                 if l_value == NIL {
                     return NIL;
                 }

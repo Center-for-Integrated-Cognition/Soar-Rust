@@ -102,6 +102,53 @@ impl Kernel {
         out
     }
 
+    /// The output link's elements in the order Soar 9.6.6 hands them to an output function
+    /// and SML sends them to a client (the link element itself left out):
+    /// `calculate_output_link_tc_info` pushes each identifier of the closure on `ids_in_tc`
+    /// (a depth-first walk over its input elements, then its slots' elements) and
+    /// `get_io_wmes_for_output_link` pushes, for each identifier of that list, its input
+    /// elements and then each slot's elements on the front of the list it returns.
+    pub fn output_tc_order(&self) -> Vec<u32> {
+        let ol = self.io_header_output;
+        if ol == NIL {
+            return vec![];
+        }
+        let mut seen = super::fx::FxSet::default();
+        let mut pre: Vec<Sym> = vec![];
+        // (the walk's frames: an identifier's elements still to look at)
+        let mut stack: Vec<(Vec<u32>, usize)> = vec![];
+        let elems = |k: &Self, id: Sym| -> Vec<u32> {
+            let mut ws = k.wl_vec(&k.idd(id).input_wmes);
+            for sl in k.id_slots(id) {
+                ws.extend(k.wl_vec(&k.slots.get(sl).wmes));
+            }
+            ws
+        };
+        seen.insert(ol);
+        pre.push(ol);
+        stack.push((elems(self, ol), 0));
+        while let Some((ws, i)) = stack.last_mut() {
+            if *i >= ws.len() {
+                stack.pop();
+                continue;
+            }
+            let w = ws[*i];
+            *i += 1;
+            let v = self.wmes.get(w).val;
+            if self.is_id(v) && seen.insert(v) {
+                pre.push(v);
+                stack.push((elems(self, v), 0));
+            }
+        }
+        // (ids_in_tc is the walk's order reversed; the returned list is built front-first)
+        let mut out = vec![];
+        for &id in pre.iter().rev() {
+            out.extend(elems(self, id));
+        }
+        out.reverse();
+        out
+    }
+
     /// The elements on the output link (in the Rete, from the output link's identifier and
     /// those reachable from it), newest first.
     pub fn output_link_wmes(&self) -> Vec<u32> {

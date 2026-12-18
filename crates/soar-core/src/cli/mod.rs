@@ -30,6 +30,7 @@ pub mod fs;
 pub mod help_text;
 pub mod source;
 pub mod decide;
+pub mod snapshot;
 
 use crate::agent::St;
 use crate::kernel::Kernel;
@@ -129,6 +130,10 @@ pub struct Agent {
     pub src_body_ix: std::collections::HashMap<u128, Vec<String>>,
     /// A file is being sourced command by command and a part of it has loaded.
     pub src_seq: bool,
+    /// Nothing has been sourced yet, nor any typed command run whose state a first load's
+    /// `configure_kernel` would overwrite (smem contents, max-elaborations, max-goal-depth,
+    /// wait-snc, keep-all-top-oprefs): only such an agent takes the whole-file first load.
+    pub fresh: bool,
     /// The agent a sourced file's settings commands are tried on first (`src_executes`).
     pub src_scratch: Option<Box<Agent>>,
     /// `production optimize-attribute --whole-file`: a sourced file's multi-attribute
@@ -140,6 +145,10 @@ pub struct Agent {
     streamed: bool,
     /// Rules sourced since a file of the `source` last ended (`m_NumProductionsSourced`).
     pub src_pending: u64,
+    /// The rules sourced, excised and ignored since a sourced file last ended (`source --all`).
+    pub src_since: source::SrcCounts,
+    /// The options of the `source` being run (`m_pSourceOptions`).
+    pub src_opts: source::SrcOpts,
     /// The result an `init-soar` in a sourced file is writing over.
     pub src_over: Option<String>,
     /// The file being sourced is not the agent's first: its settings commands run as typed.
@@ -176,8 +185,17 @@ pub struct Agent {
     /// The host asked the run to stop (`StopSelf`): it stops after the run's current step
     /// (SML's scheduler checks for interrupts between steps).
     pub stop_pending: bool,
+    /// The pending stop is `soar stop` for every agent (`InterruptAllAgents`), not `--self`.
+    pub stop_all: bool,
     /// Whether the last command line (`execute_parts`) failed (`GetLastCommandLineResult`).
     pub last_err: bool,
+    /// `output log`'s open file (`m_pLogFile`); its name is `output_params.log`.
+    pub log_file: Option<std::fs::File>,
+    /// The agent's name, as the log writes it before each command line.
+    pub agent_name: String,
+    /// Command lines being run inside one another (`execute_parts`): only the outermost is
+    /// logged, as `DoCommand` logs the line a client sent.
+    pub exec_depth: u32,
     /// The XML trace being built (`xml_trace`), whether anyone listens to it, and the messages
     /// flushed for the listeners.
     pub xml: crate::xml::XmlTrace,
@@ -186,6 +204,8 @@ pub struct Agent {
     /// The SML kernel's run events (`crate::cli::run::RunEv`), given the agent; `None` when
     /// nothing listens.
     pub run_hook: Option<Box<dyn FnMut(&mut Agent, run::RunEv)>>,
+    /// Copies of the agent by decision, for stepping back (`snapshot`).
+    pub snaps: snapshot::Snapshots,
     /// `set_interrupt_check_rate`: steps of the run scheduler between interrupt checks.
     pub interrupt_rate: u64,
     /// Whether a run is going on (`is_running`, and a `run` inside a run is refused).
@@ -219,7 +239,27 @@ pub fn new_kernel() -> Kernel {
     k.tflags = crate::kernel::trace::TR_DECISIONS;
     k.init_agent_memory();
     k.events.clear();
+    k.cmd_now = Some(cmd_value);
     k
+}
+
+/// A `cmd` whose result is a value (`Kernel::cmd_now`): run on a copy of the kernel as it is
+/// at the firing, with the command line's default settings. An identifier argument is passed
+/// by its Soar name.
+pub fn cmd_value(k: &Kernel, c: &str) -> String {
+    let mut a = Agent::new();
+    a.k = k.clone();
+    a.k.events.clear();
+    a.k.cmd_snaps.clear();
+    let c: String = c
+        .split(' ')
+        .map(|w| match w.strip_prefix("#ID").and_then(|d| d.parse::<u64>().ok()) {
+            Some(n) => k.gname(n),
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    a.execute(&c)
 }
 
 /// Split a command line into words (Soar's `soar::tokenizer`: whitespace separates words;
@@ -332,11 +372,14 @@ impl Agent {
             last_out: vec![],
             src_body_ix: Default::default(),
             src_seq: false,
+            fresh: true,
             src_scratch: None,
             ma_first: std::env::var("KMAFIRST").map_or(true, |v| v != "0"),
             src_added: Default::default(),
             streamed: false,
             src_pending: 0,
+            src_since: Default::default(),
+            src_opts: Default::default(),
             src_over: None,
             src_live: false,
             src_names: Default::default(),
@@ -354,11 +397,16 @@ impl Agent {
             input_hook: None,
             reinit_hook: None,
             stop_pending: false,
+            stop_all: false,
             last_err: false,
+            log_file: None,
+            agent_name: "soar".into(),
+            exec_depth: 0,
             xml: Default::default(),
             xml_on: false,
             xml_msgs: vec![],
             run_hook: None,
+            snaps: snapshot::Snapshots::new(),
             interrupt_rate: 10,
             running: false,
             run_forever: false,
@@ -368,7 +416,8 @@ impl Agent {
 
     /// Write to the print stream, keeping track of the column.
     pub fn print(&mut self, s: &str) {
-        if s.is_empty() {
+        // (`output enabled off`: nothing is printed, and the column is not moved)
+        if s.is_empty() || !self.printing() {
             return;
         }
         self.out.push_str(s);
@@ -389,8 +438,8 @@ impl Agent {
     /// A command line as SML's `ExecuteCommandLine` gives it: what it printed (the print
     /// events), and its result.
     /// A command line for the SML kernel (`HandleCommandLine`): what a run printed (the print
-    /// event's), the result, and whether the command failed (`<error>`). Unlike a sourced line,
-    /// a failure adds no "Error while sourcing file".
+    /// event's), the result, and whether the command failed (`<error>`). A failure ends with
+    /// "Error while sourcing file", as 9.6.6's does (not an unknown command).
     pub fn execute_sml(&mut self, line: &str) -> (String, String, bool) {
         self.print_xml.clear();
         self.xml.off = !self.xml_on;
@@ -402,19 +451,27 @@ impl Agent {
             return (String::new(), String::new(), false);
         }
         self.expand_alias(&mut argv);
+        self.last_err = false;
         let (cmd, res) = match partial_match(&argv[0]) {
             Err(e) => return (std::mem::take(&mut self.out), format!("{}\n", e), true),
             Ok(cmd) => (cmd, self.dispatch(cmd, &argv)),
         };
         let mut o = std::mem::take(&mut self.out);
         let (r, err) = match res {
-            Ok(r) => (r, false),
+            // (a command that failed but gives its text as the result: `source`)
+            Ok(r) => (r, self.last_err),
             Err(e) => {
                 let mut r = e.clone();
                 if !e.ends_with('\n') {
                     r.push('\n');
                 }
-                (r, !e.starts_with("Warning: "))
+                // (9.6.6's SML result for a failed command ends as a sourced one does: John
+                // 2026-12-15, after CIC's report on 0.0.4)
+                let fail = !e.starts_with("Warning: ");
+                if fail {
+                    r.push_str("Error while sourcing file\n");
+                }
+                (r, fail)
             }
         };
         if cmd == "run" {
@@ -425,11 +482,39 @@ impl Agent {
         }
     }
 
+    /// A command line, and what it printed and gave (`CommandLineInterface::DoCommand`). With
+    /// a log open, the outermost line goes to it as `NAME> LINE`, then what it printed and
+    /// gave (the print events the command trapped and its result).
     pub fn execute_parts(&mut self, line: &str) -> (String, String) {
+        let top = self.exec_depth == 0;
+        if top {
+            let head = format!("{}> {}\n", self.agent_name, line);
+            self.log_write(&head);
+        }
+        self.exec_depth += 1;
+        let (o, r) = self.execute_parts_inner(line);
+        self.exec_depth -= 1;
+        if top && self.log_file.is_some() {
+            let t = format!("{}{}\n", o, r);
+            self.log_write(&t);
+        }
+        (o, r)
+    }
+
+    /// Text to the open log file, if any.
+    pub(crate) fn log_write(&mut self, t: &str) {
+        if let Some(f) = self.log_file.as_mut() {
+            use std::io::Write;
+            let _ = f.write_all(t.as_bytes());
+        }
+    }
+
+    fn execute_parts_inner(&mut self, line: &str) -> (String, String) {
         // (the XML trace is built only for a listener)
         self.xml.off = !self.xml_on;
         // (the tokenizer's own error: `Source` reports it alone)
         if crate::loader::brace_delta(line) > 0 {
+            self.last_err = true;
             return (String::new(), "unexpected eof, unmatched opening brace\n".into());
         }
         let mut argv = tokenize(line);
@@ -446,7 +531,14 @@ impl Agent {
             }
             Ok(cmd) => (cmd, self.dispatch(cmd, &argv)),
         };
-        let (cmd, res) = res;
+        let (cmd, mut res) = res;
+        if !self.printing() {
+            if let Ok(r) = &res {
+                if Self::printed_by_om(&argv, r) {
+                    res = Ok(String::new());
+                }
+            }
+        }
         let mut o = std::mem::take(&mut self.out);
         let r = match res {
             // a command's result is returned, not printed: the print stream's column stays
@@ -493,7 +585,8 @@ impl Agent {
 
     /// `soar stop` (`Interrupt(sml_STOP_AFTER_DECISION_CYCLE)`): a running agent stops when
     /// the run's current step ends.
-    fn request_stop(&mut self) {
+    fn request_stop(&mut self, all: bool) {
+        self.stop_all = all;
         if self.running {
             self.stop_pending = true;
         } else {
@@ -502,7 +595,9 @@ impl Agent {
     }
 
     pub(crate) fn dispatch(&mut self, cmd: &str, argv: &[String]) -> Result<String, String> {
+        self.snap_note_command(cmd, argv);
         match cmd {
+            "snapshot" => self.cmd_snapshot(argv),
             "alias" => self.cmd_alias(argv),
             "echo" => Ok(self.cmd_echo(argv)),
             "load" => self.cmd_load(argv),
@@ -513,6 +608,8 @@ impl Agent {
             "run" => self.cmd_run(argv),
             "trace" => self.cmd_trace(argv),
             "soar" => self.cmd_soar(argv),
+            "rete" => self.cmd_rete(argv),
+            "levels" => self.cmd_levels(argv),
             "stats" if std::env::var("KMEM").is_ok() => Ok(self.k.mem_report()),
             "stats" => self.cmd_stats(argv),
             "wm" => self.cmd_wm(argv),
@@ -531,7 +628,7 @@ impl Agent {
             "learn" if cfg!(feature = "chunking") => self.cmd_learn(argv),
             "svs" if cfg!(feature = "svs") => self.cmd_svs(argv),
             "chunk" | "learn" | "rl" | "epmem" | "svs" | "explain" => self.cmd_excluded(cmd, argv),
-            _ => Err(format!("Warning: '{}' is not yet implemented in Soar-Lite.\n", cmd)),
+            _ => Err(format!("Warning: '{}' is not yet implemented in {}.\n", cmd, crate::PRODUCT)),
         }
     }
 
@@ -590,6 +687,15 @@ impl Agent {
     /// whole file (rules, settings and load-time commands). A second `source` adds its rules.
     pub(crate) fn cmd_load_file(&mut self, argv: &[String]) -> Result<String, String> {
         let r = crate::sym::with_interning(|| crate::parse::with_parse_cache(|| self.cmd_load_file_inner(argv)));
+        // (a `source` that fails before it starts says so as one that an error stopped does,
+        // through SML too, and fails: `GetLastCommandLineResult` is false)
+        let r = match r {
+            Err(e) if !e.starts_with("Warning: ") => {
+                self.last_err = true;
+                Ok(format!("{}{}Error while sourcing file\n", e, if e.ends_with('\n') { "" } else { "\n" }))
+            }
+            r => r,
+        };
         if env_flag("LOADPROF") {
             eprintln!("LOADPROF {} MB done", Self::heap_mb());
             if std::env::var("LOADPROF").as_deref() == Ok("3") {
@@ -609,10 +715,16 @@ impl Agent {
     }
 
     fn cmd_load_file_inner(&mut self, argv: &[String]) -> Result<String, String> {
-        if argv.len() < 3 {
-            return Err("Syntax: load file [--all | --disable | --verbose] <filename>".into());
-        }
-        let file = &argv[argv.len() - 1];
+        let (file, opts) = source::load_file_args(argv)?;
+        let file = &file;
+        self.src_opts = opts;
+        self.src_since = Default::default();
+        let r = self.load_file_run(file);
+        self.src_opts = Default::default();
+        r
+    }
+
+    fn load_file_run(&mut self, file: &str) -> Result<String, String> {
         let mut out = String::new();
         let mut tot = source::SrcCounts::default();
         self.src_pending = 0;
@@ -632,13 +744,25 @@ impl Agent {
         // (no spare room left in the tables a load filled)
         self.pm.shrink_to_fit();
         self.k.shrink_tables();
-        Self::source_total(&mut out, &tot, ok);
+        Self::source_total(&mut out, &tot, ok, self.src_opts);
+        // (a source that an error stopped fails: `DoSource` returns false, so the client's
+        // `GetLastCommandLineResult` is false; its text is the result as it stands)
+        if !ok {
+            self.last_err = true;
+        }
         Ok(source::src_overwrite(out, self.src_over.take()))
     }
 
     /// Load `file` (or the part of it that `loader::with_override` gives) and add what
     /// sourcing it prints to `out`. Returns false when an error stopped the sourcing.
     pub(crate) fn load_part(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
+        let r = self.load_part_inner(file, seg, out, tot);
+        // (a later source keeps what this one made: its settings act as typed)
+        self.fresh = false;
+        r
+    }
+
+    fn load_part_inner(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
         let t0 = std::time::Instant::now();
         let lp = env_flag("LOADPROF");
         let (src, warnings) = loader::load_text(file)?;
@@ -684,7 +808,7 @@ impl Agent {
             b.pm.retain(|p| !dups.contains(&p.name));
         }
         let added: Vec<String> = b.pm.iter().map(|p| p.name.clone()).collect();
-        let first = self.pm.is_empty() && !self.src_seq;
+        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
         self.src_live = !first;
         if first {
             // (soar-lean's whole-file model: the file's settings apply to the agent)
@@ -696,6 +820,7 @@ impl Agent {
         }
         // (Soar orders each rule with the multi-attribute declarations made before it)
         let init = if first { vec![] } else { self.ord.multi.clone() };
+        self.rete_from_src(&ld.src);
         let (byp, fin) = crate::config::multi_attributes_by_prod(&ld.src, &init);
         for p in &b.pm {
             // (`multi-attributes --whole-file on`: every rule of the file is ordered with all
@@ -775,7 +900,7 @@ impl Agent {
     /// twice; a parse error).
     fn stream_first_load(&mut self, src: &str) -> Option<Result<Vec<Production>, String>> {
         const STREAM_AFTER: usize = 256;
-        let first = self.pm.is_empty() && !self.src_seq;
+        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
         if !first || env_flag("KPMFULL") || env_flag("KPMCHK") || env_flag("KNOSTREAM") {
             return None;
         }
@@ -811,6 +936,7 @@ impl Agent {
                         return false;
                     }
                 };
+                self.rete_from_src(src);
                 (byp, fin) = crate::config::multi_attributes_by_prod(src, &[]);
                 saved = Some((self.k.clone(), self.ord.clone()));
                 self.src_live = false;
@@ -909,7 +1035,16 @@ fn heap_mb() -> usize {
         k.waitsnc = st.wait_snc;
         k.keep_top_oprefs = st.keep_top_oprefs;
         k.explore = st.explore;
+        // (the process's generator, if the agent shares it, stays shared; a seed in the
+        // file reseeds it)
+        let shared = k.rstate.rng.shared.take();
         k.rstate = crate::rhs::RState::new(st.rng.clone());
+        if shared.is_some() {
+            k.rstate.rng.shared = shared;
+            if st.rng_seeded {
+                k.rstate.rng.set_state(&st.rng);
+            }
+        }
         k.smem_on = st.smem_on;
         k.smem_db = Some(Box::new(st.smem.clone()));
     }
@@ -1013,7 +1148,7 @@ fn heap_mb() -> usize {
                     'o' => val = Some(("output", "")),
                     'p' => val = Some(("propose", "")),
                     's' => {
-                        self.request_stop();
+                        self.request_stop(false);
                         return Ok(String::new());
                     }
                     _ => {}
@@ -1082,7 +1217,7 @@ fn heap_mb() -> usize {
                 Ok("\nAgent reinitialized.\n".into())
             }
             Some("stop") => {
-                self.request_stop();
+                self.request_stop(true);
                 Ok(String::new())
             }
             _ => self.cmd_soar_settings(argv),
@@ -1130,10 +1265,10 @@ fn heap_mb() -> usize {
             return Ok("Agent counters:\nCounter          Value\n---------------- -----------\n".into());
         }
         if has('l') {
-            return Ok("Warning: chunking statistics are not supported in Soar-Lite (the feature is excluded).\n".into());
+            return Ok(format!("Warning: chunking statistics are not supported in {} (the feature is excluded).\n", crate::PRODUCT));
         }
         if has('d') {
-            return Ok(format!("{}\n", self.k.decision_phases_count));
+            return Ok(self.k.decision_phases_count.to_string());
         }
         // (`--cycle-csv` and `--cycle` read the per-cycle tracking table; with none (never
         // tracked, or stopped) Soar stops with what it has printed. Soar-Rust adds a column:
@@ -1147,7 +1282,7 @@ fn heap_mb() -> usize {
             return Ok(o);
         }
         if has('m') || has('r') {
-            return Err("Warning: memory and Rete statistics are Soar kernel internals, not supported in Soar-Lite.".into());
+            return Err(format!("Warning: memory and Rete statistics are Soar kernel internals, not supported in {}.", crate::PRODUCT));
         }
         let mut o = String::new();
         if has('M') {
@@ -1289,6 +1424,17 @@ pub fn set_alias(aliases: &mut Vec<(String, Vec<String>)>, argv: &[String]) {
 /// `Parser::PartialMatch`: a command by a unique prefix (an exact match wins once a second
 /// letter has been compared).
 pub fn partial_match(w: &str) -> Result<&'static str, String> {
+    // (commands that Soar 9.6.6 lacks are matched only in full, so that the abbreviations of
+    // Soar's own commands stay as they are: `snapshot`, and the extensions `rete` and `levels`)
+    if w == "snapshot" {
+        return Ok("snapshot");
+    }
+    if w == "rete" {
+        return Ok("rete");
+    }
+    if w == "levels" {
+        return Ok("levels");
+    }
     let wb = w.as_bytes();
     let mut poss: Vec<&'static str> = vec![];
     for index in 0..wb.len() {
@@ -1427,5 +1573,74 @@ impl PmRule {
             }
         }
         Production { name: self.name.clone(), ..self.head.clone() }
+    }
+}
+
+impl Agent {
+    /// `rete value-joins [on|off]` (an extension to Soar, off by default): joins on the value
+    /// field through an index, and a reorderer that places such a join where a condition with
+    /// a variable attribute or a declared multi-attribute of 8 or more would otherwise bind the
+    /// variable. It applies to rules loaded after it is turned on; in a file, it applies to all
+    /// the rules sourced with it (`rete_from_src`).
+    /// `off` stops the reorderer using it for rules loaded later (rules already compiled keep
+    /// their joins). The reorderer's setting is shared by every agent of the process.
+    /// `levels fast [on|off|check]` (an extension to Soar, off by default): a cheaper update of
+    /// identifier levels after links are removed, while there is one goal. Each identifier
+    /// records one identifier that links to it; when a link to it is removed and the chain of
+    /// recorded linkers still leads to the goal, it is reachable and nothing is walked.
+    /// Otherwise the reachable identifiers are found inside the marked set, not by a walk over
+    /// all of working memory. With substates Soar's own walk is used. `check` runs both and
+    /// counts disagreements (Soar's result is used). It can be switched at any time.
+    pub(crate) fn cmd_levels(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        match rest.as_slice() {
+            [] | ["fast"] => {}
+            ["fast", "on"] => self.k.fast_levels = 1,
+            ["fast", "off"] => self.k.fast_levels = 0,
+            ["fast", "check"] => self.k.fast_levels = 2,
+            _ => return Err("levels fast [on|off|check]".into()),
+        }
+        let k = &self.k;
+        Ok(format!(
+            "levels fast is {}; phases with one goal {}, settled without a walk {}, disagreements with Soar's walk {}\n",
+            ["off", "on", "check"][k.fast_levels.min(2) as usize],
+            k.fast_levels_phases,
+            k.fast_levels_skipped,
+            k.fast_levels_mismatch
+        ))
+    }
+
+    /// A load compiles its rules together, so `rete value-joins on` anywhere in the files
+    /// sourced together applies to all of their rules.
+    pub(crate) fn rete_from_src(&mut self, src: &str) {
+        if src.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["rete", "value-joins", "on"]) {
+            self.k.rete_value_hash_on();
+            crate::matching::reorder::set_value_order(true);
+        }
+    }
+
+    pub(crate) fn cmd_rete(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        let state = |k: &crate::kernel::core::Kernel| {
+            format!(
+                "value-joins is {} (index {}); conditions joined on a value {}\n",
+                if crate::matching::reorder::value_order() { "on" } else { "off" },
+                if k.rete_value_hash { "kept" } else { "not kept" },
+                k.value_join_conds
+            )
+        };
+        match rest.as_slice() {
+            [] | ["value-joins"] => Ok(state(&self.k)),
+            ["value-joins", "on"] => {
+                self.k.rete_value_hash_on();
+                crate::matching::reorder::set_value_order(true);
+                Ok(state(&self.k))
+            }
+            ["value-joins", "off"] => {
+                crate::matching::reorder::set_value_order(false);
+                Ok(state(&self.k))
+            }
+            _ => Err("rete value-joins [on|off]".into()),
+        }
     }
 }

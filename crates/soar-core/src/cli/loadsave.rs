@@ -13,6 +13,11 @@ const SAVE_HELP: &str = "======================================================\
 const OUTER: [Opt; 9] =
     [('c', "close", 0), ('f', "flush", 0), ('o', "open", 2), ('l', "load", 2), ('r', "restore", 2), ('s', "save", 2), ('a', "all", 0), ('d', "disable", 0), ('v', "verbose", 0)];
 
+/// `LoadCommand::Parse`'s check of the options before the sub-command is known.
+pub(crate) fn check_load_options(argv: &[String]) -> Result<(), String> {
+    process_options(argv, &OUTER).map(|_| ()).map_err(|e| format!("{}\nUse 'load ?' or 'help load' to learn more about the load command.", e))
+}
+
 /// The sub-command, after `LoadCommand::Parse` / `SaveCommand::Parse` checked the options.
 fn sub_command(argv: &[String], what: &str) -> Result<String, String> {
     let syntax = format!("Use '{0} ?' or 'help {0}' to learn more about the {0} command.", what);
@@ -34,7 +39,7 @@ fn rete_net(argv: &[String]) -> Result<String, String> {
     if !non.is_empty() {
         return Err("Please specify a file name.".into());
     }
-    Err("Warning: rete-network files are not supported in Soar-Lite (its rule memory is not a Soar Rete).".into())
+    Err(format!("Warning: rete-network files are not supported in {} (its rule memory is not a Soar Rete).", crate::PRODUCT))
 }
 
 /// `load percepts` / `save percepts`: no stream is ever open; recording and replaying the
@@ -63,7 +68,7 @@ fn percepts(argv: &[String], save: bool) -> Result<String, String> {
             if !save && !std::path::Path::new(&path).is_file() {
                 return Err("Open file failed.".into());
             }
-            Err("Warning: recording and replaying percepts are not yet supported in Soar-Lite.".into())
+            Err(format!("Warning: recording and replaying percepts are not yet supported in {}.", crate::PRODUCT))
         }
         _ => Ok("closed\n".into()),
     }
@@ -85,7 +90,7 @@ impl Agent {
                 if !found {
                     return Err("load library failed: Library not found.".into());
                 }
-                Err("Warning: shared-library extensions are not supported in Soar-Lite.".into())
+                Err(format!("Warning: shared-library extensions are not supported in {}.", crate::PRODUCT))
             }
             "rete-network" => rete_net(argv),
             "percepts" => percepts(argv, false),

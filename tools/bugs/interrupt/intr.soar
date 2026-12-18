@@ -1,0 +1,6 @@
+sp {propose*init (state <s> ^superstate nil -^n) --> (<s> ^operator <o> +) (<o> ^name init)}
+sp {apply*init (state <s> ^operator.name init) --> (<s> ^n 0)}
+sp {propose (state <s> ^superstate nil ^n {<n> < 10}) --> (<s> ^operator <o> +) (<o> ^name inc)}
+sp {apply (state <s> ^operator.name inc ^n <n>) --> (<s> ^n <n> - (+ <n> 1))}
+sp {elab*interrupt (state <s> ^superstate nil ^n 3) --> (write |at 3|) (interrupt)}
+sp {elab*interrupt*default :default (state <s> ^superstate nil ^n 6) --> (write |at 6|) (interrupt)}

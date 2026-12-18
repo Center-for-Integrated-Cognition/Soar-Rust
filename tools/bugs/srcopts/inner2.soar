@@ -1,0 +1,1 @@
+sp {i*a (state <s> ^superstate nil) --> (<s> ^ia 1)}

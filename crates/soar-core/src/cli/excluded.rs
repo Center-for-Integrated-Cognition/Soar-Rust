@@ -12,7 +12,7 @@ const SVS: &str = "Spatial Visual System is disabled.\n";
 const EXPLAIN: &str = "=======================================================\n                   Explainer Summary\n=======================================================\nWatch all chunk formations                            No\nExplain justifications                                No\nNumber of specific rules watched                      0\nRules watched:\nNo rule is currently being explained.\nNo chunks have been recorded.\nNo justifications have been recorded.\n-------------------------------------------------------\n\nUse 'explain chunk [ <chunk-name> | id ]' to explore the formation of that chunk.\nUse 'explain ?' to learn more about explain's sub-command and settings.\n";
 
 fn excluded(cmd: &str) -> Result<String, String> {
-    Ok(format!("Warning: '{}' is not supported in Soar-Lite (the feature is excluded).\n", cmd))
+    Ok(format!("Warning: '{}' is not supported in {} (the feature is excluded).\n", cmd, crate::PRODUCT))
 }
 
 impl Agent {

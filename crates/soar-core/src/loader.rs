@@ -70,27 +70,37 @@ pub fn unquote_productions(t: &str) -> String {
     out
 }
 
-/// `braceDelta`.
+/// `braceDelta`, with Soar's comment rule (`soar::tokenizer::read_braces`): a `#` begins a
+/// comment to the end of the line anywhere outside pipes, unless escaped with `\`; an escaped
+/// character neither counts as a brace nor opens or closes pipes. (soar-lean's `braceDelta`
+/// took `#` as a comment only after a space or tab where the line's braces balanced: a `}` in
+/// a comment such as `-^foo bar)# x }` then closed the rule; CIC's report on 0.0.4, bug 4.)
 pub fn brace_delta(l: &str) -> i64 {
     let mut d = 0i64;
     let mut in_bar = false;
     // (bytes: every character tested is ASCII, which no byte of a longer character equals)
-    let mut prev = b' ';
-    for &c in l.as_bytes() {
+    let b = l.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\\' {
+            i += 2;
+            continue;
+        }
         if in_bar {
-            if c == b'|' && prev != b'\\' {
+            if c == b'|' {
                 in_bar = false;
             }
         } else if c == b'|' {
             in_bar = true;
-        } else if c == b'#' && (prev == b' ' || prev == b'\t') && d == 0 {
+        } else if c == b'#' {
             break;
         } else if c == b'{' {
             d += 1;
         } else if c == b'}' {
             d -= 1;
         }
-        prev = c;
+        i += 1;
     }
     d
 }
@@ -257,6 +267,14 @@ pub fn expand_source(dir: &str, text: &str, fuel: usize, warnings: &mut Vec<Stri
         if depth == 0 {
             match ws.as_slice() {
                 ["source", _, ..] => {
+                    // (options anywhere; the file is the first other word: `ParseSource`)
+                    let arg = match crate::cli::source::source_line_file(line) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            warnings.push(format!("{} (loading stops there, as in Soar)", e));
+                            return Ok((out.s, dir, stack, true));
+                        }
+                    };
                     let path = path_join(&dir, &arg);
                     if fuel == 0 {
                         return Err(format!("source nested too deeply at {}", path));
@@ -315,7 +333,7 @@ pub fn load(file: &str) -> Result<Loaded, String> {
 /// The loaded text of a file (its sources expanded, excises and settings applied) and the
 /// warnings printed, before it is parsed.
 pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
-    let src = read_source(file).map_err(|e| format!("{}: {}", file, e))?;
+    let src = read_source(file).map_err(|_| format!("Failed to open file for reading: {}", file))?;
     let mut warnings = Vec::new();
     let dir = path_parent(file).unwrap_or_else(|| ".".into());
     let (src, _, _, _) = expand_source(&dir, &src, 64, &mut warnings)?;

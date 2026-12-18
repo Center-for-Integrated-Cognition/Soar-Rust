@@ -1,0 +1,46 @@
+a1 run -d -i p 1         a1=1 a2=1 result='--> 1 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:34 a2:34 sys:5
+RunAllAgents(1)          a1=2 a2=2 result='--> 2 decision cycles executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -d 1              a1=3 a2=3 result='--> 1 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a2 run -p 3              a1=3 a2=3 result='--> 1 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -e 4              a1=4 a2=4 result='--> 0 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:34 a2:34 sys:5
+a1 run -d 1 --self       a1=5 a2=4 result='--> 1 decision cycle executed. No rules fired.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:34 sys:5
+a2 run 5 (a2 halts)      a1=9 a2=7 result='--> 3 decision cycles executed. 7 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -d 2              a1=11 a2=7 result='--> 2 decision cycles executed. 4 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -o 2              a1=12 a2=7 result='--> 2 decision cycles executed. 4 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:29 a1:34 upd:53 upd:54 sys:5
+a2 run -d 3 --self       a1=12 a2=7 result='--> 0 decision cycle executed. No rules fired.  | An agent halted during the run.'
+   events sys:3 a2:34 sys:5
+RunAllAgents(2)          a1=14 a2=7 result='--> 1 decision cycle executed. 2 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a2 init-soar             a1=14 a2=0 result='Agent reinitialized.'
+   events 
+a1 run -d 2 -i e         a1=15 a2=2 result='--> 1 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a2 run -o 2 -i d         a1=16 a2=3 result='--> 2 decision cycles executed. 4 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:29 a1:34 a2:29 a2:34 upd:53 upd:54 sys:5
+a1 run -e 7              a1=17 a2=4 result='--> 1 decision cycle executed. 2 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -p 2 -i d         a1=17 a2=4 result='Run type and interleave setting incompatible. | Error while sourcing file'
+   events 
+a1 run (stop at 18)      a1=20 a2=7 result='--> 2 decision cycles executed. 5 rules fired.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a2 run -d 9 (intr 24)    a1=25 a2=7 result='--> 0 decision cycle executed. 3 rules fired.  | Run stopped (interrupted). | An agent halted during the run.'
+   events sys:3 a1:33 a2:33 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -d 3 --self       a1=27 a2=7 result='--> 2 decision cycles executed. 2 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a2 init-soar             a1=27 a2=0 result='Agent reinitialized.'
+   events 
+RunAllAgentsForever      a1=32 a2=7 result='--> 5 decision cycles executed. 11 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a2:33 a1:29 a2:29 upd:53 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a1:29 a2:29 upd:53 upd:54 a2:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 soar stop; run -d 2   a1=34 a2=7 result='--> 2 decision cycles executed. 4 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:34 a2:34 sys:5
+a1 run -o 3              a1=36 a2=7 result='--> 3 decision cycles executed. 6 rules fired.  | An agent halted during the run.'
+   events sys:3 a1:33 a1:29 upd:53 upd:54 a1:29 upd:53 upd:54 a1:29 a1:34 upd:53 upd:54 sys:5
