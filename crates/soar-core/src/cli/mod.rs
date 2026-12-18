@@ -608,6 +608,8 @@ impl Agent {
             "run" => self.cmd_run(argv),
             "trace" => self.cmd_trace(argv),
             "soar" => self.cmd_soar(argv),
+            "rete" => self.cmd_rete(argv),
+            "levels" => self.cmd_levels(argv),
             "stats" if std::env::var("KMEM").is_ok() => Ok(self.k.mem_report()),
             "stats" => self.cmd_stats(argv),
             "wm" => self.cmd_wm(argv),
@@ -818,6 +820,7 @@ impl Agent {
         }
         // (Soar orders each rule with the multi-attribute declarations made before it)
         let init = if first { vec![] } else { self.ord.multi.clone() };
+        self.rete_from_src(&ld.src);
         let (byp, fin) = crate::config::multi_attributes_by_prod(&ld.src, &init);
         for p in &b.pm {
             // (`multi-attributes --whole-file on`: every rule of the file is ordered with all
@@ -933,6 +936,7 @@ impl Agent {
                         return false;
                     }
                 };
+                self.rete_from_src(src);
                 (byp, fin) = crate::config::multi_attributes_by_prod(src, &[]);
                 saved = Some((self.k.clone(), self.ord.clone()));
                 self.src_live = false;
@@ -1420,10 +1424,16 @@ pub fn set_alias(aliases: &mut Vec<(String, Vec<String>)>, argv: &[String]) {
 /// `Parser::PartialMatch`: a command by a unique prefix (an exact match wins once a second
 /// letter has been compared).
 pub fn partial_match(w: &str) -> Result<&'static str, String> {
-    // (`snapshot`, which Soar 9.6.6 lacks, is matched only in full, so that the abbreviations
-    // of Soar's own commands stay as they are)
+    // (commands that Soar 9.6.6 lacks are matched only in full, so that the abbreviations of
+    // Soar's own commands stay as they are: `snapshot`, and the extensions `rete` and `levels`)
     if w == "snapshot" {
         return Ok("snapshot");
+    }
+    if w == "rete" {
+        return Ok("rete");
+    }
+    if w == "levels" {
+        return Ok("levels");
     }
     let wb = w.as_bytes();
     let mut poss: Vec<&'static str> = vec![];
@@ -1563,5 +1573,74 @@ impl PmRule {
             }
         }
         Production { name: self.name.clone(), ..self.head.clone() }
+    }
+}
+
+impl Agent {
+    /// `rete value-joins [on|off]` (an extension to Soar, off by default): joins on the value
+    /// field through an index, and a reorderer that places such a join where a condition with
+    /// a variable attribute or a declared multi-attribute of 8 or more would otherwise bind the
+    /// variable. It applies to rules loaded after it is turned on; in a file, it applies to all
+    /// the rules sourced with it (`rete_from_src`).
+    /// `off` stops the reorderer using it for rules loaded later (rules already compiled keep
+    /// their joins). The reorderer's setting is shared by every agent of the process.
+    /// `levels fast [on|off|check]` (an extension to Soar, off by default): a cheaper update of
+    /// identifier levels after links are removed, while there is one goal. Each identifier
+    /// records one identifier that links to it; when a link to it is removed and the chain of
+    /// recorded linkers still leads to the goal, it is reachable and nothing is walked.
+    /// Otherwise the reachable identifiers are found inside the marked set, not by a walk over
+    /// all of working memory. With substates Soar's own walk is used. `check` runs both and
+    /// counts disagreements (Soar's result is used). It can be switched at any time.
+    pub(crate) fn cmd_levels(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        match rest.as_slice() {
+            [] | ["fast"] => {}
+            ["fast", "on"] => self.k.fast_levels = 1,
+            ["fast", "off"] => self.k.fast_levels = 0,
+            ["fast", "check"] => self.k.fast_levels = 2,
+            _ => return Err("levels fast [on|off|check]".into()),
+        }
+        let k = &self.k;
+        Ok(format!(
+            "levels fast is {}; phases with one goal {}, settled without a walk {}, disagreements with Soar's walk {}\n",
+            ["off", "on", "check"][k.fast_levels.min(2) as usize],
+            k.fast_levels_phases,
+            k.fast_levels_skipped,
+            k.fast_levels_mismatch
+        ))
+    }
+
+    /// A load compiles its rules together, so `rete value-joins on` anywhere in the files
+    /// sourced together applies to all of their rules.
+    pub(crate) fn rete_from_src(&mut self, src: &str) {
+        if src.lines().any(|l| l.split_whitespace().collect::<Vec<_>>() == ["rete", "value-joins", "on"]) {
+            self.k.rete_value_hash_on();
+            crate::matching::reorder::set_value_order(true);
+        }
+    }
+
+    pub(crate) fn cmd_rete(&mut self, argv: &[String]) -> Result<String, String> {
+        let rest: Vec<&str> = argv[1..].iter().map(|s| s.as_str()).collect();
+        let state = |k: &crate::kernel::core::Kernel| {
+            format!(
+                "value-joins is {} (index {}); conditions joined on a value {}\n",
+                if crate::matching::reorder::value_order() { "on" } else { "off" },
+                if k.rete_value_hash { "kept" } else { "not kept" },
+                k.value_join_conds
+            )
+        };
+        match rest.as_slice() {
+            [] | ["value-joins"] => Ok(state(&self.k)),
+            ["value-joins", "on"] => {
+                self.k.rete_value_hash_on();
+                crate::matching::reorder::set_value_order(true);
+                Ok(state(&self.k))
+            }
+            ["value-joins", "off"] => {
+                crate::matching::reorder::set_value_order(false);
+                Ok(state(&self.k))
+            }
+            _ => Err("rete value-joins [on|off]".into()),
+        }
     }
 }

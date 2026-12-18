@@ -778,6 +778,8 @@ impl Agent {
         Ok(match a.as_slice() {
             ["epmem", ..] if cfg!(feature = "epmem") => return self.cmd_epmem(&argv),
             ["svs", ..] if cfg!(feature = "svs") => return self.cmd_svs(&argv),
+            ["rete", ..] => return self.cmd_rete(&argv),
+            ["levels", ..] => return self.cmd_levels(&argv),
             ["epmem", "--set" | "-s", k, v, ..] => format!("{} is now {}\n", k, v),
             ["rl", ..] if cfg!(feature = "rl") => return self.cmd_rl(&argv),
             ["wm", "activation", ..] if cfg!(feature = "wma") => return self.cmd_wma(&argv),
