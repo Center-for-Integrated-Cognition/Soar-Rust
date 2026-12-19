@@ -688,9 +688,10 @@ pub mod reorder {
     pub const VALUE_JOIN_MIN_BINDER: u64 = 64;
     /// Whether the reorderer places value joins (process-wide; set by the environment
     /// variables SOAR_RETE_VALUE_HASH and SOAR_RETE_VALUE_ORDER at the first use, or by the
-    /// `rete value-joins` command). It applies to rules loaded afterwards.
+    /// `rete value-joins` command). It applies to rules loaded afterwards. On by default since
+    /// 0.0.9 (John, 19 Dec 2026); SOAR_RETE_VALUE_ORDER=0 (or SOAR_RETE_VALUE_HASH=0) turns it off.
     pub fn value_order() -> bool {
-        VALUE_ORDER.get_or_init(|| std::sync::atomic::AtomicBool::new(std::env::var_os("SOAR_RETE_VALUE_ORDER").is_some() && std::env::var_os("SOAR_RETE_VALUE_HASH").is_some())).load(std::sync::atomic::Ordering::Relaxed)
+        VALUE_ORDER.get_or_init(|| std::sync::atomic::AtomicBool::new(crate::kernel::core::env_on("SOAR_RETE_VALUE_ORDER") && crate::kernel::core::env_on("SOAR_RETE_VALUE_HASH"))).load(std::sync::atomic::Ordering::Relaxed)
     }
     pub fn set_value_order(on: bool) {
         value_order();

@@ -1,4 +1,4 @@
-//! Experimental `rete value-joins on`: joins on the value field through an index, with the
+//! `rete value-joins` (on by default since 0.0.9): joins on the value field through an index, with the
 //! reorderer placing such a join where a variable-attribute condition would bind the variable.
 //! The matches must be the same with it on and off.
 
@@ -6,11 +6,10 @@ use soar_core::embed::Agent;
 
 fn found(on: bool) -> (usize, u64) {
     let a = Agent::new();
-    if on {
-        let r = a.execute("rete value-joins on").unwrap();
-        let r = format!("{}{}{}", r.0, r.1, a.take_prints().join(""));
-        assert!(r.contains("value-joins is on"), "{:?}", r);
-    }
+    // (on by default since 0.0.9; set either way here)
+    let r = a.execute(if on { "rete value-joins on" } else { "rete value-joins off" }).unwrap();
+    let r = format!("{}{}{}", r.0, r.1, a.take_prints().join(""));
+    assert!(r.contains(if on { "value-joins is on" } else { "value-joins is off" }), "{:?}", r);
     let mut init = String::from("sp {init (state <s> ^superstate nil -^done) --> (<s> ^done true ^holder <h>)");
     for i in 0..40 {
         init.push_str(&format!(" (<s> ^item <o{i}>) (<o{i}> ^n {i}) (<h> ^rel <r{i}>) (<r{i}> ^argument1 <o{i}> ^k {i})"));

@@ -13,6 +13,7 @@ Needs CMCSOAR (the unpacked release) and SOAR966 (bin/<platform> of Soar 9.6.6).
 """
 import os as _os, sys as _sys
 os.environ.setdefault('KJMERGE', '0')  # compare with Soar: Soar-Rust's merge-justifications off
+os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')  # compare with Soar: Soar-Rust's value-join reordering off (it changes firing order within a wave)
 os.environ.setdefault('KMAFIRST', '0')  # compare with Soar: multi-attributes --whole-file off
 _CM = _os.environ.get('CMCSOAR') or _sys.exit('set CMCSOAR to the unpacked cmcsoar release')
 _sys.path.insert(0, _os.path.join(_CM, 'tools')); import soarsel

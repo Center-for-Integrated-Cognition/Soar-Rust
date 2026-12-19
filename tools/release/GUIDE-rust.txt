@@ -98,8 +98,8 @@ Changes in 0.0.7
   Input an SML client added between snapshots is not replayed. Snapshots are off until
   "snapshot --on", and cost the kernel memory while on.
 
-Options added in 0.0.8 (none in 9.6.6; all off unless asked for, so an agent that does not
-use them runs as before):
+Options added in 0.0.8 (none in 9.6.6). The episodic-memory options are off unless asked
+for. Since 0.0.9, "rete value-joins" and "levels fast" are on by default:
 - Episodic memory, on a command an agent's rules put on ^epmem.command:
     ^query <q> ^require <n>          <n> is an identifier inside the cue <q>: only episodes
                                      that match everything under <n> are considered (the rest
@@ -125,12 +125,20 @@ use them runs as before):
                                      a variable attribute or a declared multi-attribute of 8
                                      or more would otherwise bind <r>. For rules loaded after
                                      it; in a file, for all the rules loaded with that file.
-                                     Decisions and firings are unchanged in the tests; the
-                                     order of firings among rules can differ from 9.6.6
+                                     On by default since 0.0.9. Matches are unchanged, but
+                                     rules that fire in the same wave can fire in another
+                                     order than in 9.6.6, so a random choice among tied
+                                     operators, or conflicting o-supported changes made in
+                                     one wave, can come out differently. Turn it off (in
+                                     the agent's first file, or SOAR_RETE_VALUE_ORDER=0 in
+                                     the environment) to compare traces with 9.6.6;
+                                     SOAR_RETE_VALUE_HASH=0 also drops the index
 - levels fast on | off | check       a cheaper update of identifier levels after links are
                                      removed while there is one state (with substates 9.6.6's
                                      walk is used). "check" runs both and counts
-                                     disagreements. Can be switched at any time
+                                     disagreements. Can be switched at any time. On by
+                                     default since 0.0.9 (SOAR_FAST_LEVELS=0 turns it off);
+                                     results are the same as 9.6.6's walk in every test
   "rete" and "levels" with no argument show the setting.
 
 Changes in 0.0.6

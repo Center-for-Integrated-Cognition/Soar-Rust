@@ -12,6 +12,9 @@ families-world-lean-2026-12-07.zip there); the world-lean versions load ../../..
 Summarize with tools/bench/famsum.py OUT.jsonl."""
 import json, os, subprocess, sys, time, concurrent.futures as cf
 # (performance comparisons run with Soar-Rust's merge-justifications on, its default: John 2026-12-11)
+# (value-join reordering off by default here, so behaviour is compared exactly with Soar; the value index and
+# fast levels stay on. SOAR_RETE_VALUE_ORDER=1 times Soar-Rust's full defaults.)
+os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
