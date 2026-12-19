@@ -99,7 +99,7 @@ Changes in 0.0.7
   "snapshot --on", and cost the kernel memory while on.
 
 Options added in 0.0.8 (none in 9.6.6). The episodic-memory options are off unless asked
-for. Since 0.0.9, "rete value-joins" and "levels fast" are on by default:
+for. "rete value-joins" and "levels fast" are on by default:
 - Episodic memory, on a command an agent's rules put on ^epmem.command:
     ^query <q> ^require <n>          <n> is an identifier inside the cue <q>: only episodes
                                      that match everything under <n> are considered (the rest
@@ -125,7 +125,7 @@ for. Since 0.0.9, "rete value-joins" and "levels fast" are on by default:
                                      a variable attribute or a declared multi-attribute of 8
                                      or more would otherwise bind <r>. For rules loaded after
                                      it; in a file, for all the rules loaded with that file.
-                                     On by default since 0.0.9. Matches are unchanged, but
+                                     On by default. Matches are unchanged, but
                                      rules that fire in the same wave can fire in another
                                      order than in 9.6.6, so a random choice among tied
                                      operators, or conflicting o-supported changes made in
@@ -137,7 +137,7 @@ for. Since 0.0.9, "rete value-joins" and "levels fast" are on by default:
                                      removed while there is one state (with substates 9.6.6's
                                      walk is used). "check" runs both and counts
                                      disagreements. Can be switched at any time. On by
-                                     default since 0.0.9 (SOAR_FAST_LEVELS=0 turns it off);
+                                     default (SOAR_FAST_LEVELS=0 turns it off);
                                      results are the same as 9.6.6's walk in every test
   "rete" and "levels" with no argument show the setting.
 
@@ -197,7 +197,7 @@ Things to be aware of
   hash order and that have no effect on behaviour: the timetag order of elements
   retrieved from smem and epmem, the order of "trace --wma" activation lines, and which
   object SVS's closest/farthest/largest/smallest filters pick on exact ties.
-- Two settings are on by default and differ from 9.6.6:
+- Four settings are on by default and differ from 9.6.6:
     chunk merge-justifications on   (drops repeated conditions from justifications; faster,
                                      same results. "chunk merge-justifications off" to print
                                      justifications exactly as 9.6.6)
@@ -205,12 +205,22 @@ Things to be aware of
                                      applies to every rule in it; 9.6.6 applies it only to
                                      rules after it. "multi-attributes --whole-file off" for
                                      exact 9.6.6 condition ordering)
-  Turn both off if you need output identical to 9.6.6.
+    rete value-joins on             (faster matching; the same matches, but rules that fire
+                                     in the same wave can fire in another order, so a random
+                                     pick among tied operators, or conflicting o-supported
+                                     changes in one wave, can come out differently than in
+                                     9.6.6. "rete value-joins off" in the agent's first file,
+                                     or SOAR_RETE_VALUE_ORDER=0, restores 9.6.6's order)
+    levels fast on                  (faster identifier-level updates; same results as
+                                     9.6.6's walk in every test. SOAR_FAST_LEVELS=0 for the
+                                     walk itself)
+  Turn the first three off if you need output identical to 9.6.6.
 - Databases. smem and epmem in memory behave as in 9.6.6. With "database file" they are
   saved in Soar-Rust's own file format, not SQLite: Soar 9.6.6 .sqlite databases cannot be
   opened, and Soar-Rust's files cannot be opened by Soar. Move semantic knowledge as text
   (smem --add in a .soar file, or smem --export).
-- Speed. Kernel time is usually the same as or less than 9.6.6 (about 0.8-0.95x overall).
+- Speed. Kernel time is usually the same as or less than 9.6.6 (about 0.7-0.8x on the task
+  families and SoarSuite's agents with the default settings).
   It is slower on loading: large rule sets load about 1.8x slower (5,000 rules in about
   0.24 s against 0.14 s).
 - Memory. While running, memory is about the same as 9.6.6 or less. Loading large rule sets

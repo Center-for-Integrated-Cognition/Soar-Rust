@@ -455,13 +455,13 @@ pub struct Kernel {
     pub rbk: Vec<Head>,
     /// (extension) buckets keyed by (alpha mem, value), kept when `rete_value_hash`.
     pub vbk: Vec<Head>,
-    /// On by default since 0.0.9 (John, 19 Dec 2026); SOAR_RETE_VALUE_HASH=0 turns it off.
+    /// On by default since 0.0.8 (John, 19 Dec 2026); SOAR_RETE_VALUE_HASH=0 turns it off.
     pub rete_value_hash: bool,
     /// How many conditions were compiled to a join on the value.
     pub value_join_conds: u64,
     /// (extension) 0: Soar's walk to update identifier levels; 1: the fast path when there is
     /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding. 1 by default since
-    /// 0.0.9 (John, 19 Dec 2026); SOAR_FAST_LEVELS=0 starts with Soar's walk.
+    /// 0.0.8 (John, 19 Dec 2026); SOAR_FAST_LEVELS=0 starts with Soar's walk.
     pub fast_levels: u8,
     pub fast_marked: usize,
     pub fast_levels_mismatch: u64,

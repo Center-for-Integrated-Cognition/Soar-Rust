@@ -1577,14 +1577,14 @@ impl PmRule {
 }
 
 impl Agent {
-    /// `rete value-joins [on|off]` (an extension to Soar, on by default since 0.0.9): joins on the value
+    /// `rete value-joins [on|off]` (an extension to Soar, on by default since 0.0.8): joins on the value
     /// field through an index, and a reorderer that places such a join where a condition with
     /// a variable attribute or a declared multi-attribute of 8 or more would otherwise bind the
     /// variable. It applies to rules loaded after it is turned on; in a file, it applies to all
     /// the rules sourced with it (`rete_from_src`).
     /// `off` stops the reorderer using it for rules loaded later (rules already compiled keep
     /// their joins). The reorderer's setting is shared by every agent of the process.
-    /// `levels fast [on|off|check]` (an extension to Soar, on by default since 0.0.9): a cheaper update of
+    /// `levels fast [on|off|check]` (an extension to Soar, on by default since 0.0.8): a cheaper update of
     /// identifier levels after links are removed, while there is one goal. Each identifier
     /// records one identifier that links to it; when a link to it is removed and the chain of
     /// recorded linkers still leads to the goal, it is reachable and nothing is walked.
