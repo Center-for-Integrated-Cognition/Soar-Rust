@@ -455,11 +455,13 @@ pub struct Kernel {
     pub rbk: Vec<Head>,
     /// (extension) buckets keyed by (alpha mem, value), kept when `rete_value_hash`.
     pub vbk: Vec<Head>,
+    /// On by default since 0.0.9 (John, 19 Dec 2026); SOAR_RETE_VALUE_HASH=0 turns it off.
     pub rete_value_hash: bool,
     /// How many conditions were compiled to a join on the value.
     pub value_join_conds: u64,
     /// (extension) 0: Soar's walk to update identifier levels; 1: the fast path when there is
-    /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding.
+    /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding. 1 by default since
+    /// 0.0.9 (John, 19 Dec 2026); SOAR_FAST_LEVELS=0 starts with Soar's walk.
     pub fast_levels: u8,
     pub fast_marked: usize,
     pub fast_levels_mismatch: u64,
@@ -733,9 +735,9 @@ impl Kernel {
             rms: Arena::default(),
             rbk: vec![Head::default(); super::rete::HT_SIZE],
             vbk: vec![Head::default(); super::rete::HT_SIZE],
-            rete_value_hash: std::env::var_os("SOAR_RETE_VALUE_HASH").is_some(),
+            rete_value_hash: crate::kernel::core::env_on("SOAR_RETE_VALUE_HASH"),
             value_join_conds: 0,
-            fast_levels: std::env::var("SOAR_FAST_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+            fast_levels: std::env::var("SOAR_FAST_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(1),
             fast_marked: 0,
             fast_levels_mismatch: 0,
             fast_levels_phases: 0,
@@ -1026,5 +1028,14 @@ impl Kernel {
 impl Default for Kernel {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// An on/off switch from the environment for a Soar-Rust extension that is on by default:
+/// unset means on, "0" (or "off", "false") means off, anything else on.
+pub fn env_on(name: &str) -> bool {
+    match std::env::var(name) {
+        Err(_) => true,
+        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"),
     }
 }

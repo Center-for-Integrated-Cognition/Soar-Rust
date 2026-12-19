@@ -8,6 +8,7 @@ Env: SOAR966, SOAR_RUST (soar-lite). Usage: tools/srccmp/srccmp.py [-v]
 """
 import os, re, subprocess, sys, tempfile
 os.environ.setdefault('KJMERGE', '0')  # compare with Soar: Soar-Rust's merge-justifications off
+os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')  # compare with Soar: Soar-Rust's value-join reordering off (it changes firing order within a wave)
 os.environ.setdefault('KMAFIRST', '0')  # compare with Soar: multi-attributes --whole-file off
 
 S966 = os.environ['SOAR966']

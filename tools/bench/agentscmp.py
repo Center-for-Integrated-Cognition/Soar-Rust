@@ -8,6 +8,9 @@ For each agent (tools/bench/release-agents.txt: DIR/FILE DECISIONS [scope note])
 Usage: SOAR966=.../bin/linux_x86-64 SOAR_RUST=BIN [REPS=3] tools/bench/agentscmp.py [OUT.jsonl]"""
 import json, os, re, subprocess, sys, tempfile
 # (performance comparisons run with Soar-Rust's merge-justifications on, its default: John 2026-12-11)
+# (value-join reordering off by default here, so behaviour is compared exactly with Soar; the value index and
+# fast levels stay on. SOAR_RETE_VALUE_ORDER=1 times Soar-Rust's full defaults.)
+os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 from tracenorm import norm

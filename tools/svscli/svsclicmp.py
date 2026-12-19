@@ -16,6 +16,7 @@ Soar-Rust module), SOAR_SML (Soar-Rust soar-sml; optional). Usage: tools/svscli/
 """
 import json, os, re, subprocess, sys, tempfile, time
 os.environ.setdefault('KJMERGE', '0')  # compare with Soar: Soar-Rust's merge-justifications off
+os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')  # compare with Soar: Soar-Rust's value-join reordering off (it changes firing order within a wave)
 os.environ.setdefault('KMAFIRST', '0')  # compare with Soar: multi-attributes --whole-file off
 
 HERE = os.path.dirname(os.path.abspath(__file__))
