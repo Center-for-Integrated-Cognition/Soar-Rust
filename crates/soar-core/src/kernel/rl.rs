@@ -396,7 +396,7 @@ impl Kernel {
 
     /// `rl_set_rule_value`: the rule's action and its instantiations' preferences take the
     /// rule's new value.
-    fn rl_set_rule_value(&mut self, p: u32) {
+    pub(super) fn rl_set_rule_value(&mut self, p: u32) {
         let v = self.prods[p as usize].rl.ecr + self.prods[p as usize].rl.efr;
         let f = self.syms.intern(&SSym::of_float(v));
         self.prods[p as usize].rl.value = Some(v);

@@ -577,11 +577,18 @@ impl Kernel {
                     } else {
                         // (a choice among operators nothing tells apart)
                         self.conf.err = 1.0;
+                        self.conf.equal = true;
                     }
                 }
                 let r = self.choose_according_to_policy(s, candidates, forced);
                 if some_numeric && r != self.conf_top(s, candidates) {
                     self.conf.err = 1.0;
+                }
+                if self.conf.err > 0.0 {
+                    if some_numeric {
+                        self.conf.equal = self.conf_among_equals(r);
+                    }
+                    self.pick_note(r, candidates);
                 }
                 self.set_ncand(r, NIL);
                 if add {
@@ -1554,7 +1561,7 @@ impl Kernel {
                 let next = self.prefs.get(p).ilink.next;
                 let (ty, os) = (self.prefs.get(p).ty, self.prefs.get(p).o_supported);
                 if ty == REJECT && os {
-                } else if in_ms || os {
+                } else if (in_ms || os) && !(ty == NUMERIC_INDIFFERENT && self.conf_on() && self.pick_has_higher_clone(p)) {
                     if !self.add_pref_to_tm(p) {
                         self.pref_add_ref(p);
                         self.pref_remove_ref(p);

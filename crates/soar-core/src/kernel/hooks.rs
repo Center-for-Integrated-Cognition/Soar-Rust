@@ -58,6 +58,9 @@ impl Kernel {
     pub fn on_justification(&mut self, _inst: u32) {}
     pub fn on_goal_removed(&mut self, goal: Sym) {
         self.explain.goal_removed(goal);
+        if self.conf.filter != super::confidence::ChunkFilter::On {
+            self.pick_goal_removed(goal);
+        }
     }
     pub fn on_new_context(&mut self, _goal: Sym) {}
     pub fn on_init_context(&mut self) {}

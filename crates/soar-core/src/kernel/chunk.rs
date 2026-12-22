@@ -351,7 +351,7 @@ pub struct Ebc {
     goal_level: i32,
     results_mgl: i32,
     results_tc: u64,
-    results: Vec<u32>,
+    pub(super) results: Vec<u32>,
     extra: Vec<u32>,
     grounds: Vec<(u32, usize)>,
     locals: Vec<(u32, usize)>,
@@ -1553,6 +1553,7 @@ impl Kernel {
         }
         self.insts.get_mut(inst).backtrace_number = self.ebc.backtrace_number;
         self.explain.backtraced(inst);
+        self.pick_backtraced_inst(inst);
         {
             let x = self.insts.get(inst);
             if x.match_goal_level == TOP_GOAL_LEVEL {
@@ -2261,7 +2262,7 @@ impl Kernel {
     }
 
     /// `generate_name_for_new_rule`.
-    fn generate_name_for_new_rule(&mut self, chunk: bool, inst: u32) -> String {
+    pub(super) fn generate_name_for_new_rule(&mut self, chunk: bool, inst: u32) -> String {
         if !self.ebc.s.learning_on || self.ebc.s.numbered {
             let (prefix, ctr) = if chunk { ("chunk", &mut self.ebc.chunk_naming_counter) } else { ("justify", &mut self.ebc.justification_naming_counter) };
             *ctr += 1;
@@ -2317,7 +2318,7 @@ impl Kernel {
         name
     }
 
-    fn original_rule_name(&self, prod: u32) -> String {
+    pub(super) fn original_rule_name(&self, prod: u32) -> String {
         let p = &self.prods[prod as usize];
         match &p.learned.original_name {
             Some(n) => n.clone(),
@@ -2389,6 +2390,13 @@ impl Kernel {
             self.ebc_clean_up();
             return;
         }
+        if self.conf.filter == super::confidence::ChunkFilter::Confident {
+            self.pick_results_came(mg);
+            if self.pick_update_numeric(inst) {
+                self.ebc_clean_up();
+                return;
+            }
+        }
         let iprod = self.insts.get(inst).prod;
         if iprod != NIL {
             let p = &self.prods[iprod as usize];
@@ -2458,8 +2466,16 @@ impl Kernel {
             return;
         };
         let mut chunk = self.ebc.learning_for_inst;
-        if self.conf.filter != super::confidence::ChunkFilter::On && self.conf_refuses() {
-            self.ebc.correctness_issue = true;
+        // (selections too uncertain for a rule, unless its result shows that it does no harm)
+        let mut uncertain = if self.conf.filter != super::confidence::ChunkFilter::On { self.conf_uncertain() } else { vec![] };
+        if !uncertain.is_empty() {
+            if self.conf.filter == super::confidence::ChunkFilter::Off {
+                self.ebc.correctness_issue = true;
+                self.conf.refused += 1;
+            } else if self.pick_numeric_result() {
+                uncertain.clear();
+                self.conf.picks.stats[1] += 1;
+            }
         }
         if (self.ebc.tested_local_negation && !self.ebc.s.allow_local_negations) || (self.ebc.tested_ltm && !self.ebc.s.allow_opaque) || self.ebc.tested_quiescence {
             self.ebc.correctness_issue = true;
@@ -2540,6 +2556,32 @@ impl Kernel {
                 }
             }
         }
+        if let Some((p, o)) = built.take_if(|_| !uncertain.is_empty()) {
+            let conds: Vec<Cond> = o.iter().map(|x| x.1.clone()).collect();
+            match self.pick_judge(mg, &conds, &acts, &uncertain) {
+                Ok(()) => {
+                    uncertain.clear();
+                    self.conf.picks.stats[0] += 1;
+                    built = Some((p, o));
+                }
+                Err(other) => {
+                    if let Some(rival) = other {
+                        let var = match rival {
+                            super::pick::Rival::Op(op) => lhs
+                                .iter()
+                                .filter(|c| c.kind == 0 && c.w != NIL && self.wmes.get(c.w).val == op)
+                                .find_map(|c| if let Rf::V(v) = &c.eq(2).r { Some(v.clone()) } else { None }),
+                            super::pick::Rival::Same => None,
+                        };
+                        self.pick_indifference(&p, o, &acts, rival, var, inst);
+                    }
+                    self.conf.refused += 1;
+                    chunk = false;
+                    reverted = true;
+                    name = self.generate_name_for_new_rule(false, inst);
+                }
+            }
+        }
         // (the chunk's instantiation keeps its conditions in the rule's Rete order, which
         // refraction compares against the match's token; the order's index counts positive
         // conditions only, a negation is found by its condition)
@@ -2604,6 +2646,9 @@ impl Kernel {
         let ci = self.new_inst(prod_index, NIL, NIL);
         self.instantiation_count -= 1;
         self.insts.get_mut(ci).i_id = chunk_i_id;
+        if !uncertain.is_empty() {
+            self.pick_inherit(chunk_i_id, uncertain);
+        }
         {
             let (tq, tl) = (self.ebc.tested_quiescence, self.ebc.tested_local_negation);
             let (ltm, dc) = (self.ebc.tested_ltm, self.ebc.tested_deep_copy);
@@ -3100,6 +3145,9 @@ impl Kernel {
     fn ebc_add_chunk_production(&mut self, p: &Production, o: Vec<(Option<usize>, Cond)>, iprod: u32) -> u32 {
         let pi = self.add_production_unlinked(p, o, ProdType::Chunk);
         self.mark_rl_rule(p, pi, ProdType::Chunk);
+        if self.conf.filter == super::confidence::ChunkFilter::Confident {
+            self.pick_new_rl_chunk(pi);
+        }
         let orig = if iprod != NIL { self.original_rule_name(iprod) } else { "Architecture".into() };
         self.prods[pi as usize].learned.original_name = Some(orig);
         pi

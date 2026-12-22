@@ -1,0 +1,38 @@
+# Three doors, two of which are as good. The substate prefers one of those,
+# picked at random: the result is the pick itself.
+sp {doors*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name doors ^trial 0 ^good 5 ^doors <d1> <d2> <d3>)
+    (<d1> ^name left ^worth 5) (<d2> ^name middle ^worth 2) (<d3> ^name right ^worth 5)}
+sp {doors*propose*open
+    (state <s> ^name doors ^doors <d> ^trial <t>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name open ^door <d> ^at <t>)}
+sp {doors*apply*open
+    (state <s> ^name doors ^operator <o> ^trial <t>)
+    (<o> ^name open ^door.name <n>)
+-->
+    (write (crlf) |T | <t> | 0 | <n>)
+    (<s> ^trial <t> - ^trial (+ <t> 1))}
+
+sp {look*elaborate
+    (state <s> ^impasse tie ^superstate <ss>)
+    (<ss> ^name doors)
+-->
+    (<s> ^name look)}
+sp {look*propose*prefer
+    (state <s> ^name look ^item <i>)
+    (<i> ^door <d>)
+    (<d> ^worth <w>)
+    (<s> ^superstate.good <w>)
+-->
+    (<s> ^operator <o> + ^operator <o> =)
+    (<o> ^name prefer ^item <i>)}
+sp {look*apply*prefer
+    (state <s> ^name look ^operator <o> ^superstate <ss>)
+    (<o> ^name prefer ^item <i>)
+    (<ss> ^operator <i> +)
+-->
+    (<ss> ^operator <i> >)}

@@ -1,0 +1,77 @@
+# Three cues, two answers each. The substate imagines what an answer pays (a noisy model) and
+# returns it as a numeric preference for that answer; the real pay is as noisy.
+
+sp {num*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name num ^trial 0 ^cues <c0> <c1> <c2>)
+    (<c0> ^n 0 ^a 70 ^b 30) (<c1> ^n 1 ^a 35 ^b 65) (<c2> ^n 2 ^a 50 ^b 50)}
+sp {num*propose*deal
+    (state <s> ^name num -^cue)
+-->
+    (<s> ^operator.name deal)}
+sp {num*apply*deal
+    (state <s> ^name num ^operator.name deal)
+-->
+    (<s> ^cue (rand-int 2))}
+sp {num*propose*answer
+    (state <s> ^name num ^cue <c>)
+-->
+    (<s> ^operator <o1> + ^operator <o2> +)
+    (<o1> ^name answer ^is a ^cue <c>)
+    (<o2> ^name answer ^is b ^cue <c>)}
+sp {num*apply*answer
+    (state <s> ^name num ^operator <o> ^cue <c> ^trial <t> ^cues <k> ^reward-link <rl>)
+    (<o> ^name answer ^is <x>)
+    (<k> ^n <c>)
+    (<k> ^<x> <v>)
+-->
+    (write (crlf) |T | <t> | | <c> | | <x>)
+    (<rl> ^reward <r>)
+    (<r> ^value (/ (+ <v> (- (rand-int 100) 50)) 100.0) ^for <t>)
+    (<s> ^cue <c> - ^trial <t> - ^trial (+ <t> 1))}
+sp {num*reward*remove
+    (state <s> ^name num ^reward-link <rl> ^operator <o> ^trial <t>)
+    (<rl> ^reward <r>)
+    (<r> ^for < <t>)
+    (<o> ^name answer)
+-->
+    (<rl> ^reward <r> -)}
+
+sp {eval*elaborate
+    (state <s> ^impasse { << tie uncertain >> } ^superstate <ss>)
+    (<ss> ^name num ^cue <c> ^cues <k>)
+    (<k> ^n <c>)
+-->
+    (<s> ^name eval ^pays <k> ^top <ss>)}
+# (imagining again and again: the operator is proposed anew after each outcome)
+sp {eval*propose*imagine
+    (state <s> ^name eval ^item <i> -^roll)
+-->
+    (<s> ^operator <o> + ^operator <o> =)
+    (<o> ^name imagine ^item <i>)}
+sp {eval*apply*imagine
+    (state <s> ^name eval ^operator <o> ^pays <k>)
+    (<o> ^name imagine ^item <i>)
+    (<i> ^is <x>)
+    (<k> ^<x> <v>)
+-->
+    (<s> ^roll <r>)
+    (<r> ^item <i> ^value (/ (+ <v> (- (rand-int 100) 50)) 100.0))}
+sp {eval*return
+    (state <s> ^name eval ^roll <r> ^top <ss>)
+    (<r> ^item <i> ^value <v>)
+    (<ss> ^operator <i> +)
+-->
+    (<ss> ^operator <i> = <v>)}
+sp {eval*propose*next
+    (state <s> ^name eval ^roll <r>)
+    (<r> ^value)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name next ^roll <r>)}
+sp {eval*apply*next
+    (state <s> ^name eval ^operator <o> ^roll <r>)
+    (<o> ^name next)
+-->
+    (<s> ^roll <r> -)}

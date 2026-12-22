@@ -288,6 +288,7 @@ impl Kernel {
         if wma_was_on {
             self.wma_set_activation(false);
         }
+        self.pick_reset();
         // `clear_goal_stack`
         if self.top_goal != NIL {
             let tg = self.top_goal;

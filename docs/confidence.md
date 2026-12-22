@@ -20,8 +20,19 @@ substate has nothing left to do (a state no-change), or when the budget runs out
 policy then picks. A better operator is taken without exploring. There is no uncertain impasse
 inside another.
 
-**Chunking.** A chunk may be refused because it rests on an uncertain selection. A confident
-chunk also tests what the losing operators' values depended on.
+**Chunking.** With `chunk allow-uncertain-operators confident`, a chunk that rests on an
+uncertain or random selection is judged by its result (`kernel/pick.rs`), be it a preference or
+part of an operator's application:
+
+| The result | What is learned |
+|---|---|
+| comes about whichever operator is picked | The chunk, after the same result has come about six times (`agree`) without the pick in question, and never failed to. Until then it is held, and the substate supports its result as usual |
+| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance). A later result of the same rule for the same operator updates its value and evidence and is not chunked |
+| is the pick, among equivalent operators: `A >` one time, `B >` another | One chunk that prefers both and makes them indifferent |
+| is anything else, such as an element that names the pick | Nothing; the substate is needed each time |
+
+A chunk that depends on a substate's refused result is refused as well. A chunk over a selection
+that was confidently better also tests what the losing operators' values depended on.
 
 | Command | Default | Meaning |
 |---|---|---|
@@ -32,6 +43,7 @@ chunk also tests what the losing operators' values depended on.
 | `decide confidence variance <x>` | 1 | variance assumed before there is evidence |
 | `decide confidence budget <n>` | 500 | decision cycles one impasse may last |
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
+| `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
 
@@ -84,6 +96,28 @@ situation", a rule per task that says what a situation is.
 | chunking never | 0.0300 | 0.0211 | | | |
 | confident | 0.0150 | 0.0029 | 3.90 | 0.00 | 0.05 |
 
+**Judging by the result** (`tools/confidence/picks.py`: 1,000 trials, 20 seeds). `sum` applies
+one operator in a substate, with two results: a total counted up from either number, and the hand
+that writes it.
+
+| Task | Setting | Chunks for the total | Chunks for the pick | Decisions |
+|---|---|---|---|---|
+| sum | on (as 9.6.6) | 5.7 | 1.0 (always the same hand after it) | 3,025 |
+| | off | 0 | 0 | 8,007 |
+| | confident | 5.35 | 0 | 5,158 |
+| chance: the hand decides the odds of a hit | on | 5.4 | 1.0 | 3,023 |
+| | confident | 5.7 | 0 | 5,157 |
+| nested: the hand is picked two levels down | on | 5.7 | 1.0 | 3,027 |
+| | confident | 5.35 | 0 | 7,158 |
+
+- `doors` (the pick is the result, two of three are equal): on learns "prefer any good door",
+  which ties again with nothing left to do, and the agent stops in an endless stack of substates.
+  Confident learns that the good doors are best and indifferent: 1,005 decisions for 1,000 trials
+  (off: 3,000), with both doors still in use.
+- `imagine` (a noisy model gives numeric preferences; the uncertain impasse is on for confident
+  only): regret per trial 0.0127 with on, 0.0670 with off, 0 with confident, in 2,013, 7,981 and
+  2,282 decisions. Most of the regret with on is its exploration, not its chunks.
+
 ## Limits
 
 - **A wrong model gives confident wrong answers.** With simulated cards dealt in the wrong
@@ -95,6 +129,16 @@ situation", a rule per task that says what a situation is.
 - The threshold is not corrected for repeated testing: 1 of 20 seeds chunked the equal cue.
 - The tasks are small and tabular, and each task still needs an RL template. The copy is one
   level deep, so a task with structured states needs a deeper one.
+- Agreement is evidence, not proof. In `chance`, 4 of 200 runs learned a wrong chunk with `agree`
+  3, and none of 200 with 6.
+- Two picks are told apart by the constants on the operators and on what they refer to, three
+  levels deep. Operators that differ only in structure are never cleared.
+- A held rule is compared by matching it against working memory (at most 200 for each kind of
+  result). One with nested negations is never confirmed.
+- An operator application may end up partly chunked: the chunks make their part at once and the
+  substate does the rest.
+- Soar 9.6.6 counts a numeric result twice while its substate lasts (the result and the new
+  chunk's copy). With confidence on it counts once.
 - Not done: numeric evidence with a strength of its own, values and errors on the impasse's items,
   removing chunks whose RL rules shift later, and saving the evidence with the rules.
 

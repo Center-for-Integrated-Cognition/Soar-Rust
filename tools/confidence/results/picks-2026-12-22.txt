@@ -1,0 +1,15 @@
+sum      on         trials 1000  decisions 3025  chunks 6.7  totals 5.7  hands 1  wrong 0  commonest pick 1
+sum      off        trials 1000  decisions 8007  chunks 0  totals 0  hands 0  wrong 0  commonest pick 0.5136
+sum      confident  trials 1000  decisions 5158  chunks 5.35  totals 5.35  hands 0  wrong 0  commonest pick 0.5115
+chance   on         trials 1000  decisions 3023  chunks 6.4  totals 5.4  hands 1  wrong 0  commonest pick 1
+chance   off        trials 1000  decisions 7989  chunks 0  totals 0  hands 0  wrong 0  commonest pick 0.5102
+chance   confident  trials 1000  decisions 5157  chunks 5.7  totals 5.7  hands 0  wrong 0  commonest pick 0.5093
+nested   on         trials 1000  decisions 3027  chunks 7.7  totals 5.7  hands 1  wrong 0  commonest pick 1
+nested   off        trials 1000  decisions 1.001e+04  chunks 0  totals 0  hands 0  wrong 0  commonest pick 0.5136
+nested   confident  trials 1000  decisions 7158  chunks 5.35  totals 5.35  hands 0  wrong 0  commonest pick 0.5115
+imagine  on         trials 1000  decisions 2013  chunks 5  regret 0.01273
+imagine  off        trials 1000  decisions 7981  chunks 0  regret 0.06704
+imagine  confident  trials 1000  decisions 2282  chunks 5  regret 0
+doors    on         trials 0  decisions 103  chunks 1
+doors    off        trials 1000  decisions 3000  chunks 0  commonest pick 0.5108
+doors    confident  trials 1000  decisions 1005  chunks 1  commonest pick 0.5108

@@ -84,6 +84,9 @@ pub struct Confidence {
     pub budget: u32,
     /// The error probability a chunk may carry.
     pub max_error: f64,
+    /// How often a result must have come about without a pick before the pick is taken not to
+    /// matter.
+    pub agree: usize,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -93,9 +96,13 @@ pub struct Confidence {
     pub next_se2: f64,
     /// The error probability of the selection being made (0: it is certain).
     pub err: f64,
-    /// Selections in substates that were not certain: the operator element's timetag and the
-    /// error probability.
-    pub sel: super::fx::FxMap<u64, f64>,
+    /// The selection being made is among equivalent operators, and what sets the chosen one
+    /// apart from the others.
+    pub equal: bool,
+    pub marks: Vec<u64>,
+    /// The operators found equivalent to the best one, with it.
+    eq: Vec<u32>,
+    pub picks: super::pick::Picks,
     /// Uncertain selections the current backtrace reached.
     pub seen: super::fx::FxMap<u64, f64>,
     /// Impasses made, and how they ended: better, equivalent, out of budget.
@@ -114,11 +121,15 @@ impl Default for Confidence {
             variance: 1.0,
             budget: 500,
             max_error: 0.001,
+            agree: 6,
             sym: NIL,
             age: 0,
             next_se2: 0.0,
             err: 0.0,
-            sel: Default::default(),
+            equal: false,
+            marks: vec![],
+            eq: vec![],
+            picks: Default::default(),
             seen: Default::default(),
             stats: [0; 4],
             refused: 0,
@@ -197,6 +208,8 @@ impl Kernel {
             c = self.prefs.get(c).next_candidate;
         }
         let top = v.iter().copied().reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap();
+        self.conf.eq.clear();
+        self.conf.eq.push(top.0);
         let (mut err, mut equal) = (0.0, false);
         for x in v.iter().filter(|x| x.0 != top.0) {
             let d = top.1 - x.1;
@@ -208,6 +221,7 @@ impl Kernel {
                 err += tail(if se == 0.0 { f64::INFINITY } else { d / se });
             } else if d + self.conf.z * se <= self.conf.margin {
                 equal = true;
+                self.conf.eq.push(x.0);
             } else {
                 return Standing::Unresolved;
             }
@@ -283,6 +297,9 @@ impl Kernel {
             }
             _ => {
                 self.conf.err = 1.0;
+                if st == Standing::Unresolved {
+                    self.conf.eq.clear();
+                }
                 Some(NIL)
             }
         }
@@ -339,41 +356,37 @@ impl Kernel {
 
     /// The selected operator's element: remember how certain the selection was.
     pub fn conf_selected(&mut self, goal: Sym, w: u32) {
-        if self.conf.err > 0.0 && self.conf.filter != ChunkFilter::On && self.level(goal) > TOP_GOAL_LEVEL {
-            let tt = self.wmes.get(w).tt;
-            self.conf.sel.insert(tt, self.conf.err);
-            if self.conf.sel.len() > 1 << 16 {
-                // (selections long gone: nothing backtraces to them any more)
-                let mut v: Vec<u64> = self.conf.sel.keys().copied().collect();
-                let mid = v.len() / 2;
-                let cut = *v.select_nth_unstable(mid).1;
-                self.conf.sel.retain(|&t, _| t >= cut);
-            }
+        if self.conf.filter != ChunkFilter::On && self.level(goal) > TOP_GOAL_LEVEL {
+            self.pick_selected(goal, w);
         }
+    }
+
+    /// `chosen` is one of the operators that are equivalent.
+    pub fn conf_among_equals(&self, chosen: u32) -> bool {
+        self.conf.eq.contains(&chosen)
     }
 
     /// A backtraced condition on a selected operator of the substate.
     pub fn conf_backtraced(&mut self, w: u32) {
-        if self.conf.sel.is_empty() || w == NIL || self.wmes.get(w).attr != self.pre.operator {
+        if self.conf.picks.sel.is_empty() || w == NIL || self.wmes.get(w).attr != self.pre.operator {
             return;
         }
         let tt = self.wmes.get(w).tt;
-        if let Some(&e) = self.conf.sel.get(&tt) {
+        if let Some(e) = self.conf.picks.sel.get(&tt).map(|p| p.err) {
             self.conf.seen.insert(tt, e);
         }
     }
 
-    /// The backtrace reached selections too uncertain for a rule.
-    pub fn conf_refuses(&mut self) -> bool {
-        let seen = std::mem::take(&mut self.conf.seen);
-        let e: f64 = seen.values().sum();
+    /// The uncertain selections the backtrace reached, if they are too uncertain for a rule.
+    pub fn conf_uncertain(&mut self) -> Vec<u64> {
+        let e: f64 = self.conf.seen.values().sum();
         let no = match self.conf.filter {
             ChunkFilter::On => false,
-            ChunkFilter::Off => !seen.is_empty(),
+            ChunkFilter::Off => !self.conf.seen.is_empty(),
             ChunkFilter::Confident => e > self.conf.max_error,
         };
-        self.conf.refused += no as u64;
-        no
+        let seen = std::mem::take(&mut self.conf.seen);
+        if no { seen.into_keys().collect() } else { vec![] }
     }
 }
 

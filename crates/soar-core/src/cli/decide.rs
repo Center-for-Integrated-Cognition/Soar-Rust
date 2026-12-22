@@ -245,7 +245,7 @@ impl Agent {
 
     /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
-        const USE: &str = "Syntax: decide confidence [impasse on|off | margin|z|variance|budget|max-error <value> | rules]";
+        const USE: &str = "Syntax: decide confidence [impasse on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
         if a == ["rules"] {
             let c = &self.k.conf;
             let mut o = String::new();
@@ -269,6 +269,7 @@ impl Agent {
                 ("variance", _, Some(x)) => k.conf.variance = x,
                 ("budget", _, Some(x)) => k.conf.budget = x as u32,
                 ("max-error", _, Some(x)) => k.conf.max_error = x,
+                ("agree", _, Some(x)) => k.conf.agree = x as usize,
                 _ => return Err(USE.into()),
             }
             return Ok(format!("confidence {} is now {}\n", name, v));
@@ -279,19 +280,24 @@ impl Agent {
         let c = &self.k.conf;
         let [made, better, equal, out] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
             g6(c.margin),
             g6(c.z),
             g6(c.variance),
             c.budget,
             g6(c.max_error),
+            c.agree,
             self.chunk_param_value("allow-uncertain-operators"),
             made,
             better,
             equal,
             out,
-            c.refused
+            c.refused,
+            c.picks.stats[0],
+            c.picks.stats[1],
+            c.picks.stats[3],
+            c.picks.stats[2]
         ))
     }
 
