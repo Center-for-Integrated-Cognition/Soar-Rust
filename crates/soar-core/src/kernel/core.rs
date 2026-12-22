@@ -346,7 +346,14 @@ pub enum RhsV {
     Sym(Sym),
     Loc(u32, u8),
     Unbound(u32, u8),
-    Call(String, Vec<RhsV>),
+    /// (boxed: most actions hold no call, and a large rule set holds many actions)
+    Call(Box<(String, Vec<RhsV>)>),
+}
+
+impl RhsV {
+    pub fn call(f: impl Into<String>, args: Vec<RhsV>) -> RhsV {
+        RhsV::Call(Box::new((f.into(), args)))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -355,13 +362,60 @@ pub enum RAction {
     Call(RhsV),
 }
 
+/// Data that few rules have: the default value, which takes no memory, until it is changed.
+#[derive(Clone, Debug)]
+pub struct Rare<T>(Option<Box<T>>);
+
+impl<T> Default for Rare<T> {
+    fn default() -> Self {
+        Rare(None)
+    }
+}
+
+/// A type whose default value is a constant.
+pub trait Blank: Default + 'static {
+    const BLANK: &'static Self;
+}
+
+impl<T: Blank> std::ops::Deref for Rare<T> {
+    type Target = T;
+    #[inline]
+    fn deref(&self) -> &T {
+        match &self.0 {
+            Some(x) => x,
+            None => T::BLANK,
+        }
+    }
+}
+
+impl<T: Blank> std::ops::DerefMut for Rare<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.0.get_or_insert_with(Default::default)
+    }
+}
+
+/// What the kernel notes about learned rules and about rules that make duplicate chunks.
+#[derive(Clone, Debug, Default)]
+pub struct Learned {
+    pub last_duplicate_dc: u64,
+    pub duplicate_chunks_this_cycle: u64,
+    /// `original_rule_name` of a learned rule.
+    pub original_name: Option<String>,
+    /// `naming_depth`: a learned rule's depth of learned rules it came from.
+    pub naming_depth: u64,
+}
+
+impl Blank for Learned {
+    const BLANK: &'static Learned = &Learned { last_duplicate_dc: 0, duplicate_chunks_this_cycle: 0, original_name: None, naming_depth: 0 };
+}
+
 #[derive(Clone, Debug)]
 pub struct Prod {
-    pub name: String,
+    pub name: crate::sym::IStr,
     pub sname: Sym,
     pub ty: ProdType,
     pub declared_support: u8,
-    pub actions: Vec<RAction>,
+    pub actions: super::acts::Acts,
     pub n_unbound: u32,
     pub p_node: u32,
     pub insts: Head,
@@ -379,18 +433,11 @@ pub struct Prod {
     pub excised: bool,
     /// The conditions as the Rete builds them (instantiated negations come from these).
     pub rcs: super::rccodec::Rcs,
-    pub last_duplicate_dc: u64,
-    pub duplicate_chunks_this_cycle: u64,
+    pub learned: Rare<Learned>,
     /// Soar-RL data (`rl_rule`, update count, ecr/efr/gql, delta-bar-delta, references).
-    pub rl: super::rl::RlProd,
-    /// `original_rule_name` of a learned rule.
-    pub original_name: Option<String>,
-    /// A learned rule's condition depths until its Rete nodes are made.
-    pub depths: Vec<Option<usize>>,
+    pub rl: Rare<super::rl::RlProd>,
     /// Creation order of a justification (`all_productions_of_type` puts the newest first).
     pub seq: u64,
-    /// `naming_depth`: a learned rule's depth of learned rules it came from.
-    pub naming_depth: u64,
 }
 
 /// Well-known symbols (`soarSymbols`).
@@ -476,7 +523,7 @@ pub struct Kernel {
     /// Soar's `left_ht`: fixed buckets of tokens keyed by (node, referent).
     pub tbk: Vec<Head>,
     pub pinfo: Vec<PInfo>,
-    pub prod_ix: FxMap<String, u32>,
+    pub prod_ix: FxMap<crate::sym::IStr, u32>,
     pub letters: FxMap<u64, u64>,
     pub track: bool,
     /// Only the Rete (the matcher checks): production-node activations are not turned into

@@ -118,10 +118,9 @@ pub struct Production {
     pub src: SrcText,
 }
 
-/// A rule's source text, and the key of its body as parsed (`parse::body_key`, 0 when not
-/// known); not part of a rule's identity (always equal).
+/// A rule's source text; not part of a rule's identity (always equal).
 #[derive(Clone, Debug, Default)]
-pub struct SrcText(pub Option<std::sync::Arc<str>>, pub u128);
+pub struct SrcText(pub Option<std::sync::Arc<str>>);
 
 impl PartialEq for SrcText {
     fn eq(&self, _: &SrcText) -> bool {

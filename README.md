@@ -147,18 +147,20 @@ Soar-Lite, measured on the 36 agents in Soar 9.6.6's `Agents` folder, up to 5,00
 - Kernel CPU time is 1.11x Soar 9.6.6's (geometric mean over the agents that run 20 ms or
   more). Examples: fifteen-puzzle 0.97x, water-jug-look-ahead 0.84x,
   towers-of-hanoi-recursive 1.12x.
-- Loading a 900-rule library takes about 46 ms, against Soar's 16 ms.
+- Loading (2026-12-22, one-pass loader): blocks-world RL's 5,131 rules take about 0.14 s of CPU
+  time against Soar's 0.15 s, 958 rules of a mixed file 0.03 s against 0.04 s, and 4,736 rules
+  of Teach-Soar-90 0.23 s against 0.17 s.
 
 Soar-Rust, measured on the 124 Soar-Lean task family runs with chunking always on
 (merge-justifications on, 2 episodes each):
 - All 124 runs behave as in Soar 9.6.6.
 - Kernel CPU time is 0.90x Soar's (0.85x on the original families, 0.94x on world-lean).
-- Peak memory is 1.12x Soar's (0.98x original, 1.27x world-lean; the world-lean versions load
-  an 876-rule library, which costs Rust a few MB more than Soar).
+- Peak memory is 1.12x Soar's (0.98x original, 1.27x world-lean), measured before the
+  one-pass loader cut what the world-lean versions' 876-rule library costs.
 
 Memory: after `run 5000` the release agents use about as much memory as Soar or less. Loading
-large rule sets still costs more: BW-Op-Subgoal-RL (5,131 rules) peaks at 50 MB against Soar's
-20 MB. Setting `MIMALLOC_PURGE_DELAY=0` returns freed memory to the system at once, saving
+large rule sets costs about the same: blocks-world RL (5,131 rules) adds 9 MB to an empty
+agent against Soar's 11 MB, and Teach-Soar-90's 4,736 rules 23 MB against 22 MB. Setting `MIMALLOC_PURGE_DELAY=0` returns freed memory to the system at once, saving
 1–4 MB at a 10–15% time cost.
 
 To rerun the benchmarks: `tools/bench/agentscmp.py`. For the Soar-Lean task families:

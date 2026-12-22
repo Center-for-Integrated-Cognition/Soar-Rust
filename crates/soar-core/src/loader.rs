@@ -5,25 +5,8 @@
 use crate::lean::{self, trim, words};
 use crate::parse::parse_file;
 
-thread_local! {
-    /// A text that stands in for one file while a part of it is loaded (`source` that runs
-    /// a file's commands in order).
-    static OVERRIDE: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Read `path` as `text` while `f` runs.
-pub fn with_override<R>(path: &str, text: String, f: impl FnOnce() -> R) -> R {
-    let old = OVERRIDE.with(|o| o.borrow_mut().replace((path.to_string(), text)));
-    let r = f();
-    OVERRIDE.with(|o| *o.borrow_mut() = old);
-    r
-}
-
 /// `readSource`: UTF-8 if valid, otherwise Latin-1 byte by byte.
 pub fn read_source(path: &str) -> std::io::Result<String> {
-    if let Some(t) = OVERRIDE.with(|o| o.borrow().as_ref().filter(|(p, _)| p == path).map(|(_, t)| t.clone())) {
-        return Ok(t);
-    }
     let bs = std::fs::read(path)?;
     let t = match String::from_utf8(bs) {
         Ok(t) => t,
@@ -36,7 +19,7 @@ pub fn read_source(path: &str) -> std::io::Result<String> {
 /// `source` is Soar's alias of `load file`: such lines are given as `source` lines.
 fn load_file_as_source(t: String) -> String {
     let file = |l: &str| -> Option<String> {
-        let r = l.trim_start().strip_prefix("load")?;
+        let r = l.trim_ascii_start().strip_prefix("load")?;
         let r = r.strip_prefix([' ', '\t'])?.trim_start().strip_prefix("file")?;
         r.starts_with([' ', '\t']).then(|| format!("source{}", r))
     };
@@ -95,29 +78,31 @@ pub fn brace_delta(l: &str) -> i64 {
     // (bytes: every character tested is ASCII, which no byte of a longer character equals)
     let b = l.as_bytes();
     let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c == b'\\' {
-            i += 2;
-            continue;
+    while let Some(k) = b[i..].iter().position(|&c| BRACE_CHAR[c as usize]) {
+        i += k + 1;
+        match b[i - 1] {
+            b'\\' => i = (i + 1).min(b.len()),
+            b'|' => in_bar = !in_bar,
+            _ if in_bar => {}
+            b'#' => break,
+            b'{' => d += 1,
+            _ => d -= 1,
         }
-        if in_bar {
-            if c == b'|' {
-                in_bar = false;
-            }
-        } else if c == b'|' {
-            in_bar = true;
-        } else if c == b'#' {
-            break;
-        } else if c == b'{' {
-            d += 1;
-        } else if c == b'}' {
-            d -= 1;
-        }
-        i += 1;
     }
     d
 }
+
+/// The characters that `brace_delta` acts on.
+const BRACE_CHAR: [bool; 256] = {
+    let mut t = [false; 256];
+    let k = b"\\|#{}";
+    let mut i = 0;
+    while i < k.len() {
+        t[k[i] as usize] = true;
+        i += 1;
+    }
+    t
+};
 
 fn drop_chars(s: &str, n: usize) -> &str {
     match s.char_indices().nth(n) {
@@ -341,12 +326,12 @@ pub struct Loaded {
 /// Load `file` as soar-lean's `main` does, up to the text it parses.
 pub fn load(file: &str) -> Result<Loaded, String> {
     let (src, warnings) = load_text(file)?;
-    Ok(load_parsed(src, warnings, None))
+    Ok(load_parsed(src, warnings))
 }
 
 /// The loaded text of a file (its sources expanded, excises and settings applied) and the
 /// warnings printed, before it is parsed.
-pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
+fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
     let src = read_source(file).map_err(|_| format!("Failed to open file for reading: {}", file))?;
     let mut warnings = Vec::new();
     let dir = path_parent(file).unwrap_or_else(|| ".".into());
@@ -354,12 +339,11 @@ pub fn load_text(file: &str) -> Result<(String, Vec<String>), String> {
     Ok((normalize_set_option(&apply_excise(&src)), warnings))
 }
 
-/// `load` from the loaded text, given its parse when it was already made (`Some(Err)` = the
-/// parse failed there).
-pub fn load_parsed(src: String, mut warnings: Vec<String>, parsed: Option<Result<Vec<crate::syntax::Production>, String>>) -> Loaded {
+/// `load` from the loaded text.
+fn load_parsed(src: String, mut warnings: Vec<String>) -> Loaded {
     let mut cut = None;
     let mut prods = None;
-    let src = match parsed.unwrap_or_else(|| parse_file(&src)) {
+    let src = match parse_file(&src) {
         Err(e) => {
             let last = e.split("in production ").last().unwrap_or("");
             let n = last.split(':').next().unwrap_or("").to_string();

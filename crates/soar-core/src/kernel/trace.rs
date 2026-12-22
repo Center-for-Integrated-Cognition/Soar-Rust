@@ -227,7 +227,7 @@ impl Kernel {
         if p == NIL {
             "Memory System Recall".into()
         } else {
-            self.prods[p as usize].name.clone()
+            self.prods[p as usize].name.to_string()
         }
     }
 

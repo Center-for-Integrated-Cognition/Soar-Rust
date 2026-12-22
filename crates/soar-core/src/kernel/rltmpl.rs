@@ -144,7 +144,7 @@ impl Kernel {
     /// a duplicate). The rule's name number is taken from the template counter.
     pub fn rl_template_rule(&mut self, inst: u32, tok: u32, w: u32, act: Option<RAction>) -> Option<Production> {
         let prod = self.insts.get(inst).prod;
-        let tname = self.prods[prod as usize].name.clone();
+        let tname = self.prods[prod as usize].name.to_string();
         let rcs = self.prods[prod as usize].rcs.get().into_owned();
         let conds = self.insts.get(inst).conds.clone();
         // the unique name

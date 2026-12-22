@@ -31,14 +31,14 @@ pub mod gp;
 pub mod output;
 pub mod fs;
 pub mod help_text;
+pub mod onepass;
 pub mod source;
 pub mod decide;
 pub mod snapshot;
 
 use crate::agent::St;
 use crate::kernel::Kernel;
-use crate::loader;
-use crate::session::{self, Built, DbDir};
+use crate::session::{Built, DbDir};
 use crate::sym::Wme;
 use crate::syntax::Production;
 
@@ -135,24 +135,13 @@ pub struct Agent {
     /// A proposal or application phase stopped between elaboration cycles (`run -e`).
     pub in_phase: bool,
     pub last_out: Vec<Wme>,
-    /// While sourcing: the hash of each loaded rule's body (conditions and actions) to the
-    /// names of rules with that hash (some may be stale), for the duplicate check.
-    pub src_body_ix: std::collections::HashMap<u128, Vec<String>>,
-    /// A file is being sourced command by command and a part of it has loaded.
-    pub src_seq: bool,
     /// Nothing has been sourced yet, nor any typed command run whose state a first load's
     /// `configure_kernel` would overwrite (smem contents, max-elaborations, max-goal-depth,
     /// wait-snc, keep-all-top-oprefs): only such an agent takes the whole-file first load.
     pub fresh: bool,
-    /// The agent a sourced file's settings commands are tried on first (`src_executes`).
-    pub src_scratch: Option<Box<Agent>>,
     /// `production optimize-attribute --whole-file`: a sourced file's multi-attribute
     /// declarations apply to all of its rules (Soar: only to the rules after them).
     pub ma_first: bool,
-    /// The rules the file being sourced added.
-    pub src_added: std::collections::HashSet<String>,
-    /// The last load's rules went to the kernel as they were parsed (`stream_first_load`).
-    streamed: bool,
     /// Rules sourced since a file of the `source` last ended (`m_NumProductionsSourced`).
     pub src_pending: u64,
     /// The rules sourced, excised and ignored since a sourced file last ended (`source --all`).
@@ -161,10 +150,9 @@ pub struct Agent {
     pub src_opts: source::SrcOpts,
     /// The result an `init-soar` in a sourced file is writing over.
     pub src_over: Option<String>,
-    /// The file being sourced is not the agent's first: its settings commands run as typed.
-    pub src_live: bool,
-    /// While sourcing: names that may be among the rules (a superset).
-    pub src_names: std::collections::HashSet<String>,
+    /// While sourcing: the names read so far (the addresses of their interned texts), each
+    /// already noted as a constant (`St::note_constants`).
+    pub src_syms: crate::kernel::fx::FxSet<usize>,
     pub out_nil: u64,
     /// Decision phases run since the agent was made or reinitialized.
     pub dec_phases: u64,
@@ -224,10 +212,6 @@ pub struct Agent {
     pub running: bool,
     pub run_forever: bool,
     pub sched_steps: u64,
-    /// `decide select`: the identifier named (Soar keeps the text until a decision uses it).
-    /// While sourcing: a copy of the semantic store that follows the file's `smem`
-    /// commands, and the agent's symbols (for their messages).
-    pub shadow: Option<(crate::smem::SMemDB, std::collections::HashSet<crate::sym::Sym>)>,
     /// The `smem` command's settings.
     pub smem_params: smemcmd::SMemParams,
     pub soar_params: soarcmd::SoarParams,
@@ -277,11 +261,18 @@ pub fn cmd_value(k: &Kernel, c: &str) -> String {
 /// Split a command line into words (Soar's `soar::tokenizer`: whitespace separates words;
 /// `"…"` and `{…}` group, `|…|` stays one word with its bars; `#` starts a comment).
 pub fn tokenize(line: &str) -> Vec<String> {
-    let cs: Vec<char> = line.chars().collect();
+    if line.is_ascii() {
+        words_of(line.as_bytes())
+    } else {
+        words_of(&line.chars().collect::<Vec<char>>())
+    }
+}
+
+fn words_of<T: crate::parse::Ch>(cs: &[T]) -> Vec<String> {
     let mut out = vec![];
     let mut i = 0;
     while i < cs.len() {
-        let c = cs[i];
+        let c = cs[i].ch();
         if c.is_whitespace() {
             i += 1;
             continue;
@@ -293,11 +284,11 @@ pub fn tokenize(line: &str) -> Vec<String> {
         let mut w = String::new();
         if c == '"' {
             i += 1;
-            while i < cs.len() && cs[i] != '"' {
-                if cs[i] == '\\' && i + 1 < cs.len() {
+            while i < cs.len() && cs[i].ch() != '"' {
+                if cs[i].ch() == '\\' && i + 1 < cs.len() {
                     i += 1;
                 }
-                w.push(cs[i]);
+                w.push(cs[i].ch());
                 i += 1;
             }
             i += 1;
@@ -308,15 +299,15 @@ pub fn tokenize(line: &str) -> Vec<String> {
             let mut depth = 0;
             i += 1;
             while i < cs.len() {
-                if cs[i] == '{' {
+                if cs[i].ch() == '{' {
                     depth += 1;
-                } else if cs[i] == '}' {
+                } else if cs[i].ch() == '}' {
                     if depth == 0 {
                         break;
                     }
                     depth -= 1;
                 }
-                w.push(cs[i]);
+                w.push(cs[i].ch());
                 i += 1;
             }
             i += 1;
@@ -324,18 +315,18 @@ pub fn tokenize(line: &str) -> Vec<String> {
             continue;
         }
         let mut bar = false;
-        while i < cs.len() && (bar || !cs[i].is_whitespace()) {
+        while i < cs.len() && (bar || !cs[i].ch().is_whitespace()) {
             // (`read_normal_word`: `#` ends the word and the line)
-            if cs[i] == '#' && !bar {
+            if cs[i].ch() == '#' && !bar {
                 if !w.is_empty() {
                     out.push(w);
                 }
                 return out;
             }
-            if cs[i] == '|' {
+            if cs[i].ch() == '|' {
                 bar = !bar;
             }
-            w.push(cs[i]);
+            w.push(cs[i].ch());
             i += 1;
         }
         out.push(w);
@@ -373,7 +364,6 @@ impl Agent {
             defer_out: false,
             pending_out: false,
             tt_cache: Default::default(),
-            shadow: None,
             smem_params: Default::default(),
             soar_params: Default::default(),
             output_params: Default::default(),
@@ -385,19 +375,13 @@ impl Agent {
             settings: vec![],
             in_phase: false,
             last_out: vec![],
-            src_body_ix: Default::default(),
-            src_seq: false,
             fresh: true,
-            src_scratch: None,
             ma_first: std::env::var("KMAFIRST").map_or(true, |v| v != "0"),
-            src_added: Default::default(),
-            streamed: false,
             src_pending: 0,
             src_since: Default::default(),
             src_opts: Default::default(),
             src_over: None,
-            src_live: false,
-            src_names: Default::default(),
+            src_syms: Default::default(),
             out_nil: 0,
             dec_phases: 0,
             out_gen: 0,
@@ -703,7 +687,7 @@ impl Agent {
     /// `load file F` (`source`): load a program into a fresh agent, as soar-lean does with its
     /// whole file (rules, settings and load-time commands). A second `source` adds its rules.
     pub(crate) fn cmd_load_file(&mut self, argv: &[String]) -> Result<String, String> {
-        let r = crate::sym::with_interning(|| crate::parse::with_parse_cache(|| self.cmd_load_file_inner(argv)));
+        let r = crate::sym::with_interning(|| crate::matching::shapes::with_shapes(|| crate::kernel::rccodec::with_sharing(|| self.cmd_load_file_inner(argv))));
         // (a `source` that fails before it starts says so as one that an error stopped does,
         // through SML too, and fails: `GetLastCommandLineResult` is false)
         let r = match r {
@@ -745,19 +729,10 @@ impl Agent {
         let mut out = String::new();
         let mut tot = source::SrcCounts::default();
         self.src_pending = 0;
-        self.src_scratch = None;
-        // (a file with commands that act on the agent, such as `run` or `print`, is sourced
-        // command by command, as Soar does; otherwise the whole file loads at once)
-        let ok = if self.src_has_exec(file, 0) {
-            let dir = loader::path_parent(file).unwrap_or_else(|| ".".into());
-            let mut dirs = (dir, vec![]);
-            let r = self.seq_file(file, &mut dirs, &mut out, &mut tot);
-            self.src_seq = false;
-            r?
-        } else {
-            self.load_part(file, false, &mut out, &mut tot)?
-        };
-        self.src_scratch = None;
+        self.src_syms = Default::default();
+        let ok = self.load_one_pass(file, &mut out, &mut tot);
+        self.src_syms = Default::default();
+        let ok = ok?;
         // (no spare room left in the tables a load filled)
         self.pm.shrink_to_fit();
         self.k.shrink_tables();
@@ -768,264 +743,6 @@ impl Agent {
             self.last_err = true;
         }
         Ok(source::src_overwrite(out, self.src_over.take()))
-    }
-
-    /// Load `file` (or the part of it that `loader::with_override` gives) and add what
-    /// sourcing it prints to `out`. Returns false when an error stopped the sourcing.
-    pub(crate) fn load_part(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
-        let r = self.load_part_inner(file, seg, out, tot);
-        // (a later source keeps what this one made: its settings act as typed)
-        self.fresh = false;
-        r
-    }
-
-    fn load_part_inner(&mut self, file: &str, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> Result<bool, String> {
-        let t0 = std::time::Instant::now();
-        let lp = env_flag("LOADPROF");
-        let (src, warnings) = loader::load_text(file)?;
-        // (a first load adds each rule to the kernel as it is parsed, so the parsed rules are
-        // never all held: the peak memory of loading a large rule set)
-        self.streamed = false;
-        let parsed = self.stream_first_load(&src);
-        if self.streamed {
-            self.streamed = false;
-            if lp { eprintln!("LOADPROF {} MB streamed {:?}", Self::heap_mb(), t0.elapsed()); }
-            let ok = self.load_tail(file, vec![], None, seg, out, tot);
-            if lp { eprintln!("LOADPROF {} MB output {:?}", Self::heap_mb(), t0.elapsed()); }
-            return Ok(ok);
-        }
-        let mut ld = loader::load_parsed(src, warnings, parsed);
-        if lp { eprintln!("LOADPROF {} MB load {:?}", Self::heap_mb(), t0.elapsed()); }
-        let b = session::build_with(&ld.src, &self.settings, &self.db, ld.prods.take())?;
-        if lp { eprintln!("LOADPROF {} MB build {:?}", Self::heap_mb(), t0.elapsed()); }
-        let before: Vec<crate::parse::SrcInfo> = self.pm.iter().map(|q| q.info()).collect();
-        // (a rule whose conditions and actions match a rule the agent already holds under
-        // another name is ignored, as `add_production_to_rete` does; a file's own duplicates
-        // are gone already)
-        let mut dups: std::collections::HashSet<String> = Default::default();
-        if !before.is_empty() {
-            let newn: std::collections::HashSet<&str> = b.pm.iter().map(|p| p.name.as_str()).collect();
-            let mut have: std::collections::HashMap<u128, &str> = Default::default();
-            for q in &before {
-                if !newn.contains(q.name.as_str()) {
-                    have.entry(q.body).or_insert(q.name.as_str());
-                }
-            }
-            for p in &b.pm {
-                match have.get(&crate::parse::body_key_of(p)) {
-                    Some(n) if *n != p.name => {
-                        dups.insert(p.name.clone());
-                    }
-                    _ => {}
-                }
-            }
-        }
-        let mut b = b;
-        if !dups.is_empty() {
-            b.pm.retain(|p| !dups.contains(&p.name));
-        }
-        let added: Vec<String> = b.pm.iter().map(|p| p.name.clone()).collect();
-        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
-        self.src_live = !first;
-        if first {
-            // (soar-lean's whole-file model: the file's settings apply to the agent)
-            self.ord = b.st.clone();
-            self.configure_kernel(&b.st);
-        } else {
-            self.ord.note_constants(&b.st.sym_rank);
-        }
-        for n in &added {
-            self.prod_loaded(n, true);
-        }
-        // (Soar orders each rule with the multi-attribute declarations made before it)
-        let init = if first { vec![] } else { self.ord.multi.clone() };
-        self.rete_from_src(&ld.src);
-        let (byp, fin) = crate::config::multi_attributes_by_prod(&ld.src, &init);
-        for p in &b.pm {
-            // (`multi-attributes --whole-file on`: every rule of the file is ordered with all
-            // of the file's declarations)
-            if self.ma_first {
-                self.ord.pmulti.remove(&p.name);
-                continue;
-            }
-            if let Some(m) = byp.get(&p.name) {
-                if **m != fin {
-                    self.ord.pmulti.insert(p.name.clone(), m.clone());
-                } else {
-                    self.ord.pmulti.remove(&p.name);
-                }
-            }
-        }
-        self.ord.multi = fin;
-        let names: std::collections::HashSet<&str> = added.iter().map(|n| n.as_str()).collect();
-        self.pm.retain(|q| !names.contains(q.name.as_str()));
-        self.src_added = added.iter().cloned().collect();
-        // (the built agent itself is not kept: its rules move to `pm`, its settings went into
-        // `ord` and the kernel)
-        if lp { eprintln!("LOADPROF {} MB multi {:?}", Self::heap_mb(), t0.elapsed()); }
-        // (the smem commands of a first load look at the rules' symbols: those rules are kept
-        // whole until the store starts; production memory is just the file's rules then)
-        let cfg = if before.is_empty() { crate::config::smem_config(&ld.src).ok() } else { None };
-        let keep = cfg.as_ref().is_some_and(|c| !c.ops.is_empty());
-        let mut added = vec![];
-        for mut p in b.pm {
-            // (a rule that `pm` keeps as text gives its conditions to the kernel)
-            if !keep && p.src.0.is_some() && !env_flag("KPMFULL") && !env_flag("KPMCHK") {
-                if p.src.1 == 0 {
-                    p.src.1 = crate::parse::body_key_of(&p);
-                }
-                let conds = std::mem::take(&mut p.conds);
-                self.kadd_with(&p, conds);
-            } else {
-                self.kadd(&p);
-            }
-            if keep {
-                added.push(p);
-            } else {
-                self.pm.push(PmRule::new(p));
-            }
-        }
-        if lp { eprintln!("LOADPROF {} MB kadd {:?}", Self::heap_mb(), t0.elapsed()); }
-        let ok = self.load_tail(file, before, cfg.map(|c| (c, added)), seg, out, tot);
-        if lp { eprintln!("LOADPROF {} MB output {:?}", Self::heap_mb(), t0.elapsed()); }
-        Ok(ok)
-    }
-
-    /// The end of `load_part`: the semantic store's shadow for the file's smem commands, the
-    /// rules kept whole for them, and the output pass.
-    fn load_tail(&mut self, file: &str, before: Vec<crate::parse::SrcInfo>, smem: Option<(crate::config::SMemConfig, Vec<Production>)>, seg: bool, out: &mut String, tot: &mut source::SrcCounts) -> bool {
-        self.shadow = None;
-        let added = match smem {
-            Some((cfg, added)) => {
-                self.shadow = session::smem_start(&cfg, &added, &self.db).ok();
-                added
-            }
-            None => vec![],
-        };
-        self.pm.extend(added.into_iter().map(PmRule::new));
-        let ok = self.source_body(file, before, seg, out, tot);
-        self.shadow = None;
-        self.src_live = false;
-        self.src_added.clear();
-        ok
-    }
-
-    /// A first load that adds each rule to the kernel as it is parsed (`load_part`'s steps,
-    /// in the same order for each rule), once the file has shown itself large: its first
-    /// `STREAM_AFTER` rules are held as parsed, then the agent is saved (small before a first
-    /// load) and the rules go to the kernel one at a time. None or Some(Err): the file takes
-    /// the whole-file path with that parse (None: parse again) and the agent is as it was
-    /// (a small file; not a first load; smem commands that look at the rules; a name given
-    /// twice; a parse error).
-    fn stream_first_load(&mut self, src: &str) -> Option<Result<Vec<Production>, String>> {
-        const STREAM_AFTER: usize = 256;
-        let first = self.fresh && self.pm.is_empty() && !self.src_seq;
-        if !first || env_flag("KPMFULL") || env_flag("KPMCHK") || env_flag("KNOSTREAM") {
-            return None;
-        }
-        let cfg = crate::config::smem_config(src).ok()?;
-        if !cfg.ops.is_empty() {
-            return None;
-        }
-        // (the file's settings and per-rule multi-attributes, made once it is known to be large)
-        let mut byp = Default::default();
-        let mut fin = vec![];
-        let mut bad = false;
-        let mut buf: Vec<(Production, u128)> = Vec::new();
-        let mut saved: Option<(crate::kernel::core::Kernel, St)> = None;
-        let mut hold = false;
-        let mut names: std::collections::HashSet<String> = Default::default();
-        let mut bodies: std::collections::HashMap<u128, Vec<usize>> = Default::default();
-        let force = env_flag("KSTREAMALL");
-        let r = crate::parse::parse_file_stream(src, &mut |p, kp| {
-            if saved.is_none() {
-                buf.push((p, kp));
-                if hold || (buf.len() < STREAM_AFTER && !force) {
-                    return true;
-                }
-                // (a name given twice among them: the whole-file path)
-                if buf.iter().any(|(q, _)| !names.insert(q.name.clone())) {
-                    hold = true;
-                    return true;
-                }
-                let b = match session::build_with(src, &self.settings, &self.db, Some(vec![])) {
-                    Ok(b) => b,
-                    Err(_) => {
-                        bad = true;
-                        return false;
-                    }
-                };
-                self.rete_from_src(src);
-                (byp, fin) = crate::config::multi_attributes_by_prod(src, &[]);
-                saved = Some((self.k.clone(), self.ord.clone()));
-                self.src_live = false;
-                self.ord = b.st;
-                let st = self.ord.clone();
-                self.configure_kernel(&st);
-                self.ord.multi = fin.clone();
-                for (p, kp) in std::mem::take(&mut buf) {
-                    self.stream_add(p, kp, &mut bodies, &byp, &fin);
-                }
-                return true;
-            }
-            // (a later rule of a name replaces the earlier one in the whole-file parse)
-            if !names.insert(p.name.clone()) {
-                return false;
-            }
-            self.stream_add(p, kp, &mut bodies, &byp, &fin);
-            true
-        });
-        if bad {
-            return None;
-        }
-        match (saved, r) {
-            (None, Ok(_)) => Some(Ok(crate::parse::dedup_prods(buf))),
-            (None, Err(e)) => Some(Err(e)),
-            (Some(_), Ok(true)) => {
-                self.streamed = true;
-                Some(Ok(vec![]))
-            }
-            (Some((k, ord)), r) => {
-                (self.k, self.ord) = (k, ord);
-                self.pm.clear();
-                self.src_added.clear();
-                match r {
-                    Err(e) => Some(Err(e)),
-                    _ => None,
-                }
-            }
-        }
-    }
-
-    /// One rule of a streamed first load to the kernel and production memory.
-    fn stream_add(&mut self, mut p: Production, kp: u128, bodies: &mut std::collections::HashMap<u128, Vec<usize>>, byp: &std::collections::HashMap<String, std::sync::Arc<Vec<(String, u64)>>>, fin: &Vec<(String, u64)>) {
-        // (a rule identical to an earlier one is dropped)
-        if let Some(v) = bodies.get(&kp) {
-            if v.iter().any(|&i| {
-                let q = self.pm[i].full();
-                q.conds == p.conds && q.acts == p.acts
-            }) {
-                return;
-            }
-        }
-        bodies.entry(kp).or_default().push(self.pm.len());
-        self.prod_loaded(&p.name, true);
-        if self.ma_first {
-            self.ord.pmulti.remove(&p.name);
-        } else if let Some(m) = byp.get(&p.name) {
-            if **m != *fin {
-                self.ord.pmulti.insert(p.name.clone(), m.clone());
-            } else {
-                self.ord.pmulti.remove(&p.name);
-            }
-        }
-        if p.src.1 == 0 {
-            p.src.1 = crate::parse::body_key_of(&p);
-        }
-        self.src_added.insert(p.name.clone());
-        let conds = std::mem::take(&mut p.conds);
-        self.kadd_with(&p, conds);
-        self.pm.push(PmRule::new(p));
     }
 
     /// Live heap bytes in MB (glibc's malloc only; LOADPROF diagnostics).
@@ -1068,16 +785,10 @@ fn heap_mb() -> usize {
         k.smem_db = Some(Box::new(st.smem.clone()));
     }
 
-    /// Add a rule to the kernel (`add_production_to_rete`), replacing one of the same name.
-    pub(crate) fn kadd(&mut self, p: &Production) {
-        self.kadd_with(p, p.conds.clone())
-    }
-
-    /// `kadd` with the rule's conditions given apart (`p.conds` is not read).
-    pub(crate) fn kadd_with(&mut self, p: &Production, conds: Vec<crate::syntax::Cond>) {
-        if let Some(i) = self.kprod(&p.name) {
-            self.k.excise_production(i);
-        }
+    /// Add a rule to the kernel (`add_production_to_rete`), whose name no rule there has; its
+    /// conditions are given apart (`p.conds` is not read). The name of the rule it duplicates
+    /// if it does: it is not added.
+    pub(crate) fn kadd_checked(&mut self, p: &Production, conds: Vec<crate::syntax::Cond>) -> Result<(), String> {
         use crate::kernel::core::ProdType;
         let o = crate::agent::matchglue::place_goals(if env_flag("KSPECORD") {
             self.ord.rete_order_of(&Production { conds, ..p.clone() })
@@ -1090,7 +801,7 @@ fn heap_mb() -> usize {
                 eprintln!("KORD {:?}", c);
             }
         }
-        let ty = if crate::parse::prod_meta(&p.name).default {
+        let ty = if crate::parse::with_prod_meta(&p.name, |m| m.default) {
             ProdType::Default
         } else if p.template && cfg!(feature = "rl") {
             ProdType::Template
@@ -1099,8 +810,9 @@ fn heap_mb() -> usize {
         } else {
             ProdType::User
         };
-        let i = self.k.add_production(p, o, ty);
+        let i = self.k.add_production_rhs_checked(p, o, ty)?;
         self.sync_prod_flags(i);
+        Ok(())
     }
 
     /// The kernel's rule of a name.
@@ -1126,7 +838,7 @@ fn heap_mb() -> usize {
 
     /// Give a kernel rule its command-line flags (`production watch`, `:interrupt`/`break`).
     pub(crate) fn sync_prod_flags(&mut self, i: u32) {
-        let name = self.k.prods[i as usize].name.clone();
+        let name = self.k.prods[i as usize].name.to_string();
         let q = &mut self.k.prods[i as usize];
         q.trace_firings = self.ord.pwatch.contains(&name);
         let on = self.ord.int_prods.contains_key(&name);
@@ -1519,14 +1231,12 @@ pub(super) fn unconnected_roots(p: &crate::syntax::Production) -> Vec<String> {
 
 /// The reorderer's warnings for unconnected roots. (Soar appends each to the same string and
 /// prints the whole string each time, so the k-th root repeats the ones before it.)
-pub(crate) fn connect_warnings(p: &crate::syntax::Production) -> String {
+pub(crate) fn connect_warnings(p: &crate::syntax::Production, out: &mut String) {
     let mut acc = String::new();
-    let mut out = String::new();
     for v in unconnected_roots(p) {
         acc.push_str(&format!("\nWarning: On the LHS of production {}, identifier <{}> is not connected to any goal or impasse.\n", p.name, v));
         out.push_str(&acc);
     }
-    out
 }
 
 /// A debugging switch from the environment, read once.
@@ -1554,12 +1264,7 @@ pub struct PmRule {
     pub name: String,
     pub template: bool,
     pub chunk: bool,
-    /// The rule (without its name, kept above); its conditions, actions and literals are
-    /// empty while `lazy`.
-    head: Production,
-    lazy: bool,
-    /// `parse::body_key` of the rule.
-    pub body: u128,
+    text: RuleText,
     /// A Soar-RL rule: one numeric-indifferent preference action.
     pub rl: bool,
     /// The file it was sourced from (`Agent::src_files`, counted from 1; 0: none).
@@ -1567,37 +1272,36 @@ pub struct PmRule {
 }
 
 impl PmRule {
-    pub fn new(mut p: Production) -> PmRule {
-        let body = crate::parse::body_key_of(&p);
+    /// A rule read from `text`, if given: its conditions are not looked at.
+    pub fn new(mut p: Production, text: Option<RuleText>) -> PmRule {
         let rl = p.acts.len() == 1 && matches!(p.acts[0], crate::syntax::Action::Pref(_, _, crate::syntax::PrefKind::NumericIndiff, _, _));
-        let lazy = p.src.0.is_some() && !env_flag("KPMFULL");
-        if lazy {
-            if env_flag("KPMCHK") {
-                let q = crate::parse::reparse(p.src.0.as_deref().unwrap_or("")).expect("reparse");
-                assert!(q.conds == p.conds && q.acts == p.acts && q.lits == p.lits && q.name == p.name && q.support == p.support && q.template == p.template && q.chunk == p.chunk, "reparse of {}", p.name);
-            }
-            p.conds = Vec::new();
-            p.acts = Vec::new();
-            p.lits = Vec::new();
+        let (template, chunk) = (p.template, p.chunk);
+        match text {
+            Some(text) => PmRule { name: std::mem::take(&mut p.name), template, chunk, text, rl, file: 0 },
+            None => PmRule { name: p.name.clone(), template, chunk, text: RuleText::None(Box::new(p)), rl, file: 0 },
         }
-        let name = std::mem::take(&mut p.name);
-        PmRule { name, template: p.template, chunk: p.chunk, head: p, lazy, body, rl, file: 0 }
-    }
-    /// What the duplicate check of sourcing needs of it.
-    pub fn info(&self) -> crate::parse::SrcInfo {
-        crate::parse::SrcInfo { name: self.name.clone(), body: self.body, warn: String::new() }
     }
     /// The whole rule.
     pub fn full(&self) -> Production {
-        if self.lazy {
-            if let Ok(mut p) = crate::parse::reparse(self.head.src.0.as_deref().unwrap_or("")) {
-                // (the text, without the parser's body key: the caller may change the rule)
-                p.src = crate::syntax::SrcText(self.head.src.0.clone(), 0);
-                return p;
-            }
+        // (it parsed when it was loaded)
+        let read = |t: &str| crate::parse::reparse(t).expect("a loaded rule parses");
+        match &self.text {
+            RuleText::None(p) => (**p).clone(),
+            RuleText::Sp(t) => read(&String::from_utf8_lossy(&t.get())),
+            RuleText::Gp(g, k) => read(&g.block(*k as usize)),
         }
-        Production { name: self.name.clone(), ..self.head.clone() }
     }
+}
+
+/// The text production memory keeps a rule as.
+#[derive(Clone, Debug)]
+pub enum RuleText {
+    /// None: the rule itself.
+    None(Box<Production>),
+    /// Its `sp` block's body.
+    Sp(crate::kernel::press::Pressed),
+    /// The `gp` command it is from, and its number among that command's rules.
+    Gp(std::sync::Arc<crate::parse::GpRule>, u32),
 }
 
 impl Agent {

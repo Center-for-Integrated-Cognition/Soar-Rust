@@ -342,7 +342,7 @@ impl Kernel {
         let iprod = self.insts.get(inst).prod;
         if iprod != NIL {
             let p = &self.prods[iprod as usize];
-            if self.d_cycle_count == p.last_duplicate_dc && p.duplicate_chunks_this_cycle >= self.max_dupes {
+            if self.d_cycle_count == p.learned.last_duplicate_dc && p.learned.duplicate_chunks_this_cycle >= self.max_dupes {
                 self.explain.stats.max_dupes += 1;
                 return;
             }
@@ -486,10 +486,10 @@ impl Kernel {
             })
             .collect();
         // (the name is not interned: Soar frees it with the justification)
-        let mut pr = Prod::new(name.clone(), NIL, ProdType::Justification);
+        let mut pr = Prod::new(name.as_str().into(), NIL, ProdType::Justification);
         self.prod_seq += 1;
         pr.seq = self.prod_seq;
-        pr.actions = actions;
+        pr.actions = actions.into();
         pr.rcs = super::rccodec::Rcs::new(lhs);
         let pi = match self.free_prods.pop() {
             Some(i) => {
@@ -606,7 +606,7 @@ impl Kernel {
         let oprod = self.insts.get(orig).prod;
         let (otok, ow) = (self.insts.get(orig).rete_tok, self.insts.get(orig).rete_wme);
         if ow != NIL && oprod != NIL {
-            for a in &self.prods[oprod as usize].actions {
+            for a in self.prods[oprod as usize].actions.iter() {
                 if let RAction::Make { id, attr: RhsV::Sym(at), ty, .. } = a {
                     if *at != self.pre.operator || *ty != ACCEPTABLE {
                         continue;
@@ -641,7 +641,7 @@ impl Kernel {
                     }
                     let w = self.wmes.get(c.w);
                     if w.attr == self.pre.operator && !w.acc && w.id == lid {
-                        for a in &self.prods[prod as usize].actions {
+                        for a in self.prods[prod as usize].actions.iter() {
                             if let RAction::Make { id, .. } = a {
                                 match id {
                                     RhsV::Sym(s) if *s == w.val => op_elab = true,
@@ -679,7 +679,7 @@ impl Kernel {
     /// refracted instantiation matched, 2 when it did not.
     pub fn add_learned_to_rete(&mut self, prod: u32, inst: u32, chunk: bool, warn: bool) -> u8 {
         loop {
-            let name = self.prods[prod as usize].name.clone();
+            let name = self.prods[prod as usize].name.to_string();
             let rcs = std::mem::take(&mut self.prods[prod as usize].rcs);
             let (bottom, pnode_existing) = self.build_for_rcs(&rcs.get());
             self.prods[prod as usize].rcs = rcs;
@@ -693,16 +693,16 @@ impl Kernel {
                 }
             }
             if dup != NIL && chunk {
-                self.duplicate_of = self.prods[dup as usize].name.clone();
+                self.duplicate_of = self.prods[dup as usize].name.to_string();
                 if warn {
-                    let (a, b) = (name.clone(), self.prods[dup as usize].name.clone());
+                    let (a, b) = (name.clone(), self.prods[dup as usize].name.to_string());
                     self.events.push(Ev::Tr(vec![TP::XB("warning"), TP::XT("message", vec![TP::L("\nIgnoring ".into()), TP::Prod(a.clone()), TP::L(" because it is a duplicate of ".into()), TP::Prod(b.clone()), TP::L(" ".into())]), TP::XE, TP::L("\nIgnoring ".into()), TP::Prod(a), TP::L(" because it is a duplicate of ".into()), TP::Prod(b), TP::L(" ".into())]));
                 }
                 return 0;
             }
             if dup != NIL {
                 if warn {
-                    let (a, b) = (self.prods[dup as usize].name.clone(), name.clone());
+                    let (a, b) = (self.prods[dup as usize].name.to_string(), name.clone());
                     self.events.push(Ev::Tr(vec![TP::XB("warning"), TP::XT("message", vec![TP::L("\nExcising justification ".into()), TP::Prod(a.clone()), TP::L(" to replace with duplicate ".into()), TP::Prod(b.clone()), TP::L(" ".into())]), TP::XE, TP::L("\nExcising justification ".into()), TP::Prod(a), TP::L(" to replace with duplicate ".into()), TP::Prod(b), TP::L(" ".into())]));
                 }
                 // (a duplicate justification: the old one goes)
@@ -710,10 +710,6 @@ impl Kernel {
                 continue;
             }
             let pnode = self.make_p_node(&name, bottom, prod);
-            if !self.prods[prod as usize].depths.is_empty() {
-                let pi = self.nodes[pnode as usize].prod;
-                self.pinfo[pi as usize].depths = super::rete::depths_of(std::mem::take(&mut self.prods[prod as usize].depths));
-            }
             // the refracted instantiation waits as a retraction until its match comes in
             self.prod_insts_push(prod, inst);
             {
@@ -812,7 +808,7 @@ impl Kernel {
         let mut v: Vec<&Prod> =
             self.prods.iter().filter(|p| p.ty == ProdType::Justification && !p.excised && p.p_node != NIL && !p.name.is_empty()).collect();
         v.sort_by(|a, b| b.seq.cmp(&a.seq));
-        v.into_iter().map(|p| p.name.clone()).collect()
+        v.into_iter().map(|p| p.name.to_string()).collect()
     }
     /// The live justification of a name.
     pub fn live_justification(&self, name: &str) -> Option<u32> {
@@ -839,7 +835,7 @@ impl Kernel {
             self.prod_ix.remove(&name);
         }
         self.excise_p_node(pnode);
-        self.pinfo[pi as usize] = PInfo { name: String::new(), depths: Box::new([]), node: NIL, prod: NIL };
+        self.pinfo[pi as usize] = PInfo { name: Default::default(), depths: Box::new([]), node: NIL, prod: NIL };
         self.free_pinfo.push(pi);
         let mut m = self.prods[prod as usize].tentative_retractions.first;
         while m != NIL {
@@ -851,16 +847,15 @@ impl Kernel {
 }
 
 impl Prod {
-    pub fn new(name: String, sname: Sym, ty: ProdType) -> Prod {
+    pub fn new(name: crate::sym::IStr, sname: Sym, ty: ProdType) -> Prod {
         Prod {
             name,
             sname,
             ty,
             seq: 0,
-            naming_depth: 0,
             declared_support: 0,
             rcs: Default::default(),
-            actions: vec![],
+            actions: Default::default(),
             n_unbound: 0,
             p_node: NIL,
             insts: Default::default(),
@@ -873,11 +868,8 @@ impl Prod {
             tentative_assertions: Default::default(),
             tentative_retractions: Default::default(),
             excised: false,
-            last_duplicate_dc: 0,
-            duplicate_chunks_this_cycle: 0,
+            learned: Default::default(),
             rl: Default::default(),
-            original_name: None,
-            depths: vec![],
         }
     }
 }

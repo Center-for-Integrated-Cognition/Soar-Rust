@@ -86,12 +86,12 @@ fn soar_constituent(c: char) -> bool {
 
 /// `readQuoted`: a `|…|` body after the opening bar; returns the text and the index after the
 /// closing bar.
-fn read_quoted(cs: &[char], mut i: usize) -> (String, usize) {
+fn read_quoted<T: Ch>(cs: &[T], mut i: usize) -> (String, usize) {
     let mut acc = String::new();
     while i < cs.len() {
-        let c = cs[i];
+        let c = cs[i].ch();
         if c == '\\' && i + 1 < cs.len() {
-            acc.push(cs[i + 1]);
+            acc.push(cs[i + 1].ch());
             i += 2;
         } else if c == '|' {
             return (acc, i + 1);
@@ -103,41 +103,28 @@ fn read_quoted(cs: &[char], mut i: usize) -> (String, usize) {
     (acc, i)
 }
 
-fn take_while(cs: &[char], i: usize, f: impl Fn(char) -> bool) -> usize {
-    let mut j = i;
-    while j < cs.len() && f(cs[j]) {
-        j += 1;
-    }
-    j - i
-}
-
 /// A token as `tokenize_with` gives it: texts are borrowed where they can be.
-pub enum TokRef<'b> {
+pub enum TokRef<'b, T> {
     /// a token without text, or an operator
     Plain(Tok),
-    Var(&'b [char]),
-    Sym(&'b [char]),
+    Var(&'b [T]),
+    Sym(&'b [T]),
     SymOwned(String),
     Quoted(String),
-    Str(&'b [char]),
+    Str(&'b [T]),
 }
 
 /// `tokenize`.
 pub fn tokenize(cs: &[char]) -> Vec<Tok> {
+    tokenize_of(cs)
+}
+
+/// `tokenize` of characters, or of the bytes of an ASCII text.
+pub fn tokenize_of<T: Ch>(cs: &[T]) -> Vec<Tok> {
     let mut acc = Vec::with_capacity(cs.len() / 4);
-    let st = |x: &[char]| -> String {
-        // (sized up front: most tokens are ASCII)
-        let mut s = String::with_capacity(x.len());
-        s.extend(x.iter());
-        s
-    };
     // (names are interned as they are read, through one reused buffer)
     let mut buf = String::new();
-    let mut is = move |x: &[char]| -> IStr {
-        buf.clear();
-        buf.extend(x.iter());
-        IStr::intern(&buf)
-    };
+    let mut is = move |x: &[T]| -> IStr { T::with_text(x, &mut buf, IStr::intern) };
     tokenize_with(cs, &mut |t| {
         acc.push(match t {
             TokRef::Plain(t) => t,
@@ -145,29 +132,30 @@ pub fn tokenize(cs: &[char]) -> Vec<Tok> {
             TokRef::Sym(x) => Tok::Sym(is(x)),
             TokRef::SymOwned(x) => Tok::Sym(IStr::intern(&x)),
             TokRef::Quoted(x) => Tok::Quoted(x),
-            TokRef::Str(x) => Tok::Str(st(x)),
+            TokRef::Str(x) => Tok::Str(T::text(x)),
         })
     });
     acc
 }
 
 /// `tokenize`, giving each token to `emit`.
-pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
+pub fn tokenize_with<'b, T: Ch>(cs: &'b [T], emit: &mut impl FnMut(TokRef<'b, T>)) {
+    let at = |k: usize| cs[k].ch();
     let mut i = 0;
     let n = cs.len();
-    let s = |a: usize, b: usize| -> String { cs[a..b].iter().collect() };
-    let mut acc = |t: TokRef<'b>| emit(t);
+    let s = |a: usize, b: usize| -> String { T::text(&cs[a..b]) };
+    let mut acc = |t: TokRef<'b, T>| emit(t);
     while i < n {
-        let c = cs[i];
+        let c = at(i);
         let rest = i + 1;
         if is_ws(c) || c == '^' {
             if c == '^' {
                 acc(TokRef::Plain(Tok::Caret));
             }
-            if rest + 1 < n && cs[rest] == '.' && is_digit(cs[rest + 1]) {
-                let d = cs[rest + 1];
+            if rest + 1 < n && at(rest) == '.' && is_digit(at(rest + 1)) {
+                let d = at(rest + 1);
                 let r = rest + 2;
-                let k = take_while(cs, r, |x| is_sym_char(x) || x == '.');
+                let k = take_while_t(cs, r, |x| is_sym_char(x) || x == '.');
                 let mut t = String::from("0.");
                 t.push(d);
                 t.push_str(&s(r, r + k));
@@ -178,7 +166,7 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
             }
         } else if c == '#' {
             let mut j = rest;
-            while j < n && cs[j] != '\n' {
+            while j < n && at(j) != '\n' {
                 j += 1;
             }
             i = j;
@@ -207,28 +195,28 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
             acc(TokRef::Quoted(body));
             i = r;
         } else if c == '"' {
-            let k = take_while(cs, rest, |x| x != '"');
+            let k = take_while_t(cs, rest, |x| x != '"');
             acc(TokRef::Str(&cs[rest..rest + k]));
             i = (rest + k + 1).min(n);
-        } else if c == '-' && rest + 1 < n && cs[rest] == '-' && cs[rest + 1] == '>' {
+        } else if c == '-' && rest + 1 < n && at(rest) == '-' && at(rest + 1) == '>' {
             acc(TokRef::Plain(Tok::Arrow));
             i = rest + 2;
         } else if c == '<' {
-            if rest + 1 < n && cs[rest] == '=' && cs[rest + 1] == '>' {
+            if rest + 1 < n && at(rest) == '=' && at(rest + 1) == '>' {
                 acc(TokRef::Plain(Tok::Op("<=>")));
                 i = rest + 2;
-            } else if rest < n && cs[rest] == '>' {
+            } else if rest < n && at(rest) == '>' {
                 acc(TokRef::Plain(Tok::Op("<>")));
                 i = rest + 1;
-            } else if rest < n && cs[rest] == '=' {
+            } else if rest < n && at(rest) == '=' {
                 acc(TokRef::Plain(Tok::Op("<=")));
                 i = rest + 1;
-            } else if rest < n && cs[rest] == '<' {
+            } else if rest < n && at(rest) == '<' {
                 acc(TokRef::Plain(Tok::Op("<<")));
                 i = rest + 1;
             } else {
-                let k = take_while(cs, rest, |x| x != '>' && !is_ws(x) && x != '<' && x != '(' && x != ')');
-                if k > 0 && rest + k < n && cs[rest + k] == '>' {
+                let k = take_while_t(cs, rest, |x| x != '>' && !is_ws(x) && x != '<' && x != '(' && x != ')');
+                if k > 0 && rest + k < n && at(rest + k) == '>' {
                     acc(TokRef::Var(&cs[rest..rest + k]));
                     i = rest + k + 1;
                 } else {
@@ -237,10 +225,10 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
                 }
             }
         } else if c == '>' {
-            if rest < n && cs[rest] == '=' {
+            if rest < n && at(rest) == '=' {
                 acc(TokRef::Plain(Tok::Op(">=")));
                 i = rest + 1;
-            } else if rest < n && cs[rest] == '>' {
+            } else if rest < n && at(rest) == '>' {
                 acc(TokRef::Plain(Tok::Op(">>")));
                 i = rest + 1;
             } else {
@@ -254,38 +242,38 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
             acc(TokRef::Plain(Tok::Op("~")));
             i = rest;
         } else if c == '@' {
-            if rest < n && (cs[rest] == '+' || cs[rest] == '-') {
-                let next_sym = rest + 1 < n && is_sym_char(cs[rest + 1]);
+            if rest < n && (at(rest) == '+' || at(rest) == '-') {
+                let next_sym = rest + 1 < n && is_sym_char(at(rest + 1));
                 if next_sym {
                     acc(TokRef::Plain(Tok::Op("@")));
                     i = rest;
                 } else {
-                    acc(TokRef::Plain(Tok::Op(if cs[rest] == '+' { "@+" } else { "@-" })));
+                    acc(TokRef::Plain(Tok::Op(if at(rest) == '+' { "@+" } else { "@-" })));
                     i = rest + 1;
                 }
             } else {
                 acc(TokRef::Plain(Tok::Op("@")));
                 i = rest;
             }
-        } else if c == '!' && rest < n && cs[rest] == '@' {
+        } else if c == '!' && rest < n && at(rest) == '@' {
             acc(TokRef::Plain(Tok::Op("!@")));
             i = rest + 1;
-        } else if (c == '-' || c == '+') && rest < n && is_digit(cs[rest]) {
-            let k = take_while(cs, rest, |x| is_sym_char(x) || x == '.');
+        } else if (c == '-' || c == '+') && rest < n && is_digit(at(rest)) {
+            let k = take_while_t(cs, rest, |x| is_sym_char(x) || x == '.');
             let mut t = String::new();
             t.push(c);
             t.push_str(&s(rest, rest + k));
             acc(TokRef::SymOwned(t));
             i = rest + k;
-        } else if (c == '-' || c == '+') && rest + 1 < n && cs[rest] == '.' && is_digit(cs[rest + 1]) {
-            let k = take_while(cs, rest, |x| is_sym_char(x) || x == '.');
+        } else if (c == '-' || c == '+') && rest + 1 < n && at(rest) == '.' && is_digit(at(rest + 1)) {
+            let k = take_while_t(cs, rest, |x| is_sym_char(x) || x == '.');
             let mut t = String::new();
             t.push(c);
             t.push_str(&s(rest, rest + k));
             acc(TokRef::SymOwned(t));
             i = rest + k;
-        } else if c == '-' && rest < n && cs[rest] == '-' {
-            let k = take_while(cs, rest, is_sym_char);
+        } else if c == '-' && rest < n && at(rest) == '-' {
+            let k = sym_run(cs, rest);
             let mut t = String::new();
             t.push(c);
             t.push_str(&s(rest, rest + k));
@@ -299,28 +287,28 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
             })));
             i = rest;
         } else if is_digit(c) {
-            let k = take_while(cs, rest, is_sym_char);
+            let k = sym_run(cs, rest);
             let tok_end = rest + k;
             let tok: String = s(i, tok_end);
             let after = tok_end;
-            if tok.chars().all(is_digit) && after < n && cs[after] == '.' {
+            if tok.chars().all(is_digit) && after < n && at(after) == '.' {
                 let r1 = after + 1;
-                let nd = take_while(cs, r1, is_digit);
+                let nd = take_while_t(cs, r1, is_digit);
                 let r2 = r1 + nd;
                 let mut ex = String::new();
                 let mut r3 = r2;
-                if r2 < n && (cs[r2] == 'e' || cs[r2] == 'E') {
+                if r2 < n && (at(r2) == 'e' || at(r2) == 'E') {
                     let mut r = r2 + 1;
-                    ex.push(cs[r2]);
-                    if r < n && (cs[r] == '+' || cs[r] == '-') {
-                        ex.push(cs[r]);
+                    ex.push(at(r2));
+                    if r < n && (at(r) == '+' || at(r) == '-') {
+                        ex.push(at(r));
                         r += 1;
                     }
-                    let ne = take_while(cs, r, is_digit);
+                    let ne = take_while_t(cs, r, is_digit);
                     ex.push_str(&s(r, r + ne));
                     r3 = r + ne;
                 }
-                if r3 < n && soar_constituent(cs[r3]) {
+                if r3 < n && soar_constituent(at(r3)) {
                     acc(TokRef::SymOwned(tok));
                     acc(TokRef::Plain(Tok::Dot));
                     i = after + 1;
@@ -337,7 +325,7 @@ pub fn tokenize_with<'b>(cs: &'b [char], emit: &mut dyn FnMut(TokRef<'b>)) {
                 i = after;
             }
         } else if is_sym_char(c) {
-            let k = take_while(cs, rest, is_sym_char);
+            let k = sym_run(cs, rest);
             acc(TokRef::Sym(&cs[i..rest + k]));
             i = rest + k;
         } else {
@@ -428,7 +416,7 @@ impl<'a> P<'a> {
     pub fn new(toks: &'a mut [Tok]) -> P<'a> {
         P { toks, pos: 0, fresh: 0, lits: Vec::new() }
     }
-    fn peek(&self) -> Option<&Tok> {
+    pub(crate) fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
     fn peek_is(&self, t: &Tok) -> bool {
@@ -1150,7 +1138,7 @@ fn parse_action(p: &mut P) -> R<Vec<Action>> {
 
 /// What Soar keeps of a production that the specification's `Production` leaves out: its
 /// documentation string and the `:default` / `:interrupt` flags (for `print`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProdMeta {
     pub doc: Option<String>,
     pub default: bool,
@@ -1190,6 +1178,11 @@ thread_local! {
 
 pub fn prod_meta(name: &str) -> ProdMeta {
     PROD_META.with(|m| m.borrow().get(name).cloned().unwrap_or_default())
+}
+
+/// `f` of a production's `ProdMeta` (nothing for one without).
+pub fn with_prod_meta<T: Default>(name: &str, f: impl FnOnce(&ProdMeta) -> T) -> T {
+    PROD_META.with(|m| m.borrow().get(name).map(f).unwrap_or_default())
 }
 
 pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
@@ -1259,7 +1252,14 @@ pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
     meta.warnings = PARSE_WARN.with(|w| std::mem::take(&mut *w.borrow_mut()));
     meta.calls = PARSE_CALLS.with(|w| std::mem::take(&mut *w.borrow_mut()));
     meta.dot_letters = PARSE_DOT.with(|w| std::mem::take(&mut *w.borrow_mut()));
-    PROD_META.with(|m| m.borrow_mut().insert(name.to_string(), meta));
+    // (most rules have nothing there to keep)
+    PROD_META.with(|m| {
+        if meta == ProdMeta::default() {
+            m.borrow_mut().remove(name);
+        } else {
+            m.borrow_mut().insert(name.to_string(), meta);
+        }
+    });
     // (a file's rules are all held until they go to the kernel: no spare room)
     cs.shrink_to_fit();
     acts.shrink_to_fit();
@@ -1281,6 +1281,10 @@ pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
 pub trait Ch: Copy {
     fn ch(self) -> char;
     fn ascii(c: u8) -> Self;
+    /// The text of characters (of bytes: ASCII).
+    fn text(x: &[Self]) -> String;
+    /// `f` of the text (`buf`: room to make it in).
+    fn with_text<R>(x: &[Self], buf: &mut String, f: impl FnOnce(&str) -> R) -> R;
 }
 
 impl Ch for char {
@@ -1291,6 +1295,14 @@ impl Ch for char {
     #[inline(always)]
     fn ascii(c: u8) -> char {
         c as char
+    }
+    fn text(x: &[char]) -> String {
+        x.iter().collect()
+    }
+    fn with_text<R>(x: &[char], buf: &mut String, f: impl FnOnce(&str) -> R) -> R {
+        buf.clear();
+        buf.extend(x.iter());
+        f(buf)
     }
 }
 
@@ -1303,6 +1315,29 @@ impl Ch for u8 {
     fn ascii(c: u8) -> u8 {
         c
     }
+    fn text(x: &[u8]) -> String {
+        std::str::from_utf8(x).unwrap_or("").to_string()
+    }
+    fn with_text<R>(x: &[u8], _: &mut String, f: impl FnOnce(&str) -> R) -> R {
+        f(std::str::from_utf8(x).unwrap_or(""))
+    }
+}
+
+/// For each ASCII character, whether `is_sym_char` holds.
+const SYM_CHAR: [bool; 128] = {
+    let mut t = [false; 128];
+    let mut c = 0;
+    while c < 128 {
+        let b = c as u8;
+        t[c] = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'*' | b'$' | b'%' | b'&' | b'/' | b'?' | b':' | b'+' | b'!');
+        c += 1;
+    }
+    t
+};
+
+/// The length of the run of symbol characters at `i`.
+fn sym_run<T: Ch>(cs: &[T], i: usize) -> usize {
+    cs[i.min(cs.len())..].iter().take_while(|c| SYM_CHAR.get(c.ch() as usize).copied().unwrap_or(false)).count()
 }
 
 fn take_while_t<T: Ch>(cs: &[T], i: usize, f: impl Fn(char) -> bool) -> usize {
@@ -1323,7 +1358,22 @@ pub fn brace_scan<T: Ch>(xs: &[T], start: usize) -> (Vec<T>, usize) {
     let mut i = start;
     let n = xs.len();
     let mut seg = start;
+    // (most characters are none of those that matter)
+    const PLAIN: [bool; 128] = {
+        let mut t = [true; 128];
+        let k = b"|\"#{}";
+        let mut i = 0;
+        while i < k.len() {
+            t[k[i] as usize] = false;
+            i += 1;
+        }
+        t
+    };
     while i < n {
+        i += xs[i..].iter().take_while(|c| PLAIN.get(c.ch() as usize).copied().unwrap_or(true)).count();
+        if i == n {
+            break;
+        }
         match xs[i].ch() {
             '|' => {
                 i += 1;
@@ -1461,6 +1511,7 @@ pub fn sp_blocks_each<T: Ch>(cs: &[T], f: &mut dyn FnMut(Vec<T>) -> bool) {
 
 // ---------------------------------------------------------------- gp
 
+#[derive(Debug)]
 enum GpPart {
     Lit(String),
     List(Vec<String>),
@@ -1598,6 +1649,54 @@ fn gp_parts(cs: &[char]) -> R<Vec<GpPart>> {
     Ok(acc)
 }
 
+/// A `gp` command: the rules it stands for are made from it as they are needed.
+#[derive(Debug)]
+pub struct GpRule {
+    name: String,
+    parts: Vec<GpPart>,
+    /// How many rules it makes.
+    pub total: usize,
+}
+
+impl GpRule {
+    /// From the text between the command's braces.
+    fn of(body: &[char]) -> R<GpRule> {
+        let b0 = body.iter().take_while(|c| is_ws(**c)).count();
+        let b = &body[b0..];
+        let nl = b.iter().take_while(|c| !is_ws(**c)).count();
+        let parts = gp_parts(&b[nl..])?;
+        let total = parts.iter().fold(1usize, |a, p| if let GpPart::List(l) = p { a.saturating_mul(l.len()) } else { a });
+        Ok(GpRule { name: b[..nl].iter().collect(), parts, total })
+    }
+
+    /// The `sp` command of rule `k` (from 0), into `out`.
+    fn write(&self, k: usize, out: &mut String) {
+        let mut k2 = k;
+        out.clear();
+        out.push_str("sp {");
+        out.push_str(&self.name);
+        out.push('*');
+        push_num(out, k as u64 + 1);
+        for p in &self.parts {
+            match p {
+                GpPart::Lit(t) => out.push_str(t),
+                GpPart::List(vs) => {
+                    out.push_str(&vs[k2 % vs.len()]);
+                    k2 /= vs.len();
+                }
+            }
+        }
+        out.push_str("}\n");
+    }
+
+    /// The block of rule `k`, as `parse_rule_block` takes it.
+    pub fn block(&self, k: usize) -> String {
+        let mut t = String::new();
+        self.write(k, &mut t);
+        String::from_utf8_lossy(brace_scan(t.as_bytes(), 4).0.trim_ascii_start()).into_owned()
+    }
+}
+
 /// `expandGp`.
 /// Append a number's decimal digits.
 pub(crate) fn push_num(out: &mut String, mut n: u64) {
@@ -1617,13 +1716,14 @@ pub(crate) fn push_num(out: &mut String, mut n: u64) {
 /// `expand_gp`'s output in pieces: text copied as is, and each generated `sp` command.
 pub(crate) enum GpOut<'a> {
     Lit(&'a str),
-    Gen(&'a str),
+    /// (with the command it is from and its number)
+    Gen(&'a str, &'a std::sync::Arc<GpRule>, usize),
 }
 
 pub fn expand_gp(src: &str) -> R<String> {
     let mut out = String::new();
     expand_gp_with(src, &mut |x| match x {
-        GpOut::Lit(t) | GpOut::Gen(t) => out.push_str(t),
+        GpOut::Lit(t) | GpOut::Gen(t, ..) => out.push_str(t),
     })?;
     Ok(out)
 }
@@ -1707,37 +1807,15 @@ pub(crate) fn expand_gp_with(src: &str, sink: &mut dyn FnMut(GpOut)) -> R<()> {
                         }
                     }
                     let Some(after) = found else { return Err("unterminated gp".into()) };
-                    let b0 = body.iter().take_while(|c| is_ws(**c)).count();
-                    let b = &body[b0..];
-                    let nl = b.iter().take_while(|c| !is_ws(**c)).count();
-                    let name: String = b[..nl].iter().collect();
-                    let parts = gp_parts(&b[nl..])?;
-                    let lists: Vec<&Vec<String>> = parts.iter().filter_map(|p| if let GpPart::List(v) = p { Some(v) } else { None }).collect();
-                    let total: usize = lists.iter().fold(1usize, |a, l| a.saturating_mul(l.len()));
+                    let gp = std::sync::Arc::new(GpRule::of(&body)?);
                     if !out.is_empty() {
                         sink(GpOut::Lit(&out));
                         out.clear();
                     }
                     let mut one = String::new();
-                    for kk in 0..total {
-                        let mut k2 = kk;
-                        let out = &mut one;
-                        out.clear();
-                        out.push_str("sp {");
-                        out.push_str(&name);
-                        out.push('*');
-                        push_num(out, kk as u64 + 1);
-                        for p in &parts {
-                            match p {
-                                GpPart::Lit(t) => out.push_str(t),
-                                GpPart::List(vs) => {
-                                    out.push_str(&vs[k2 % vs.len()]);
-                                    k2 /= vs.len();
-                                }
-                            }
-                        }
-                        out.push_str("}\n");
-                        sink(GpOut::Gen(out));
+                    for k in 0..gp.total {
+                        gp.write(k, &mut one);
+                        sink(GpOut::Gen(&one, &gp, k));
                     }
                     at_start = false;
                     i = after;
@@ -1766,25 +1844,6 @@ pub(crate) fn expand_gp_with(src: &str, sink: &mut dyn FnMut(GpOut)) -> R<()> {
     Ok(())
 }
 
-/// What sourcing a rule prints needs of it (the output pass of `load file`, `sp`): its name,
-/// its body's key (for the duplicate check) and its connectivity warnings.
-#[derive(Clone, Debug)]
-pub struct SrcInfo {
-    pub name: String,
-    pub body: u128,
-    pub warn: String,
-}
-
-impl SrcInfo {
-    pub fn of(p: &Production) -> SrcInfo {
-        SrcInfo { name: p.name.clone(), body: body_key_of(p), warn: crate::cli::connect_warnings(p) }
-    }
-    /// Without the warnings (a rule already in the agent).
-    pub fn bare(p: &Production) -> SrcInfo {
-        SrcInfo { name: p.name.clone(), body: body_key_of(p), warn: String::new() }
-    }
-}
-
 /// A 128-bit key of a value (two independent folded-multiply lanes, `fx::Key128`). Rules whose
 /// keys are equal are taken to be equal.
 fn key128<T: std::hash::Hash + ?Sized>(x: &T) -> u128 {
@@ -1793,57 +1852,9 @@ fn key128<T: std::hash::Hash + ?Sized>(x: &T) -> u128 {
     h.finish128()
 }
 
-/// `key128` of a block's UTF-8 bytes, eight to a word.
-fn key_bytes(b: &[u8]) -> u128 {
-    use std::hash::Hasher;
-    let mut h = crate::kernel::fx::Key128::default();
-    h.write_usize(b.len());
-    let mut it = b.chunks_exact(8);
-    for c in &mut it {
-        h.write_u64(u64::from_le_bytes(c.try_into().unwrap()));
-    }
-    let r = it.remainder();
-    if !r.is_empty() {
-        let mut w = [0u8; 8];
-        w[..r.len()].copy_from_slice(r);
-        h.write_u64(u64::from_le_bytes(w));
-    }
-    h.finish128()
-}
-
 /// The key of a rule's body (conditions and actions).
-pub fn body_key(p: &Production) -> u128 {
+fn body_key(p: &Production) -> u128 {
     key128(&(&p.conds, &p.acts))
-}
-
-/// `body_key`, as the parser worked it out when it did.
-pub fn body_key_of(p: &Production) -> u128 {
-    if p.src.1 != 0 {
-        p.src.1
-    } else {
-        body_key(p)
-    }
-}
-
-thread_local! {
-    /// While a file loads (`with_parse_cache`): the key of each `sp` block's text to what the
-    /// second pass over the file (what `source` prints) needs of its parse, so that pass
-    /// neither parses the rules again nor holds copies of them.
-    static PARSE_CACHE: std::cell::RefCell<Option<crate::kernel::fx::FxMap<u128, Result<SrcInfo, String>>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Run `f` with parses of `sp` blocks remembered.
-pub fn with_parse_cache<T>(f: impl FnOnce() -> T) -> T {
-    let was = PARSE_CACHE.with(|c| c.borrow().is_some());
-    if !was {
-        PARSE_CACHE.with(|c| *c.borrow_mut() = Some(Default::default()));
-    }
-    let r = f();
-    if !was {
-        PARSE_CACHE.with(|c| *c.borrow_mut() = None);
-    }
-    r
 }
 
 /// Soar's parser message for a rule name its lexer does not read as a symbol.
@@ -1866,19 +1877,32 @@ pub fn soar_name_ok(n: &str) -> bool {
     !(b.len() > 1 && b[0].is_ascii_alphabetic() && b[1..].iter().all(|c| c.is_ascii_digit()))
 }
 
-/// One `sp` block (after its leading white space; the name is its first `nl` characters).
-fn parse_block(b: &[char], nl: usize, name: &str) -> Result<Production, String> {
+/// One `sp` block's tokens after its name (`src`: the block after its leading white space, of
+/// which the first `nl` bytes are the name).
+fn block_toks(src: &str, nl: usize) -> Vec<Tok> {
+    if src.is_ascii() {
+        tokenize_of(&src.as_bytes()[nl..])
+    } else {
+        tokenize(&src[nl..].chars().collect::<Vec<char>>())
+    }
+}
+
+fn block_name(src: &str) -> &str {
+    &src[..src.find(is_ws).unwrap_or(src.len())]
+}
+
+/// (`keep`: the rule keeps its text)
+fn parse_block(src: &str, name: &str, mut toks: Vec<Tok>, keep: bool) -> Result<Production, String> {
     if !soar_name_ok(name) {
         return Err(format!("in production {}: {}", name, BAD_NAME));
     }
-    let mut toks = tokenize(&b[nl..]);
     let mut p = P::new(&mut toks);
     match parse_production(&mut p, name) {
         Ok(mut prod) => {
             if p.pos < p.toks.len() {
                 Err(format!("in {}: unexpected {}", prod.name, repr_tok(&p.toks[p.pos])))
             } else {
-                prod.src = crate::syntax::SrcText(Some(b.iter().collect::<String>().into()), 0);
+                prod.src = crate::syntax::SrcText(keep.then(|| src.into()));
                 Ok(prod)
             }
         }
@@ -1886,51 +1910,21 @@ fn parse_block(b: &[char], nl: usize, name: &str) -> Result<Production, String> 
     }
 }
 
+/// The rule of one `sp` block for a loader: its name, its name and each of its tokens given
+/// to `tok` before they are parsed, and its parse (which keeps its text if `keep`).
+pub fn parse_rule_block(raw: &[u8], keep: bool, tok: &mut dyn FnMut(&Tok)) -> (String, Result<Production, String>) {
+    let src = String::from_utf8_lossy(raw);
+    let name = block_name(&src);
+    let toks = block_toks(&src, name.len());
+    tok(&Tok::Sym(IStr::intern(name)));
+    toks.iter().for_each(tok);
+    (name.to_string(), parse_block(&src, name, toks, keep))
+}
+
 /// A rule parsed again from its source text (`Production::src`).
 pub fn reparse(src: &str) -> Result<Production, String> {
-    let b: Vec<char> = src.chars().collect();
-    let nl = b.iter().take_while(|c| !is_ws(**c)).count();
-    let name: String = b[..nl].iter().collect();
-    parse_block(&b, nl, &name)
-}
-
-/// A block's parse (for the loader), remembering what the output pass needs of it.
-/// (with the rule's `body_key`)
-fn parse_block_cached(bk: u128, b: Vec<char>, nl: usize, name: &str) -> Result<(Production, u128), String> {
-    let mut r = parse_block(&b, nl, name);
-    let key = r.as_ref().map(body_key).unwrap_or(0);
-    if let Ok(p) = r.as_mut() {
-        p.src.1 = key;
-    }
-    PARSE_CACHE.with(|c| {
-        if let Some(m) = c.borrow_mut().as_mut() {
-            let info = r.as_ref().map(|p| SrcInfo { name: p.name.clone(), body: key, warn: crate::cli::connect_warnings(p) });
-            m.insert(bk, info.map_err(|e| e.clone()));
-        }
-    });
-    r.map(|p| (p, key))
-}
-
-/// A block's `SrcInfo` (for the output pass): from the cache, or parsed.
-fn parse_block_info(bk: u128, raw: &[u8]) -> Result<SrcInfo, String> {
-    let hit = PARSE_CACHE.with(|c| c.borrow_mut().as_mut().and_then(|m| m.remove(&bk)));
-    if let Some(r) = hit {
-        return r;
-    }
-    let (b, nl, name) = block_chars(raw);
-    parse_block(&b, nl, &name).map(|p| SrcInfo::of(&p))
-}
-
-/// A block's characters (its leading white space already gone), its name's length and name.
-fn block_chars(raw: &[u8]) -> (Vec<char>, usize, String) {
-    let mut b: Vec<char> = Vec::with_capacity(raw.len());
-    match std::str::from_utf8(raw) {
-        Ok(t) => b.extend(t.chars()),
-        Err(_) => b.extend(String::from_utf8_lossy(raw).chars()),
-    }
-    let nl = b.iter().take_while(|c| !is_ws(**c)).count();
-    let name: String = b[..nl].iter().collect();
-    (b, nl, name)
+    let name = block_name(src);
+    parse_block(src, name, block_toks(src, name.len()), true)
 }
 
 /// `parseFile`: every production of a source text (later ones of a name replace earlier ones;
@@ -1943,212 +1937,38 @@ pub fn parse_file(src: &str) -> R<Vec<Production>> {
     let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut bodies: std::collections::HashMap<u128, Vec<usize>> = std::collections::HashMap::new();
     let mut err = None;
-    each_block(src, &mut |bk, raw| {
-        let (b, nl, name) = block_chars(raw);
-        let (prod, kp) = match parse_block_cached(bk, b, nl, &name) {
-            Ok(p) => p,
-            Err(e) => {
-                err = Some(e);
-                return false;
-            }
-        };
-        if let Some(k) = by_name.remove(&prod.name) {
-            if out[k].take().is_some() {
-                if let Some(v) = bodies.get_mut(&keys[k]) {
-                    v.retain(|&i| i != k);
-                }
-            }
-        }
-        let dup = bodies.get(&kp).is_some_and(|v| {
-            v.iter().any(|&i| out[i].as_ref().is_some_and(|q| q.conds == prod.conds && q.acts == prod.acts))
-        });
-        if !dup {
-            bodies.entry(kp).or_default().push(out.len());
-            by_name.insert(prod.name.clone(), out.len());
-            out.push(Some(prod));
-            keys.push(kp);
-        }
-        true
-    })?;
-    if let Some(e) = err {
-        return Err(e);
-    }
-    Ok(out.into_iter().flatten().collect())
-}
-
-/// Each production of a source text in load order, handed to `f` as it is parsed, with its
-/// body key (for a loader that adds each rule to the kernel at once, so the parsed rules are
-/// never all held). `f` returns false to stop: then the result is `Ok(false)`. Unlike
-/// `parse_file` this neither replaces a rule by a later one of its name nor drops duplicates:
-/// the caller does what it needs of that.
-pub fn parse_file_stream(src: &str, f: &mut dyn FnMut(Production, u128) -> bool) -> R<bool> {
-    let mut err = None;
-    let mut done = true;
-    each_block(src, &mut |bk, raw| {
-        let (b, nl, name) = block_chars(raw);
-        match parse_block_cached(bk, b, nl, &name) {
-            Ok((p, kp)) => {
-                done = f(p, kp);
-                done
-            }
-            Err(e) => {
-                err = Some(e);
-                false
-            }
-        }
-    })?;
-    if let Some(e) = err {
-        return Err(e);
-    }
-    Ok(done)
-}
-
-/// `parse_file`'s result from the productions of a text in load order with their body keys:
-/// later ones of a name replace earlier ones, one identical to a live one is dropped.
-pub fn dedup_prods(v: Vec<(Production, u128)>) -> Vec<Production> {
-    let mut out: Vec<Option<Production>> = Vec::new();
-    let mut keys: Vec<u128> = Vec::new();
-    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut bodies: std::collections::HashMap<u128, Vec<usize>> = std::collections::HashMap::new();
-    for (prod, kp) in v {
-        if let Some(k) = by_name.remove(&prod.name) {
-            if out[k].take().is_some() {
-                if let Some(v) = bodies.get_mut(&keys[k]) {
-                    v.retain(|&i| i != k);
-                }
-            }
-        }
-        let dup = bodies.get(&kp).is_some_and(|v| {
-            v.iter().any(|&i| out[i].as_ref().is_some_and(|q| q.conds == prod.conds && q.acts == prod.acts))
-        });
-        if !dup {
-            bodies.entry(kp).or_default().push(out.len());
-            by_name.insert(prod.name.clone(), out.len());
-            out.push(Some(prod));
-            keys.push(kp);
-        }
-    }
-    out.into_iter().flatten().collect()
-}
-
-/// `parse_file` for the output pass: what sourcing prints needs of each production.
-pub fn parse_file_info(src: &str) -> R<Vec<SrcInfo>> {
-    let mut out: Vec<Option<SrcInfo>> = Vec::new();
-    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut bodies: std::collections::HashMap<u128, Vec<usize>> = std::collections::HashMap::new();
-    let mut err = None;
-    each_block(src, &mut |bk, raw| {
-        let info = match parse_block_info(bk, raw) {
-            Ok(p) => p,
-            Err(e) => {
-                err = Some(e);
-                return false;
-            }
-        };
-        if let Some(k) = by_name.remove(&info.name) {
-            if let Some(q) = out[k].take() {
-                if let Some(v) = bodies.get_mut(&q.body) {
-                    v.retain(|&i| i != k);
-                }
-            }
-        }
-        let dup = bodies.get(&info.body).is_some_and(|v| v.iter().any(|&i| out[i].is_some()));
-        if !dup {
-            bodies.entry(info.body).or_default().push(out.len());
-            by_name.insert(info.name.clone(), out.len());
-            out.push(Some(info));
-        }
-        true
-    })?;
-    if let Some(e) = err {
-        return Err(e);
-    }
-    Ok(out.into_iter().flatten().collect())
-}
-
-/// Each `sp` block of a source text, one at a time (`f` returns false to stop).
-fn each_block(src: &str, f: &mut dyn FnMut(u128, &[u8]) -> bool) -> R<()> {
-    // (a text that is only `gp` commands: each generated `sp` is scanned as it is made, when
-    // each one alone scans as one whole block, as it does in the whole expansion)
-    if src.trim_start().starts_with("gp") {
-        let mut ok = true;
-        expand_gp_with(src, &mut |x| match x {
-            GpOut::Lit(t) => ok &= t.chars().all(is_ws),
-            GpOut::Gen(t) => {
-                let b = t.as_bytes();
-                ok &= b.len() > 5 && b.starts_with(b"sp {") && b.ends_with(b"}\n") && brace_scan(b, 4).1 == b.len() - 1;
-            }
-        })?;
-        if ok {
-            let mut go = true;
-            expand_gp_with(src, &mut |x| {
-                if let (true, GpOut::Gen(t)) = (go, x) {
-                    sp_blocks_each(t.as_bytes(), &mut |b: Vec<u8>| {
-                        let b0 = b.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')).count();
-                        let raw = &b[b0..];
-                        go = f(key_bytes(raw), raw);
-                        go
-                    });
-                }
-            })?;
-            return Ok(());
-        }
-    }
-    // (a text with `gp` commands: each generated `sp` and each stretch of other text is
-    // scanned as it is made, so a large `gp` is never held expanded, when that gives the same
-    // blocks as scanning the whole expansion: checked against the whole expansion's keys,
-    // made before any block is used)
-    if src.contains("gp") {
-        let mut whole: Vec<u128> = Vec::new();
-        {
-            let all = expand_gp(src)?;
-            if all.len() > (1 << 16) {
-                sp_blocks_each(all.as_bytes(), &mut |b: Vec<u8>| {
-                    let b0 = b.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')).count();
-                    whole.push(key_bytes(&b[b0..]));
-                    true
-                });
-            }
-        }
-        if !whole.is_empty() {
-            let seg = |g: &mut dyn FnMut(u128, &[u8]) -> bool| -> R<()> {
-                let mut go = true;
-                expand_gp_with(src, &mut |x| {
-                    let t = match x {
-                        GpOut::Lit(t) | GpOut::Gen(t) => t,
-                    };
-                    if go {
-                        sp_blocks_each(t.as_bytes(), &mut |b: Vec<u8>| {
-                            let b0 = b.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')).count();
-                            let raw = &b[b0..];
-                            go = g(key_bytes(raw), raw);
-                            go
-                        });
-                    }
-                })
-            };
-            let mut k = 0;
-            let mut same = true;
-            seg(&mut |key, _| {
-                same = whole.get(k) == Some(&key);
-                k += 1;
-                same
-            })?;
-            if same && k == whole.len() {
-                drop(whole);
-                return seg(f);
-            }
-        }
-    }
     let src = expand_gp(src)?;
-    // (scanned as UTF-8 bytes, keyed by them without their leading white space: each block
-    // becomes characters only where it is parsed)
     sp_blocks_each(src.as_bytes(), &mut |b: Vec<u8>| {
-        let b0 = b.iter().take_while(|c| matches!(c, b' ' | b'\t' | b'\r' | b'\n')).count();
-        let raw = &b[b0..];
-        f(key_bytes(raw), raw)
+        let prod = match parse_rule_block(b.trim_ascii_start(), true, &mut |_| {}).1 {
+            Ok(p) => p,
+            Err(e) => {
+                err = Some(e);
+                return false;
+            }
+        };
+        let kp = body_key(&prod);
+        if let Some(k) = by_name.remove(&prod.name) {
+            if out[k].take().is_some() {
+                if let Some(v) = bodies.get_mut(&keys[k]) {
+                    v.retain(|&i| i != k);
+                }
+            }
+        }
+        let dup = bodies.get(&kp).is_some_and(|v| {
+            v.iter().any(|&i| out[i].as_ref().is_some_and(|q| q.conds == prod.conds && q.acts == prod.acts))
+        });
+        if !dup {
+            bodies.entry(kp).or_default().push(out.len());
+            by_name.insert(prod.name.clone(), out.len());
+            out.push(Some(prod));
+            keys.push(kp);
+        }
+        true
     });
-    Ok(())
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(out.into_iter().flatten().collect())
 }
 
 // ---------------------------------------------------------------- smem clauses

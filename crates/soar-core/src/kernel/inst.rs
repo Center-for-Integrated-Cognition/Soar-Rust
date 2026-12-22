@@ -64,6 +64,48 @@ fn var_letter(v: &str) -> u8 {
     v.bytes().find(|c| c.is_ascii_alphabetic()).unwrap_or(b'I')
 }
 
+/// Which rule already in the Rete makes a new one a duplicate (`add_production_to_rete`).
+#[derive(Clone, Copy, PartialEq)]
+enum Dup {
+    Unchecked,
+    /// One with the same conditions (`ignore_rhs`).
+    IgnoreRhs,
+    /// One with the same conditions and actions (`same_rhs`).
+    SameRhs,
+}
+
+/// `same_rhs`.
+fn same_actions(a: &[RAction], b: &[RAction]) -> bool {
+    fn same(a: &RhsV, b: &RhsV) -> bool {
+        match (a, b) {
+            (RhsV::Sym(x), RhsV::Sym(y)) => x == y,
+            (RhsV::Loc(u, f), RhsV::Loc(v, g)) => u == v && f == g,
+            (RhsV::Unbound(i, _), RhsV::Unbound(j, _)) => i == j,
+            (RhsV::Call(x), RhsV::Call(y)) => x.0 == y.0 && x.1.len() == y.1.len() && x.1.iter().zip(&y.1).all(|(p, q)| same(p, q)),
+            _ => false,
+        }
+    }
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| match (x, y) {
+            (RAction::Call(x), RAction::Call(y)) => same(x, y),
+            (
+                RAction::Make { id: i1, attr: a1, value: v1, ty: t1, referent: r1, .. },
+                RAction::Make { id: i2, attr: a2, value: v2, ty: t2, referent: r2, .. },
+            ) => {
+                t1 == t2
+                    && same(i1, i2)
+                    && same(a1, a2)
+                    && same(v1, v2)
+                    && match (r1, r2) {
+                        (Some(x), Some(y)) => same(x, y),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            }
+            _ => false,
+        })
+}
+
 impl Kernel {
     fn compile_rv(&mut self, r: &RVal, locs: &[(crate::sym::IStr, usize, u8)], n: usize, unbound: &mut Vec<String>) -> RhsV {
         match r {
@@ -89,28 +131,35 @@ impl Kernel {
                     RhsV::Unbound(i as u32, l)
                 }
             },
-            RVal::Call(f, args) => RhsV::Call(f.clone(), args.iter().map(|a| self.compile_rv(a, locs, n, unbound)).collect()),
+            RVal::Call(f, args) => RhsV::call(f.clone(), args.iter().map(|a| self.compile_rv(a, locs, n, unbound)).collect()),
         }
     }
 
     /// Add a production with its conditions in network order (`add_production_to_rete`).
     pub fn add_production(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> u32 {
-        self.add_production_inner(p, conds, ty, false, true).unwrap()
+        self.add_production_inner(p, conds, ty, Dup::Unchecked, true).unwrap_or(NIL)
+    }
+
+    /// `add_production_to_rete` for a sourced rule: the name of the rule it duplicates (and
+    /// nothing added) when one with the same conditions and actions is there.
+    pub fn add_production_rhs_checked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> Result<u32, String> {
+        self.add_production_inner(p, conds, ty, Dup::SameRhs, true).map_err(|q| self.prods[q as usize].name.to_string())
     }
 
     /// A learned rule's production, its Rete nodes not yet made (`make_production`).
     pub fn add_production_unlinked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> u32 {
-        self.add_production_inner(p, conds, ty, false, false).unwrap()
+        self.add_production_inner(p, conds, ty, Dup::Unchecked, false).unwrap_or(NIL)
     }
 
     /// `add_production_to_rete` with its duplicate check: None (and nothing added) when a
     /// rule with the same conditions and actions is already there.
     pub fn add_production_dup_checked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> Option<u32> {
-        self.add_production_inner(p, conds, ty, true, true)
+        self.add_production_inner(p, conds, ty, Dup::IgnoreRhs, true).ok()
     }
 
-    fn add_production_inner(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType, dup_check: bool, link: bool) -> Option<u32> {
-        crate::parse::set_dot_letters(&crate::parse::prod_meta(&p.name).dot_letters);
+    /// The rule's number, or (`Err`) the one it duplicates.
+    fn add_production_inner(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType, dup_check: Dup, link: bool) -> Result<u32, u32> {
+        crate::parse::with_prod_meta(&p.name, |m| crate::parse::set_dot_letters(&m.dot_letters));
         let locs = var_locations(&conds);
         let n = conds.len();
         let mut unbound: Vec<String> = vec![];
@@ -170,11 +219,11 @@ impl Kernel {
                     actions.push(RAction::Make { id, attr: RhsV::Sym(op), value, ty: pk(k), referent, support: 0 });
                 }
                 Action::Halt => {
-                    actions.push(RAction::Call(RhsV::Call("halt".into(), vec![])));
+                    actions.push(RAction::Call(RhsV::call("halt", vec![])));
                 }
                 Action::Write(vs) => {
                     let args = vs.iter().map(|x| self.compile_rv(x, &locs, n, &mut unbound)).collect();
-                    actions.push(RAction::Call(RhsV::Call("write".into(), args)));
+                    actions.push(RAction::Call(RhsV::call("write", args)));
                 }
                 Action::Cmd(ws) if ws.is_empty() => {
                     if let Some(c) = calls.get(ci - 1) {
@@ -194,42 +243,42 @@ impl Kernel {
                     if cfg!(feature = "chunking") && ws.len() == 2 && (ws[0] == "force-learn" || ws[0] == "dont-learn") {
                         let v = ws[1].trim_start_matches('<').trim_end_matches('>').to_string();
                         let a = self.compile_rv(&RVal::Var(v), &locs, n, &mut unbound);
-                        actions.push(RAction::Call(RhsV::Call(ws[0].clone(), vec![a])));
+                        actions.push(RAction::Call(RhsV::call(ws[0].clone(), vec![a])));
                     } else if ws.iter().find(|w| !w.is_empty()).map(|w| w.as_str()) == Some("interrupt") {
-                        actions.push(RAction::Call(RhsV::Call("interrupt".into(), vec![])));
+                        actions.push(RAction::Call(RhsV::call("interrupt", vec![])));
                     } else if let Some(c @ RVal::Call(f, _)) = calls.get(ci - 1).filter(|c| matches!(c, RVal::Call(f, _) if f == "cmd")) {
                         // (a command run for its effect: `CmdRhsFunction`, its result dropped)
                         let _ = f;
                         let c = self.compile_rv(c, &locs, n, &mut unbound);
                         let quiet = RhsV::Sym(self.syms.intern(&SSym::Str("\u{6}".into())));
-                        actions.push(RAction::Call(RhsV::Call("write".into(), vec![quiet, c])));
+                        actions.push(RAction::Call(RhsV::call("write", vec![quiet, c])));
                     } else if ws.len() == 3 && ws[0] == "link-stm-to-ltm" {
                         let v = ws[1].trim_start_matches('<').trim_end_matches('>').to_string();
                         if let Some(k) = crate::lean::to_nat(&ws[2]) {
                             let a = self.compile_rv(&RVal::Var(v), &locs, n, &mut unbound);
                             let b = RhsV::Sym(self.syms.intern(&SSym::int(k as i128)));
-                            actions.push(RAction::Call(RhsV::Call("link-stm-to-ltm".into(), vec![a, b])));
+                            actions.push(RAction::Call(RhsV::call("link-stm-to-ltm", vec![a, b])));
                         }
                     }
                 }
             }
         }
         let sname = self.syms.intern(&SSym::Str(crate::sym::IStr::from(p.name.clone())));
-        actions.shrink_to_fit();
         let declared_support = match p.support {
             Some(true) => 1,
             Some(false) => 2,
             None => 0,
         };
+        let name = self.syms.str_of(sname, &p.name);
         let pi = self.prods.len() as u32;
+        super::list::room(&mut self.prods);
         self.prods.push(Prod {
-            name: p.name.clone(),
+            name,
             sname,
             ty,
             seq: 0,
-            naming_depth: 0,
             declared_support,
-            actions,
+            actions: actions.into(),
             n_unbound: unbound.len() as u32,
             p_node: NIL,
             insts: Head::default(),
@@ -243,36 +292,39 @@ impl Kernel {
             tentative_retractions: Head::default(),
             excised: false,
             rcs: Default::default(),
-            last_duplicate_dc: 0,
-            duplicate_chunks_this_cycle: 0,
+            learned: Default::default(),
             rl: Default::default(),
-            original_name: None,
-            depths: vec![],
         });
-        let depths: Vec<Option<usize>> = conds.iter().map(|c| c.0).collect();
         let rcs: Vec<super::rete::RC> = conds.into_iter().map(|c| super::rete::into_rc(c.1)).collect();
-        if dup_check {
-            let (_, existing) = self.build_for_rcs(&rcs);
-            // (`ignore_rhs`: any rule there but a template is the same rule)
+        if !link {
+            self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
+            return Ok(pi);
+        }
+        let (bottom, existing) = self.build_for_rcs(&rcs);
+        if dup_check != Dup::Unchecked {
             for ch in existing {
                 let q = self.pinfo[self.nodes[ch as usize].prod as usize].prod;
-                if q != NIL && self.prods[q as usize].ty != ProdType::Template {
+                if q == NIL {
+                    continue;
+                }
+                let same = match dup_check {
+                    // (`ignore_rhs`: any rule there but a template is the same rule)
+                    Dup::IgnoreRhs => self.prods[q as usize].ty != ProdType::Template,
+                    _ => same_actions(&self.prods[q as usize].actions, &self.prods[pi as usize].actions),
+                };
+                if same {
                     self.prods.pop();
-                    return None;
+                    return Err(q);
                 }
             }
         }
-        if !link {
-            self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
-            self.prods[pi as usize].depths = depths;
-            return Some(pi);
-        }
-        self.add_prod_node_rcs(&p.name, depths, &rcs, pi);
+        self.link_p_node(&p.name, bottom, vec![], pi);
         self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
         // (a rule's conditions are read again only to explain its instantiations: kept packed)
         static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if !*FULL.get_or_init(|| std::env::var_os("KRCFULL").is_some()) {
             self.prods[pi as usize].rcs.pack();
+            self.prods[pi as usize].actions.pack();
         }
         // (`make_production`: Soar-RL rule data, the template counter)
         self.mark_rl_rule(p, pi, ty);
@@ -280,7 +332,7 @@ impl Kernel {
         if ty == ProdType::Template {
             self.n_templates += 1;
         }
-        Some(pi)
+        Ok(pi)
     }
 
     /// `make_production`'s Soar-RL rule data: a rule (or chunk) whose one action is a
@@ -344,7 +396,8 @@ impl Kernel {
                 binds[i]
             }
             RhsV::Loc(up, f) => self.sym_from_rete_loc(*up, *f, tok, w),
-            RhsV::Call(f, args) => {
+            RhsV::Call(c) => {
+                let (f, args) = &**c;
                 let mut vs = Vec::with_capacity(args.len());
                 let mut nil = false;
                 for a in args {
@@ -637,7 +690,8 @@ impl Kernel {
             RhsV::Sym(s) => d.push_str(&self.ssym(*s).to_soar()),
             RhsV::Loc(..) => d.push_str("[RETE-loc]"),
             RhsV::Unbound(..) => d.push_str("<unbound-variable>"),
-            RhsV::Call(f, args) => {
+            RhsV::Call(c) => {
+                let (f, args) = &**c;
                 d.push('(');
                 if f == "+" || f == "-" {
                     d.push_str(f);
@@ -692,7 +746,7 @@ impl Kernel {
             osk_proposal_prefs: vec![],
             osk_proposal_slot: NIL,
             ec: vec![],
-            naming_depth: if prod != NIL { self.prods[prod as usize].naming_depth } else { 0 },
+            naming_depth: if prod != NIL { self.prods[prod as usize].learned.naming_depth } else { 0 },
             tested_ltm: false,
             creates_deep_copy: false,
         })
@@ -724,7 +778,8 @@ impl Kernel {
         self.on_firing(inst);
         self.tr_firing_start(inst);
         let mut binds = vec![NIL; self.prods[prod as usize].n_unbound as usize];
-        let actions = std::mem::take(&mut self.prods[prod as usize].actions);
+        let mut actions = std::mem::take(&mut self.prods[prod as usize].actions);
+        actions.open();
         self.reserve_deep_copy_gnums(&actions, tok, w);
         let is_template = self.prods[prod as usize].ty == ProdType::Template;
         // (chunking: the conditions' explanation, for an instantiation in a substate)
@@ -785,7 +840,8 @@ impl Kernel {
     fn reserve_deep_copy_gnums(&mut self, actions: &[RAction], tok: u32, w: u32) {
         self.dc_gnums.clear();
         for a in actions {
-            let RAction::Make { value: RhsV::Call(f, args), .. } = a else { continue };
+            let RAction::Make { value: RhsV::Call(c), .. } = a else { continue };
+            let (f, args) = &**c;
             if f != "deep-copy" || args.len() != 1 {
                 continue;
             }

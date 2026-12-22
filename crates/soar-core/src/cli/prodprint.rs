@@ -873,6 +873,9 @@ impl<'a> OrdView<'a> {
     pub(crate) fn soar_net_order_owned(&self, name: &str, conds: Vec<Cond>) -> Vec<(Option<usize>, Cond)> {
         let multi = self.ord.multi_of(name);
         let ord = matching::soar_cond_order_owned(&|y| self.print_rank(y), multi, matching::rete_conds_owned(conds));
+        if !ord.iter().any(|(_, c)| matches!(c, Cond::Neg(qs) if qs.len() > 1)) {
+            return ord;
+        }
         let mut bound: Vec<IStr> = vec![];
         let mut out = Vec::with_capacity(ord.len());
         for (i, c) in ord {

@@ -585,10 +585,10 @@ impl Agent {
             let real = self.k.tmpl_ord.take().unwrap();
             self.ord_spare = Some(Box::new(std::mem::replace(&mut self.ord, *real)));
             for p in std::mem::take(&mut self.k.tmpl_new) {
-                self.pm.push(super::PmRule::new(p));
+                self.pm.push(super::PmRule::new(p, None));
             }
             for p in std::mem::take(&mut self.k.chunks_new) {
-                self.pm.push(super::PmRule::new(p));
+                self.pm.push(super::PmRule::new(p, None));
             }
         }
         self.timer_kernel += t0.elapsed().as_secs_f64();

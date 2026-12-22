@@ -107,7 +107,7 @@ impl Kernel {
                 if nd.kind == Kind::Dead {
                     continue;
                 }
-                for t in &nd.tests {
+                for t in nd.tests.iter() {
                     match t {
                         KTest::Eq(_, KRef::Sym(c)) | KTest::Rel(_, _, KRef::Sym(c)) | KTest::LtiRel(_, _, KRef::Sym(c)) => root(*c),
                         KTest::Disj(_, cs) => cs.iter().for_each(|c| root(*c)),
@@ -118,25 +118,20 @@ impl Kernel {
             fn rv(v: &RhsV, root: &mut dyn FnMut(Sym)) {
                 match v {
                     RhsV::Sym(s) => root(*s),
-                    RhsV::Call(_, a) => a.iter().for_each(|x| rv(x, root)),
+                    RhsV::Call(c) => c.1.iter().for_each(|x| rv(x, root)),
                     _ => {}
                 }
             }
             for p in &self.prods {
                 root(p.sname);
-                for a in &p.actions {
-                    match a {
-                        RAction::Make { id, attr, value, referent, .. } => {
-                            rv(id, &mut root);
-                            rv(attr, &mut root);
-                            rv(value, &mut root);
-                            if let Some(r) = referent {
-                                rv(r, &mut root);
-                            }
+                p.actions.each(&mut |a| match a {
+                    RAction::Make { id, attr, value, referent, .. } => {
+                        for v in [Some(id), Some(attr), Some(value), referent.as_ref()].into_iter().flatten() {
+                            rv(v, &mut root);
                         }
-                        RAction::Call(v) => rv(v, &mut root),
                     }
-                }
+                    RAction::Call(v) => rv(v, &mut root),
+                });
             }
             for s in [
                 self.highest_goal_whose_context_changed,
