@@ -73,7 +73,8 @@ as sets within each run of them (`tracenorm.py`, shared with `runcmp.py`).
   1280x1024x24 -ac` and swt.jar copied into `$SOAR966/../java`.
 - `sml/smlproxy.py LPORT RPORT LOG` logs the traffic between a client and a kernel.
 
-- `explaincmp.py [SET/NAME-REGEX]` compares `explain` (all subcommands) and `chunk stats` with
+- `explaincmp.py [SET/NAME-REGEX]` compares `explain` (all subcommands), `chunk stats`
+  and `visualize`'s graphs (`VIZ=0` leaves them out) with
   Soar 9.6.6 on the chunking test programs (a few seconds). `JUST=0` leaves justifications
   unrecorded, `SETS=smem,epfuzz` picks other sets, `SHOW=N` sets the lines of context per difference.
 
