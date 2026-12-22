@@ -852,7 +852,8 @@ impl Kernel {
         for (k, v) in vals.iter().enumerate() {
             let Some(v) = v else { continue };
             match v {
-                RhsV::Call(_, args) if k == 2 && !self.dc_wmes.is_empty() && !args.is_empty() => {
+                RhsV::Call(c) if k == 2 && !self.dc_wmes.is_empty() && !c.1.is_empty() => {
+                    let args = &c.1;
                     // (`get_rhs_function_first_arg_identity`: a deep copy's root has the identity
                     // of what it copies)
                     pe.inst[k] = self.ebc_rhsv_inst(&args[0], inst, unb);
@@ -985,7 +986,7 @@ impl Kernel {
 
     fn ebc_rhs_of(&mut self, v: &RhsV, inst: u32, unb: &mut FxMap<u32, u64>) -> ERhs {
         match v {
-            RhsV::Call(f, args) => ERhs::Call(f.clone(), args.iter().map(|a| self.ebc_rhs_of(a, inst, unb)).collect()),
+            RhsV::Call(c) => ERhs::Call(c.0.clone(), c.1.iter().map(|a| self.ebc_rhs_of(a, inst, unb)).collect()),
             RhsV::Sym(s) => ERhs::S { r: Rf::S(*s), inst: LIT, cv: LIT, ident: NIL, unbound: false },
             RhsV::Loc(up, f) => {
                 let n = self.insts.get(inst).ec.len();
@@ -2802,7 +2803,7 @@ impl Kernel {
     fn rhsv_rval(&self, v: &RhsV) -> RVal {
         match v {
             RhsV::Sym(s) if *s != NIL => RVal::Sym(self.syms.sym(*s).clone()),
-            RhsV::Call(f, a) => RVal::Call(f.clone(), a.iter().map(|x| self.rhsv_rval(x)).collect()),
+            RhsV::Call(c) => RVal::Call(c.0.clone(), c.1.iter().map(|x| self.rhsv_rval(x)).collect()),
             _ => RVal::Var("v*".into()),
         }
     }
@@ -3140,7 +3141,7 @@ impl Kernel {
         match v {
             ERhs::Call(f, a) => {
                 let args = a.iter().map(|x| self.erhs_rhsv(x)).collect();
-                RhsV::Call(f.clone(), args)
+                RhsV::call(f.clone(), args)
             }
             ERhs::S { r: Rf::S(s), .. } => RhsV::Sym(*s),
             ERhs::S { r: Rf::V(v), .. } => RhsV::Sym(self.syms.intern(&SSym::Str(crate::sym::IStr::from(v.to_string())))),

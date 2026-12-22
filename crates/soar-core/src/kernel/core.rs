@@ -346,7 +346,14 @@ pub enum RhsV {
     Sym(Sym),
     Loc(u32, u8),
     Unbound(u32, u8),
-    Call(String, Vec<RhsV>),
+    /// (boxed: most actions hold no call, and a large rule set holds many actions)
+    Call(Box<(String, Vec<RhsV>)>),
+}
+
+impl RhsV {
+    pub fn call(f: impl Into<String>, args: Vec<RhsV>) -> RhsV {
+        RhsV::Call(Box::new((f.into(), args)))
+    }
 }
 
 #[derive(Clone, Debug)]

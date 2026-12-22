@@ -639,20 +639,6 @@ pub fn predefined_syms() -> Vec<String> {
 
 /// `symbolOrder`: constants in the order Soar would first make them.
 pub fn symbol_order(src: &str) -> Vec<Sym> {
-    let skip = |t: &str| {
-        t.starts_with('<')
-            || t.starts_with("-->")
-            || t == "-"
-            || t == "+"
-            || t == "!"
-            || t == "~"
-            || t == "="
-            || t == ">"
-            || t == "<"
-            || t == "@"
-            || t.starts_with(':')
-            || t == "sp"
-    };
     // (`dedupFirst` as the symbols come)
     let mut seen: crate::kernel::fx::FxSet<Sym> = Default::default();
     let mut all: Vec<Sym> = Vec::new();
@@ -664,43 +650,40 @@ pub fn symbol_order(src: &str) -> Vec<Sym> {
     };
     predefined_syms().into_iter().map(|s| Sym::Str(s.into())).for_each(&mut push);
     RHS_FUNCTIONS.iter().filter(|r| r.kernel).map(|r| Sym::str(r.name)).for_each(&mut push);
-    // (a token text seen before gives the same symbol again)
-    let mut raw: crate::kernel::fx::FxSet<String> = Default::default();
-    let mut cs: Vec<char> = Vec::new();
-    let mut wb = String::new();
-    for l in src.split('\n') {
-        let l = before_hash(l);
-        cs.clear();
-        cs.extend(l.chars());
-        parse::tokenize_with(&cs, &mut |t| {
-            let w: &str = match &t {
-                parse::TokRef::Sym(x) => {
-                    wb.clear();
-                    wb.extend(x.iter());
-                    &wb
-                }
-                parse::TokRef::SymOwned(x) => x,
-                parse::TokRef::Quoted(q) => {
-                    push(Sym::Str(crate::sym::IStr::from(q.clone())));
-                    return;
-                }
-                _ => return,
-            };
-            if skip(w) || raw.contains(w) {
-                return;
-            }
-            raw.insert(w.to_string());
-            if w.starts_with('|') && w.ends_with('|') && w.chars().count() >= 2 {
-                let inner: String = { let v: Vec<char> = w.chars().collect(); v[1..v.len() - 1].iter().collect() };
-                push(Sym::Str(crate::sym::IStr::from(inner)));
-            } else {
-                push(const_of(w));
-            }
-        });
-    }
-    drop(push);
+    text_constants(src, &mut push);
     all
 }
 
-#[allow(unused)]
-fn _uses(_: parse::Tok) {}
+/// The constants of a text, token by token (one may come more than once).
+pub fn text_constants(src: &str, push: &mut dyn FnMut(Sym)) {
+    // (a token text seen before gives the same symbol again)
+    let mut raw: crate::kernel::fx::FxSet<crate::sym::IStr> = Default::default();
+    for l in src.split('\n') {
+        let l = before_hash(l);
+        let toks = if l.is_ascii() { parse::tokenize_of(l.as_bytes()) } else { tokenize(&l.chars().collect::<Vec<char>>()) };
+        for t in toks {
+            if let parse::Tok::Sym(w) = &t {
+                if !raw.insert(w.clone()) {
+                    continue;
+                }
+            }
+            tok_const(&t, push);
+        }
+    }
+}
+
+/// The constant a token of a rule makes, if it makes one.
+pub fn tok_const(t: &parse::Tok, push: &mut dyn FnMut(Sym)) {
+    match t {
+        parse::Tok::Sym(w) => {
+            let w: &str = w;
+            let skip = w.starts_with('<') || w.starts_with("-->") || w.starts_with(':') || matches!(w, "-" | "+" | "!" | "~" | "=" | ">" | "@" | "sp");
+            if !skip {
+                push(const_of(w));
+            }
+        }
+        parse::Tok::Quoted(q) => push(Sym::Str(crate::sym::IStr::from(q.clone()))),
+        _ => {}
+    }
+}
+

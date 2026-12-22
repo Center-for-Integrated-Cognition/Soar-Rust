@@ -73,38 +73,32 @@ pub const INIT_ORDER: [(u64, &str); 13] = [
 ];
 
 /// `placeGoals`.
-pub fn place_goals(cs: Vec<(Option<usize>, Cond)>) -> Vec<(Option<usize>, Cond)> {
-    fn id_var(p: &Pat) -> Option<String> {
+pub fn place_goals(mut cs: Vec<(Option<usize>, Cond)>) -> Vec<(Option<usize>, Cond)> {
+    fn id_var(p: &Pat) -> Option<&crate::sym::IStr> {
         p.id.iter().find_map(|t| match t {
-            STest::Var(v) => Some(v.to_string()),
+            STest::Var(v) => Some(v),
             _ => None,
         })
     }
-    let gv: Vec<String> = cs
-        .iter()
-        .filter_map(|(_, c)| match c {
-            Cond::Pos(p) if p.goal => id_var(p),
-            _ => None,
-        })
-        .collect();
-    let mut done: Vec<String> = vec![];
-    cs.into_iter()
-        .map(|(i, c)| match c {
-            Cond::Pos(mut p) => {
-                let v = id_var(&p);
-                let put = match &v {
-                    Some(v) => gv.contains(v) && !done.contains(v),
-                    None => false,
-                };
-                p.goal = put;
-                if put {
-                    done.push(v.unwrap());
-                }
-                (i, Cond::Pos(p))
+    // (the goals' variables, each until its first condition)
+    let mut gv: Vec<crate::sym::IStr> = vec![];
+    for (_, c) in &cs {
+        if let Cond::Pos(p) = c {
+            if p.goal {
+                gv.extend(id_var(p).filter(|v| !gv.contains(v)).cloned());
             }
-            c => (i, c),
-        })
-        .collect()
+        }
+    }
+    for (_, c) in &mut cs {
+        if let Cond::Pos(p) = c {
+            let k = id_var(p).and_then(|v| gv.iter().position(|x| x == v));
+            p.goal = k.is_some();
+            if let Some(k) = k {
+                gv.remove(k);
+            }
+        }
+    }
+    cs
 }
 
 impl OrdEntry {

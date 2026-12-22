@@ -12,6 +12,17 @@ fn cd(d: &str) -> Result<(), String> {
     std::env::set_current_dir(d).map_err(|_| format!("Error changing to {}", d))
 }
 
+/// The arguments `cd`, `pushd` and `popd` take.
+pub(super) fn dir_args(argv: &[String]) -> Result<(), String> {
+    match (argv[0].as_str(), argv.len()) {
+        ("pushd", 1) => Err("Syntax: pushd directory".into()),
+        ("popd", 2..) => Err("Syntax: popd".into()),
+        ("cd", 3..) => Err("Only one argument (a directory) is allowed. Paths with spaces should be enclosed in quotes.".into()),
+        ("pushd", 3..) => Err("Expected on argument (directory). Enclose directory in quotes if there are spaces in the path.".into()),
+        _ => Ok(()),
+    }
+}
+
 impl Agent {
     pub fn cmd_help(&mut self, argv: &[String]) -> Result<String, String> {
         let doc = |k: &str| DOCS.iter().find(|d| d.0 == k).map(|d| d.1);
@@ -54,6 +65,7 @@ impl Agent {
     }
 
     pub fn cmd_fs(&mut self, argv: &[String]) -> Result<String, String> {
+        dir_args(argv)?;
         match argv[0].as_str() {
             "pwd" => cwd(),
             "cd" => {

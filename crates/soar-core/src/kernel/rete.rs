@@ -1280,6 +1280,7 @@ impl Kernel {
                 i
             }
             None => {
+                super::list::room(&mut self.nodes);
                 self.nodes.push(x);
                 (self.nodes.len() - 1) as u32
             }
@@ -1401,7 +1402,16 @@ impl Kernel {
         m.hash = hash;
         let mem = self.add_node(m);
         self.update_from_above(mem);
-        let pos = self.new_pos(mem, am, ts, hf);
+        self.new_pos(mem, am, ts, hf);
+        self.merge_mp(mem)
+    }
+
+    /// `merge_into_mp_node`: a memory node and its one join become one node.
+    fn merge_mp(&mut self, mem: u32) -> u32 {
+        let (parent, hash, pos) = {
+            let x = &self.nodes[mem as usize];
+            (x.parent, x.hash, x.children[0])
+        };
         let pn_l_unl = self.nodes[pos as usize].l_unl;
         // `pos` sits on the memory's linked list; the memory goes away.
         self.nodes[mem as usize].linked = Head::default();
@@ -1664,12 +1674,12 @@ impl Kernel {
     /// production record, NIL for the matcher checks).
     pub fn add_prod_node(&mut self, name: &str, conds: &[(Option<usize>, Cond)], prod: u32) -> u32 {
         let rcs: Vec<RC> = conds.iter().map(|c| to_rc(&c.1)).collect();
-        self.add_prod_node_rcs(name, conds.iter().map(|c| c.0).collect(), &rcs, prod)
+        let bottom = self.build(vec![], 1, 0, &rcs);
+        self.link_p_node(name, bottom, conds.iter().map(|c| c.0).collect(), prod)
     }
 
-    /// `add_prod_node` with the conditions already in the Rete's form.
-    pub fn add_prod_node_rcs(&mut self, name: &str, depths: Vec<Option<usize>>, rcs: &[RC], prod: u32) -> u32 {
-        let bottom = self.build(vec![], 1, 0, rcs);
+    /// A production's node under `bottom`, filled from above; its production's record.
+    pub fn link_p_node(&mut self, name: &str, bottom: u32, depths: Vec<Option<usize>>, prod: u32) -> u32 {
         let p = self.make_p_node(name, bottom, prod);
         let pi = self.nodes[p as usize].prod;
         self.pinfo[pi as usize].depths = depths_of(depths);
@@ -1715,8 +1725,7 @@ impl Kernel {
     }
 
     /// `excise_production_from_rete` from the production node down (its tokens go, then each
-    /// node left without children; split memory nodes are not merged back and alpha memories
-    /// stay).
+    /// node left without children).
     pub fn excise_p_node(&mut self, p: u32) {
         while self.nodes[p as usize].tokens.first != NIL {
             let t = self.nodes[p as usize].tokens.first;
@@ -1756,6 +1765,11 @@ impl Kernel {
             self.unlink_left(node);
         }
         self.free_node(node);
+        // (a memory node left with one join: they are one node again)
+        if split_bottom && self.nodes[parent as usize].children.len() == 1 {
+            self.merge_mp(parent);
+            return;
+        }
         if self.nodes[parent as usize].children.is_empty() {
             self.deallocate_node(parent);
         }

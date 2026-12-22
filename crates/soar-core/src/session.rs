@@ -62,8 +62,8 @@ pub fn smem_start(cfg: &SMemConfig, pm: &[Production], db: &DbDir) -> Result<(SM
     } else {
         fresh.clone()
     };
-    // (only the file's smem commands look at them)
-    let agent_syms: HashSet<Sym> = if cfg.ops.is_empty() {
+    // (only `smem --remove` looks at them)
+    let agent_syms: HashSet<Sym> = if !cfg.ops.iter().any(|o| matches!(o, SMemOp::Remove(..))) {
         HashSet::new()
     } else {
         config::symbol_order(&pm.iter().map(|p| p.to_soar()).collect::<Vec<_>>().join("\n")).into_iter().collect()

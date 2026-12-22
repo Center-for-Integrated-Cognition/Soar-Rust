@@ -118,7 +118,7 @@ impl Kernel {
             fn rv(v: &RhsV, root: &mut dyn FnMut(Sym)) {
                 match v {
                     RhsV::Sym(s) => root(*s),
-                    RhsV::Call(_, a) => a.iter().for_each(|x| rv(x, root)),
+                    RhsV::Call(c) => c.1.iter().for_each(|x| rv(x, root)),
                     _ => {}
                 }
             }

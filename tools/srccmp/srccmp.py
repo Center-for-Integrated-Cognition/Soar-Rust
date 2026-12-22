@@ -107,6 +107,36 @@ CASES = {
     'bad-setting-11': {'main.soar': ELAB + 'soar max-elaborations -3\n' + 'sp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n'},
     'bad-setting-12': {'main.soar': ELAB + 'soar max-goal-depth 5x\n' + 'sp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n'},
     'bad-setting-13': {'main.soar': ELAB + 'soar max-goal-depth x\n' + 'sp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n'},
+    'nested-error': {
+        'main.soar': ELAB + 'source sub/a.soar\nsp {never (state <s> ^done yes) --> (<s> ^never 1)}\n',
+        'sub/a.soar': 'sp {a (state <s> ^superstate nil) --> (<s> ^a 1)}\nsource b.soar\n',
+        'sub/b.soar': 'sp {b (state <s> ^superstate nil) --> (<s> ^b 1)}\nfoo bar\n',
+    },
+    'dup-names': {
+        'main.soar': ELAB + 'sp {q2 (state <x> ^operator <y>) --> (<x> ^done yes)}\nsp {q3 (state <x> ^operator <y>) --> (<x> ^done no)}\nsp {q4 (state <s> ^operator <o>) --> (<s> ^done no)}\nrun 1\n',
+    },
+    'dup-order': {
+        'main.soar': ELAB + 'sp {r (state <s> ^a <x> ^b <y>) (<x> ^c <y>) --> (<s> ^d <x>)}\nsp {r2 (state <t> ^b <v> ^a <u>) (<u> ^c <v>) --> (<t> ^d <u>)}\nsp {r3 (state <t> ^b <v> ^a <u>) (<u> ^c <v>) --> (<t> ^d <v>)}\n',
+    },
+    'replaced': {
+        'main.soar': ELAB + 'sp {q (state <s> ^operator <o>) --> (<s> ^done2 yes)}\nsp {q (state <s> ^operator <o>) --> (<s> ^done3 yes)}\nprint\nrun 1\n',
+    },
+    'gp-rules': {
+        'main.soar': ELAB + 'gp {g (state <s> ^done [yes no] ^superstate [nil <x>]) --> (<s> ^gp [1 2])}\nprint -f g*3\nprint\nexcise g*2\nrun 1\n',
+    },
+    'pushd-missing': {'main.soar': ELAB + 'pushd nodir\nsp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n'},
+    'popd-empty': {'main.soar': ELAB + 'popd\nsp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n'},
+    'pushd-no-arg': {'main.soar': ELAB + 'pushd\n'},
+    'pushd-dots': {
+        'main.soar': ELAB + 'pushd sub/../sub/.\nsource s.soar\npopd\nrun 1\nprint --filename s\n',
+        'sub/s.soar': 'sp {s (state <s> ^superstate nil) --> (<s> ^a 1)}\n',
+    },
+    'gp-error': {
+        'main.soar': ELAB + 'gp {g (state <s> ^done [yes]) --> (<s> ^gp 1)}\nsp {b (state <s> ^superstate nil) --> (<s> ^y 1)}\n',
+    },
+    'smem-ops': {
+        'main.soar': 'smem --enable\nsmem --add {(@1 ^name foo) (@2 ^name bar ^num 3)}\nsmem --remove {(@2 ^num 3)}\nsmem --print\nsmem --clear\nsmem --print\n' + ELAB,
+    },
     'no-run': {
         'main.soar': ELAB + 'echo plain\n',
     },
@@ -117,6 +147,8 @@ def strip_soar(t):
     ls = t.split('\n')
     i = next(k for k, l in enumerate(ls) if l.startswith('Sourcing input file'))
     t = '\n'.join(l for l in ls[i + 1:] if not l.startswith('Sourcing input file'))
+    # (its prompt shows when it reads the end of its input before it quits)
+    t = re.sub(r'\n+soar % \n*$', '\n', t)
     # (Soar's CLI ends each -s file's result with a newline of its own)
     return re.sub(r'\n\n(##### after\nTotal: 0 productions sourced\.\n)\n', r'\n\1', t)
 

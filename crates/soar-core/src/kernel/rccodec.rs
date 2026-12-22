@@ -17,8 +17,9 @@ pub struct Rcs {
 
 #[derive(Clone, Debug)]
 struct Packed {
-    bytes: Box<[u8]>,
-    strs: Box<[IStr]>,
+    // (shared by the rules of a file that are alike: `with_sharing`)
+    bytes: std::sync::Arc<[u8]>,
+    strs: std::sync::Arc<[IStr]>,
     n: u32,
     /// A number no other packing gets (the key of `RcCache`).
     key: u64,
@@ -117,7 +118,9 @@ impl Enc {
         }
     }
     fn s(&mut self, s: &IStr) {
-        let i = match self.strs.iter().position(|t| t == s) {
+        // (most are the parser's one copy of a text)
+        let at = s.as_str().as_ptr();
+        let i = match self.strs.iter().position(|t| t.as_str().as_ptr() == at).or_else(|| self.strs.iter().position(|t| t == s)) {
             Some(i) => i,
             None => {
                 self.strs.push(s.clone());
@@ -251,14 +254,61 @@ fn op_of(c: u8) -> RelOp {
     }
 }
 
+/// The parts of the rules packed while a file loads: each part is kept once.
+#[derive(Default)]
+struct Shared {
+    bytes: crate::kernel::fx::FxSet<std::sync::Arc<[u8]>>,
+    /// (by the addresses of the strings: the parser keeps one copy of each)
+    strs: crate::kernel::fx::FxMap<Box<[usize]>, std::sync::Arc<[IStr]>>,
+}
+
+thread_local! {
+    static SHARED: std::cell::RefCell<Option<Shared>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with the parts of packed rules shared.
+pub fn with_sharing<T>(f: impl FnOnce() -> T) -> T {
+    let was = SHARED.with(|t| t.borrow().is_some());
+    if !was {
+        SHARED.with(|t| *t.borrow_mut() = Some(Default::default()));
+    }
+    let r = f();
+    if !was {
+        SHARED.with(|t| *t.borrow_mut() = None);
+    }
+    r
+}
+
 fn pack(v: &[RC]) -> Packed {
-    let mut e = Enc { b: Vec::with_capacity(v.len() * 12), strs: vec![] };
+    let mut e = Enc { b: Vec::with_capacity(v.len() * 24), strs: Vec::with_capacity(32) };
     for r in v {
         e.rc(r);
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let key = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Packed { bytes: e.b.into_boxed_slice(), strs: e.strs.into_boxed_slice(), n: v.len() as u32, key }
+    let (bytes, strs) = SHARED.with(|t| {
+        let mut t = t.borrow_mut();
+        let Some(t) = t.as_mut() else { return (e.b.as_slice().into(), e.strs.as_slice().into()) };
+        let bytes = match t.bytes.get(e.b.as_slice()) {
+            Some(b) => b.clone(),
+            None => {
+                let b: std::sync::Arc<[u8]> = e.b.as_slice().into();
+                t.bytes.insert(b.clone());
+                b
+            }
+        };
+        let at: smallvec::SmallVec<[usize; 48]> = e.strs.iter().map(|s| s.as_str().as_ptr() as usize).collect();
+        let strs = match t.strs.get(&at[..]) {
+            Some(s) => s.clone(),
+            None => {
+                let s: std::sync::Arc<[IStr]> = e.strs.as_slice().into();
+                t.strs.insert(at.into_boxed_slice(), s.clone());
+                s
+            }
+        };
+        (bytes, strs)
+    });
+    Packed { bytes, strs, n: v.len() as u32, key }
 }
 
 // ---- decoding ----

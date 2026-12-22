@@ -929,20 +929,27 @@ pub mod reorder {
     /// `order` (as `order_ref`) on a compiled form: variables and constants numbered, each
     /// condition's equality terms, ranks and variables worked out once.
     pub fn order(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], roots: Vec<IStr>, bound: Vec<IStr>, rest: Vec<Item>, acc: Vec<Item>) -> Vec<Item> {
+        order_noting(rank, multi, roots, bound, rest, acc, &mut Vec::new())
+    }
+
+    /// `order`, noting in `asked` each comparison of two conditions' ranks it made (by their
+    /// places in `rest`) and whether the first was less: all that the order takes from the
+    /// ranks. (Only for `rest` of up to `FLAT_MAX` conditions.)
+    pub fn order_noting(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], roots: Vec<IStr>, bound: Vec<IStr>, rest: Vec<Item>, acc: Vec<Item>, asked: &mut Vec<(u16, u16, bool)>) -> Vec<Item> {
         if { static F: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *F.get_or_init(|| std::env::var_os("KORDCHK").is_some()) } {
             let a = order_ref(rank, multi, roots.clone(), bound.clone(), rest.clone(), acc.clone());
-            let b = order_fast(rank, multi, roots, bound, rest, acc);
+            let b = order_fast(rank, multi, roots, bound, rest, acc, asked);
             assert_eq!(a, b, "condition order differs from the specification's");
             return b;
         }
-        order_fast(rank, multi, roots, bound, rest, acc)
+        order_fast(rank, multi, roots, bound, rest, acc, asked)
     }
 
     const KC: u32 = 0x8000_0000;
     type V2 = smallvec::SmallVec<[u32; 2]>;
     type V4 = smallvec::SmallVec<[u32; 4]>;
     /// `order_fast` keeps cost buckets only for rules with more conditions than this.
-    const FLAT_MAX: usize = 48;
+    pub const FLAT_MAX: usize = 48;
 
     struct CItem {
         pos: bool,
@@ -1053,7 +1060,7 @@ pub mod reorder {
     }
 
     /// The first equality test's symbol, if a constant.
-    fn eq_const(t: &Test) -> Option<&Sym> {
+    pub fn eq_const(t: &Test) -> Option<&Sym> {
         t.iter().find_map(|st| match st {
             STest::Var(_) => Some(None),
             STest::Const(c) => Some(Some(c)),
@@ -1061,7 +1068,7 @@ pub mod reorder {
         }).flatten()
     }
 
-    fn order_fast(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], roots: Vec<IStr>, bound: Vec<IStr>, rest: Vec<Item>, acc: Vec<Item>) -> Vec<Item> {
+    fn order_fast(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], roots: Vec<IStr>, bound: Vec<IStr>, rest: Vec<Item>, acc: Vec<Item>, asked: &mut Vec<(u16, u16, bool)>) -> Vec<Item> {
         let mut cx = Ctx { vars: Default::default(), consts: Default::default(), at: Default::default(), few: Vec::with_capacity(48), cfew: Vec::new() };
         let dummy = cx.var("");
         let items: Vec<CItem> = rest
@@ -1186,8 +1193,11 @@ pub mod reorder {
                 if cov(&c.cov[2]) { r } else { r * 8 }
             }
         };
-        let greater = |a: &CItem, b: &CItem| -> bool {
-            a.pos && b.pos && (a.rank_attr < b.rank_attr || (a.rank_attr == b.rank_attr && a.rank_val < b.rank_val))
+        // (whether condition a's canonical ranks are less than b's: Soar takes the greater)
+        let mut less = |a: usize, b: usize| -> bool {
+            let r = (items[a].rank_attr, items[a].rank_val) < (items[b].rank_attr, items[b].rank_val);
+            asked.push((a as u16, b as u16, r));
+            r
         };
         // (`has_multiple_same_attr_conds`: the remaining positive conditions of each
         // (identifier, attribute) pair are counted, not scanned)
@@ -1369,7 +1379,7 @@ pub mod reorder {
                 // greatest canonical rank)
                 match ties.iter().rev().find(|&&x| !items[x].pos) {
                     Some(&x) => x,
-                    None => *ties.iter().max_by_key(|&&x| (items[x].rank_attr, items[x].rank_val, x)).unwrap(),
+                    None => ties.iter().copied().reduce(|m, x| if less(x, m) { m } else { x }).unwrap(),
                 }
             } else {
                 set.clear();
@@ -1442,7 +1452,7 @@ pub mod reorder {
                                 let use_age = same_attr_many(&gcount, me) || same_attr_many(&gcount, bk);
                                 let an = if use_age { bind_age(&blist, cj) } else { 0 };
                                 let ao = if use_age { bind_age(&blist, cb) } else { 0 };
-                                an < ao || (an == ao && greater(cb, cj))
+                                an < ao || (an == ao && less(bk, me))
                             } {
                                 Some((me, c))
                             } else {
@@ -1797,7 +1807,347 @@ pub fn soar_cond_order(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], cs: 
 }
 
 /// `soarCondOrder`, taking the conditions.
-pub fn soar_cond_order_owned(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], mut cs: Vec<Cond>) -> Vec<(Option<usize>, Cond)> {
+pub fn soar_cond_order_owned(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], cs: Vec<Cond>) -> Vec<(Option<usize>, Cond)> {
+    // (a file's rules are often alike but for their names and constants: `gp` makes thousands
+    // from one text. The order depends only on a rule's shape, so while a file loads each
+    // shape is ordered once)
+    shapes::order(rank, multi, cs)
+}
+
+/// The orders already found for rules' shapes, while a file loads.
+pub mod shapes {
+    use super::*;
+    use crate::kernel::fx::FxMap;
+    use smallvec::SmallVec;
+
+    type Key = SmallVec<[u32; 192]>;
+
+    /// (a file whose rules keep taking new orders gains nothing from more)
+    const MOST: usize = 4096;
+
+    /// The orders of one shape. What an order takes from the constants' ranks is a series of
+    /// comparisons, each settled by those before it: they form a tree, walked from its root.
+    #[derive(Default)]
+    struct Orders(Vec<Node>);
+
+    enum Node {
+        /// Whether condition .0's ranks are less than .1's: the node to go to if not, and if
+        /// so (0: not met yet).
+        Ask(u16, u16, [u32; 2]),
+        /// For each condition of the order, its place among the positive ones (or for others
+        /// among all), and its tests in codes if they moved.
+        Order(Box<[u32]>),
+    }
+
+    #[derive(Default)]
+    struct Seen {
+        shapes: FxMap<Box<[u32]>, Orders>,
+        orders: usize,
+    }
+
+    thread_local! {
+        static SEEN: std::cell::RefCell<Option<Seen>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Run `f` with shapes remembered.
+    pub fn with_shapes<T>(f: impl FnOnce() -> T) -> T {
+        let was = SEEN.with(|t| t.borrow().is_some());
+        if !was {
+            SEEN.with(|t| *t.borrow_mut() = Some(Default::default()));
+        }
+        let r = f();
+        if !was {
+            SEEN.with(|t| *t.borrow_mut() = None);
+        }
+        r
+    }
+
+    const RELS: [RelOp; 7] = [RelOp::Ne, RelOp::SameType, RelOp::Lt, RelOp::Le, RelOp::Ge, RelOp::Gt, RelOp::ConstMatch];
+    // (a code's kind, over the number of what it names)
+    const VAR: u32 = 1 << 28;
+    const CONST: u32 = 2 << 28;
+    const REL: u32 = 3 << 28;
+    const LTI_REL: u32 = 4 << 28;
+    const DISJ: u32 = 5 << 28;
+    const LTI: u32 = 6 << 28;
+    const END: u32 = 7 << 28;
+    const COND: u32 = 8 << 28;
+    const MULTI: u32 = 9 << 28;
+    /// (in an order: an equality test the condition had, by its place in the field)
+    const OWN: u32 = 10 << 28;
+    const KIND: u32 = 15 << 28;
+    /// (in a relation's code: its referent is a constant)
+    const REF_CONST: u32 = 1 << 20;
+    const NUM: u32 = (1 << 20) - 1;
+    /// (in an order: a positive condition; one whose tests moved)
+    const POS: u32 = 1 << 20;
+    const MOVED: u32 = 1 << 21;
+
+    fn is_eq(st: &STest) -> bool {
+        matches!(st, STest::Var(_) | STest::Const(_))
+    }
+
+    /// The variables, constants and disjunctions of a rule, numbered as they come.
+    #[derive(Default)]
+    struct Names<'a> {
+        vars: SmallVec<[&'a IStr; 32]>,
+        consts: SmallVec<[&'a Sym; 16]>,
+        disj: SmallVec<[&'a Vec<Sym>; 4]>,
+        /// Whether some test is not an equality test.
+        rels: bool,
+        /// Names not met before are an error.
+        closed: bool,
+    }
+
+    impl<'a> Names<'a> {
+        fn number<T: ?Sized>(l: &mut SmallVec<impl smallvec::Array<Item = &'a T>>, x: &'a T, closed: bool, same: impl Fn(&T, &T) -> bool) -> Option<u32> {
+            if let Some(i) = l.iter().position(|y| same(y, x)) {
+                return Some(i as u32);
+            }
+            if closed {
+                return None;
+            }
+            l.push(x);
+            Some(l.len() as u32 - 1)
+        }
+        fn var(&mut self, v: &'a IStr) -> Option<u32> {
+            if v.is_empty() || reorder::is_dummy_var(v) {
+                return None;
+            }
+            Self::number(&mut self.vars, v, self.closed, |x, y| crate::sym::str_eq(x, y))
+        }
+        fn konst(&mut self, y: &'a Sym) -> Option<u32> {
+            Self::number(&mut self.consts, y, self.closed, |x, y| match (x, y) {
+                (Sym::Str(a), Sym::Str(b)) => crate::sym::str_eq(a, b),
+                (a, b) => a == b,
+            })
+        }
+        fn term(&mut self, t: &'a Term) -> Option<u32> {
+            match t {
+                Term::Var(v) => self.var(v),
+                Term::Sym(y) => Some(REF_CONST | self.konst(y)?),
+            }
+        }
+        fn test(&mut self, st: &'a STest) -> Option<u32> {
+            Some(match st {
+                STest::Var(v) => VAR | self.var(v)?,
+                STest::Const(y) => CONST | self.konst(y)?,
+                STest::Rel(r, t) => REL | (RELS.iter().position(|x| x == r)? as u32) << 24 | self.term(t)?,
+                STest::LtiRel(b, t) => LTI_REL | (*b as u32) << 24 | self.term(t)?,
+                STest::Disj(d) => DISJ | Self::number(&mut self.disj, d, self.closed, |x, y| x == y)?,
+                STest::Lti(b) => LTI | *b as u32,
+            })
+        }
+        /// A code's test (`own`: the field's equality tests).
+        fn made(&self, c: u32, own: &Test) -> STest {
+            let n = (c & NUM) as usize;
+            let term = || if c & REF_CONST != 0 { Term::Sym(self.consts[n].clone()) } else { Term::Var(self.vars[n].clone()) };
+            match c & KIND {
+                OWN => own[n].clone(),
+                REL => STest::Rel(RELS[(c >> 24 & 15) as usize], term()),
+                LTI_REL => STest::LtiRel(c >> 24 & 1 != 0, term()),
+                DISJ => STest::Disj(self.disj[n].clone()),
+                _ => STest::Lti(n != 0),
+            }
+        }
+    }
+
+    /// All that the order of a rule's conditions and the places of their tests depend on but
+    /// for the ranks: its tests with their variables and constants numbered, and its
+    /// attributes' declared values. None for a rule not worth it.
+    fn shape<'a>(multi: &[(String, u64)], cs: &'a [Cond]) -> Option<(Key, Names<'a>)> {
+        if cs.len() > reorder::FLAT_MAX {
+            return None;
+        }
+        let mut nm = Names::default();
+        // (which values' constants are the same matters only where a test goes with one)
+        let mut same_vals = false;
+        for c in cs {
+            if let Cond::Pos(p) = c {
+                for t in [&p.id, &p.attr, &p.val] {
+                    if !t.iter().all(is_eq) {
+                        nm.rels = true;
+                        same_vals |= t.iter().any(|st| matches!(st, STest::Const(_) | STest::Rel(_, Term::Sym(_)) | STest::LtiRel(_, Term::Sym(_))));
+                    }
+                }
+            }
+        }
+        let mut key = Key::new();
+        key.push(reorder::value_order() as u32);
+        for c in cs {
+            let Cond::Pos(p) = c else {
+                // (of the others, only which variables they use matters)
+                key.push(COND);
+                for q in c.pats() {
+                    for v in fields(q).filter_map(stest_eq_vars).chain(fields(q).filter_map(stest_use_vars)) {
+                        key.push(nm.var(v)?);
+                    }
+                }
+                continue;
+            };
+            key.push(COND | 1 | (p.goal as u32) << 1 | (p.acc as u32) << 2);
+            for (f, t) in [&p.id, &p.attr, &p.val].into_iter().enumerate() {
+                for st in t {
+                    key.push(match st {
+                        STest::Const(_) if f == 2 && !same_vals => CONST | NUM,
+                        st => nm.test(st)?,
+                    });
+                }
+                key.push(END);
+            }
+            for st in &p.attr {
+                if let STest::Const(y) = st {
+                    key.push(match y {
+                        Sym::Str(a) => MULTI | al_get(multi, a).copied().unwrap_or(1).min(NUM as u64) as u32,
+                        _ => MULTI | 1 << 20,
+                    });
+                }
+            }
+        }
+        Some((key, nm))
+    }
+
+    /// An order found, as `Orders` keeps it: for the conditions `was`, if not all of their
+    /// tests stayed. None if it can't be: a condition was lost, two disjunctions became one,
+    /// or a variable is not one of the rule's (a stand-in of the ordering's).
+    fn order_code<'a>(nm: Names<'a>, was: &[Cond], places: &[(bool, usize)], out: &'a [(Option<usize>, Cond)]) -> Option<Box<[u32]>> {
+        if places.len() != out.len() {
+            return None;
+        }
+        let mut nm = Names { closed: true, ..nm };
+        let pos: Vec<&Pat> = was.iter().filter_map(|c| if let Cond::Pos(p) = c { Some(p) } else { None }).collect();
+        let disj = |p: &Pat| fields(p).filter(|st| matches!(st, STest::Disj(_))).count();
+        let mut ds = pos.iter().map(|p| disj(p)).sum::<usize>();
+        let mut seq: Vec<u32> = Vec::with_capacity(places.len());
+        for (&(is_pos, k), (_, c)) in places.iter().zip(out) {
+            match (c, pos.get(k)) {
+                (Cond::Pos(p), Some(q)) => {
+                    ds = ds.checked_sub(disj(p))?;
+                    if q.id == p.id && q.attr == p.attr && q.val == p.val {
+                        seq.push(POS | k as u32);
+                        continue;
+                    }
+                    seq.push(POS | MOVED | k as u32);
+                    for (t, own) in [(&p.id, &q.id), (&p.attr, &q.attr), (&p.val, &q.val)] {
+                        for st in t {
+                            seq.push(if is_eq(st) { OWN | own.iter().position(|x| x == st)? as u32 } else { nm.test(st)? });
+                        }
+                        seq.push(END);
+                    }
+                }
+                _ => seq.push(if is_pos { POS } else { 0 } | k as u32),
+            }
+        }
+        (ds == 0).then(|| seq.into_boxed_slice())
+    }
+
+    impl Orders {
+        /// The order whose comparisons hold (`less`).
+        fn find(&self, less: impl Fn(u16, u16) -> bool) -> Option<&[u32]> {
+            let mut at = 0;
+            loop {
+                match self.0.get(at)? {
+                    Node::Order(o) => return Some(o),
+                    Node::Ask(a, b, next) => match next[less(*a, *b) as usize] {
+                        0 => return None,
+                        n => at = n as usize,
+                    },
+                }
+            }
+        }
+        /// Keep an order with the comparisons it asked.
+        fn keep(&mut self, asked: &[(u16, u16, bool)], order: Box<[u32]>) {
+            let mut at = 0;
+            for (i, &(_, _, r)) in asked.iter().enumerate() {
+                if at == self.0.len() {
+                    self.0.push(Node::Ask(asked[i].0, asked[i].1, [0, 0]));
+                }
+                let n = self.0.len() as u32;
+                let Node::Ask(_, _, next) = &mut self.0[at] else { return };
+                if next[r as usize] == 0 {
+                    next[r as usize] = n;
+                }
+                at = next[r as usize] as usize;
+            }
+            if at == self.0.len() {
+                self.0.push(Node::Order(order));
+            }
+        }
+    }
+
+    /// The ranks two conditions are compared by.
+    fn ranks(rank: &dyn Fn(&Sym) -> u64, c: &Cond) -> (u64, u64) {
+        let r = |t: &Test| reorder::eq_const(t).map_or(0, rank);
+        match c {
+            Cond::Pos(p) => (r(&p.attr), r(&p.val)),
+            _ => (0, 0),
+        }
+    }
+
+    pub(super) fn order(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], mut cs: Vec<Cond>) -> Vec<(Option<usize>, Cond)> {
+        let mut asked = Vec::new();
+        if !SEEN.with(|t| t.borrow().is_some()) {
+            return order_conds(rank, multi, cs, &mut asked).1;
+        }
+        let Some((key, nm)) = shape(multi, &cs) else {
+            return order_conds(rank, multi, cs, &mut asked).1;
+        };
+        let at: SmallVec<[u16; 48]> = (0..cs.len()).filter(|&i| matches!(cs[i], Cond::Pos(_))).map(|i| i as u16).collect();
+        let found = SEEN.with(|t| {
+            let t = t.borrow();
+            let less = |a: u16, b: u16| ranks(rank, &cs[a as usize]) < ranks(rank, &cs[b as usize]);
+            let seq = t.as_ref()?.shapes.get(&key[..])?.find(less)?;
+            // (first the conditions whose tests moved, made from the rule's names)
+            let mut places: SmallVec<[(bool, usize); 48]> = Default::default();
+            let mut moved: SmallVec<[(usize, [Test; 3]); 8]> = Default::default();
+            let mut it = seq.iter();
+            while let Some(&c) = it.next() {
+                let k = (c & NUM) as usize;
+                if c & MOVED != 0 {
+                    let Cond::Pos(p) = &cs[at[k] as usize] else { return None };
+                    let mut f = |own: &Test| it.by_ref().take_while(|c| **c != END).map(|c| nm.made(*c, own)).collect::<Test>();
+                    moved.push((places.len(), [f(&p.id), f(&p.attr), f(&p.val)]));
+                }
+                places.push((c & POS != 0, k));
+            }
+            Some((places, moved))
+        });
+        let rels = nm.rels;
+        drop(nm);
+        if let Some((places, moved)) = found {
+            let mut out = Vec::with_capacity(places.len());
+            let mut moved = moved.into_iter().peekable();
+            for (n, &(pos, k)) in places.iter().enumerate() {
+                let i = if pos { at[k] as usize } else { k };
+                let mut c = std::mem::replace(&mut cs[i], Cond::Neg(Vec::new()));
+                if let (Cond::Pos(p), Some((_, [id, attr, val]))) = (&mut c, moved.next_if(|m| m.0 == n)) {
+                    (p.id, p.attr, p.val) = (id, attr, val);
+                }
+                out.push((pos.then_some(k), c));
+            }
+            return out;
+        }
+        let was = if rels { cs.clone() } else { Vec::new() };
+        let (places, out) = order_conds(rank, multi, cs, &mut asked);
+        let names = if rels { shape(multi, &was).map(|x| x.1).unwrap_or_default() } else { Names::default() };
+        if let Some(code) = order_code(names, &was, &places, &out) {
+            SEEN.with(|t| {
+                if let Some(m) = t.borrow_mut().as_mut() {
+                    if m.orders < MOST {
+                        m.orders += 1;
+                        m.shapes.entry(key.into_boxed_slice()).or_default().keep(&asked, code);
+                    }
+                }
+            });
+        }
+        out
+    }
+}
+
+/// `soar_cond_order_owned` worked out: the order as positions (among the positive
+/// conditions, or for others among all), and the conditions in it.
+#[allow(clippy::type_complexity)]
+fn order_conds(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)], mut cs: Vec<Cond>, asked: &mut Vec<(u16, u16, bool)>) -> (Vec<(bool, usize)>, Vec<(Option<usize>, Cond)>) {
     use reorder::*;
     // (the positive patterns move out; `build_items_owned` reads only the others)
     let pos: Vec<(usize, Pat)> = cs
@@ -1823,7 +2173,7 @@ pub fn soar_cond_order_owned(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)]
     };
     let pos_vars: Vec<IStr> = simp.iter().flat_map(|(_, p)| eq_vars(p)).collect();
     let items = build_items_owned(simp, &pos_vars, &cs);
-    let ordered = order(rank, multi, roots, vec![], items, vec![]);
+    let ordered = order_noting(rank, multi, roots, vec![], items, vec![], asked);
     // (the order as positions; the positive patterns move on to `restore`)
     let mut seq: Vec<(bool, usize)> = Vec::with_capacity(ordered.len());
     let mut ps: Vec<(usize, Pat)> = Vec::new();
@@ -1846,15 +2196,17 @@ pub fn soar_cond_order_owned(rank: &dyn Fn(&Sym) -> u64, multi: &[(String, u64)]
             by_ix[i] = Some(p);
         }
     }
-    seq.into_iter()
-        .filter_map(|(is_pos, k)| {
+    let out = seq
+        .iter()
+        .filter_map(|&(is_pos, k)| {
             if is_pos {
                 by_ix.get_mut(k).and_then(|x| x.take()).map(|p| (Some(k), Cond::Pos(p)))
             } else {
                 cs.get_mut(k).map(|c| (None, std::mem::replace(c, Cond::Neg(vec![]))))
             }
         })
-        .collect()
+        .collect();
+    (seq, out)
 }
 
 /// `soarOrder`.
@@ -1882,6 +2234,9 @@ fn rete_merges(p: &Pat, q: &Pat) -> bool {
 
 /// `reteConds`, taking the conditions.
 pub fn rete_conds_owned(cs: Vec<Cond>) -> Vec<Cond> {
+    if !cs.windows(2).any(|w| matches!(w, [Cond::Pos(p), Cond::Pos(q)] if rete_merges(p, q))) {
+        return cs;
+    }
     let mut out = Vec::with_capacity(cs.len());
     let mut it = cs.into_iter().peekable();
     while let Some(c) = it.next() {
