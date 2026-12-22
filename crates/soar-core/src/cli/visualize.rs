@@ -4,7 +4,8 @@
 //!
 //! The files are Soar 9.6.6's, but for some slips there that keep GraphViz from drawing its
 //! graphs, or draw them wrong: its `<FONTCOLOR=` is `<FONT COLOR=` here, an action's preference is
-//! inside its table cell, and with `rule-format name` the learned rule's node has the name
+//! inside its table cell, an arrow's end at a condition whose identifier has several tests is at
+//! that cell, and with `rule-format name` the learned rule's node has the name
 //! its edges use. A constant's node (`memory-format node`) has a `#` before its number, without
 //! which `1` and `12` could share a name. Text is also escaped where a symbol's name would break the file.
 
@@ -617,7 +618,7 @@ mod rules {
         let eq = ids.iter().flatten().find(|p| p.ty == crate::kernel::chunk::TT::Eq);
         let col = eq.map_or(0, |p| if p.id == 0 { 0 } else { color_id(v, p.id, p.own) });
         let col = v.color_of(col);
-        let mut g = format!("\n                {}{}", cell_start(sup, &col, (f == 0).then_some(('c', c.id, 'r'))), TABLE);
+        let mut g = format!("\n                {}{}", cell_start(sup, &col, (f == 0).then_some(('c', c.id, 'l'))), TABLE);
         for (i, t) in parts.iter().enumerate() {
             let p = if ids.len() > 1 && i < ids.len() {
                 ids[i]

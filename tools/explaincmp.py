@@ -48,6 +48,7 @@ def graph(c, s):
     s = s.replace('<FONTCOLOR', '<FONT COLOR')
     s = re.sub(r'</TD>( (?:[+\-!~=]|&[lg]t;)) </TR>', r'\1</TD> </TR>', s)
     s = re.sub(r'</TD>([+\-!~=]|&[lg]t;)<TD', r' \1</TD><TD', s)
+    s = re.sub(r'(PORT="c_\d+_)r("> <TABLE)', r'\1l\2', s)
     if 'shape = "box" style = "rounded"' in s:
         s = re.sub(r'-> chunk(\d+)\[', r'-> rule\1[', s)
     if c.startswith('visualize epmem'): return sorted(re.sub(r'\b(ID|C)_\d+', r'\1', s).split('\n'))

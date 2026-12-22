@@ -107,6 +107,8 @@ pub struct Agent {
     /// Column stops of the explainer's and chunker's output (`m_column_indent`: a command
     /// keeps the ones it does not set).
     pub(crate) stops: [usize; 10],
+    /// The files rules were sourced from (`PmRule::file`).
+    pub(crate) src_files: Vec<std::sync::Arc<str>>,
     /// `visualize`'s settings.
     pub(crate) viz: visualize::Viz,
     /// `preferences`' source detail for this call (`print_preference_and_source`).
@@ -361,6 +363,7 @@ impl Agent {
             col: 17,
             stops: [0; 10],
             viz: Default::default(),
+            src_files: vec![],
             pref_src: None,
             timer_kernel: 0.0,
             timer_total: 0.0,
@@ -1553,6 +1556,8 @@ pub struct PmRule {
     pub body: u128,
     /// A Soar-RL rule: one numeric-indifferent preference action.
     pub rl: bool,
+    /// The file it was sourced from (`Agent::src_files`, counted from 1; 0: none).
+    pub file: u32,
 }
 
 impl PmRule {
@@ -1570,7 +1575,7 @@ impl PmRule {
             p.lits = Vec::new();
         }
         let name = std::mem::take(&mut p.name);
-        PmRule { name, template: p.template, chunk: p.chunk, head: p, lazy, body, rl }
+        PmRule { name, template: p.template, chunk: p.chunk, head: p, lazy, body, rl, file: 0 }
     }
     /// What the duplicate check of sourcing needs of it.
     pub fn info(&self) -> crate::parse::SrcInfo {

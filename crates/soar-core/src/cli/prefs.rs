@@ -129,18 +129,30 @@ impl Agent {
     }
 
     pub fn cmd_preferences(&mut self, argv: &[String]) -> Result<String, String> {
-        let mut args = vec![];
+        const OPTS: [super::opts::Opt; 9] = [
+            ('0', "none", 0),
+            ('n', "names", 0),
+            ('1', "names", 0),
+            ('N', "names", 0),
+            ('2', "timetags", 0),
+            ('t', "timetags", 0),
+            ('3', "wmes", 0),
+            ('w', "wmes", 0),
+            ('o', "object", 0),
+        ];
+        let (opts, args) = super::opts::process_options(argv, &OPTS)?;
         let mut src: Option<u8> = None;
-        for a in &argv[1..] {
-            match a.as_str() {
-                "-0" | "--none" => src = None,
-                "-1" | "-n" | "-N" | "--names" => src = Some(0),
-                "-2" | "-t" | "--timetags" => src = Some(1),
-                "-3" | "-w" | "--wmes" => src = Some(2),
-                x if x.starts_with('-') => return Err(format!("Warning: 'preferences {}' is not yet implemented in {}.\n", x, crate::PRODUCT)),
-                _ => args.push(a.clone()),
+        let mut object = false;
+        for (c, _) in opts {
+            match c {
+                '0' => src = None,
+                '1' | 'n' | 'N' => src = Some(0),
+                '2' | 't' => src = Some(1),
+                '3' | 'w' => src = Some(2),
+                _ => object = true,
             }
         }
+        const FAILED: &str = "An Error occured trying to print the prefs.";
         if args.len() > 2 {
             return Err("Syntax: preferences [options] [identifier [attribute]]".into());
         }
@@ -154,11 +166,16 @@ impl Agent {
         };
         let Some(id) = id.map(|g| self.k.gsym(g)).filter(|s| *s != NIL) else {
             self.print(&format!("Could not find the id '{}'\n", sz_id));
-            return Ok(String::new());
+            return Err(FAILED.into());
         };
         let sz_attr = args.get(1).cloned().unwrap_or_else(|| "operator".into());
         let goal = self.k.isa_goal(id);
         let mut o = String::new();
+        if object {
+            self.prefs_of_object(id, &mut o);
+            self.print(&o);
+            return Ok(String::new());
+        }
         if !goal && sz_attr == "operator" {
             // the preferences of the elements whose value is the identifier
             let mut w = self.k.all_wmes.first;
@@ -203,6 +220,7 @@ impl Agent {
                 self.print("  This is probably an io- or arch-wme and does not have preferences\n");
             } else {
                 self.print(&format!("Could not find prefs for the id,attribute pair: {} {}\n", sz_id, sz_attr));
+                return Err(FAILED.into());
             }
             return Ok(String::new());
         }
@@ -232,6 +250,43 @@ impl Agent {
         }
         self.print(&o);
         Ok(String::new())
+    }
+
+    /// `preferences --object`: the preferences of each of an identifier's slots, and its
+    /// elements that have none.
+    fn prefs_of_object(&self, id: KSym, o: &mut String) {
+        let name = |y: KSym| self.k.sname(&self.k.ssym(y));
+        for s in self.k.id_slots(id) {
+            let sl = self.k.slots.get(s);
+            let op = sl.attr == self.k.pre.operator;
+            let context = op && self.k.isa_goal(id);
+            if op {
+                o.push_str(&format!("Preferences for {} ^{}:", name(id), name(sl.attr)));
+            } else {
+                o.push_str(&format!("Support for {} ^{}:\n", name(id), name(sl.attr)));
+            }
+            for i in 0..NUM_PREF_TYPES {
+                let mut p = sl.prefs[i].first;
+                if p != NIL && context {
+                    o.push_str(&format!("\n{}s:\n", KINDS[i].0));
+                }
+                while p != NIL {
+                    o.push_str(&self.pref_line(p, None));
+                    p = self.k.prefs.get(p).tlink.next;
+                }
+            }
+        }
+        let d = self.k.idd(id);
+        for (list, what) in [(&d.impasse_wmes, "Arch-created"), (&d.input_wmes, "Input (IO)")] {
+            let ws = self.k.wl_vec(list);
+            if !ws.is_empty() {
+                o.push_str(&format!("{} wmes for {} :\n", what, name(id)));
+            }
+            for w in ws {
+                o.push_str(&self.wme_internal(&self.k.view_wme(w)));
+                o.push('\n');
+            }
+        }
     }
 
     /// `exploration_probability_according_to_policy` (which first stores each candidate's
