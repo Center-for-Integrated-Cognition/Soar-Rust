@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
 SEEDS = int(sys.argv[1]) if len(sys.argv) > 1 else 20
 N = 1000
-TASKS = ["sum", "chance", "nested", "imagine", "doors"]
+TASKS = ["sum", "pay", "chance", "nested", "imagine", "doors"]
 PAY = {("0", "a"): 0, ("0", "b"): 0.4, ("1", "a"): 0.3, ("1", "b"): 0}
 
 
@@ -22,8 +22,8 @@ def run(job):
         "sp {stop (state <s> ^superstate nil ^trial %d) --> (halt)}" % N,
         f"decide srand {seed}", "trace 0", "chunk always", f"chunk allow-uncertain-operators {mode}",
         "decide confidence impasse on" if mode == "confident" and task == "imagine" else "",
-        "rl -s learning on" if task == "imagine" else "", "rl -s decay-mode exp", "rl -s temporal-extension off", "rl -s discount-rate 0",
-        "decide indifferent-selection --epsilon-greedy", "run 60000", "print --chunks -f", "stats", "quit", ""])
+        "rl -s learning on" if task in ("imagine", "pay") else "", "rl -s decay-mode exp", "rl -s temporal-extension off", "rl -s discount-rate 0",
+        "decide indifferent-selection --epsilon-greedy", "run 60000", "print --chunks -f", "decide confidence", "stats", "quit", ""])
     out = subprocess.run([SOAR], input=text, capture_output=True, text=True, timeout=300).stdout
     tr = [l.split()[1:] for l in out.splitlines() if re.match(r"T \d", l)]
     picked = collections.Counter(t[-1] for t in tr)
@@ -31,10 +31,14 @@ def run(job):
     x = {"trials": len(tr), "decisions": int(re.search(r"(\d+) decisions", out).group(1)), "chunks": len(ch)}
     if top == "sum":
         x["totals"] = sum("^total" in c for c in ch)
-        x["hands"] = sum("^hand" in c for c in ch)
+        x["hand fixed"] = sum(bool(re.search(r"\^hand (left|right|hit|miss)\)", c)) for c in ch if "^choice" not in c) if "competing" not in out or not re.search(r"[1-9]\d* \(competing", out) else 0
+        x["hands compete"] = int(re.search(r"(\d+) \(competing", out).group(1))
         x["wrong"] = sum(int(t[1]) + int(t[2]) != int(t[3]) for t in tr)
     if top == "imagine":
         x["regret"] = sum(PAY.get((t[1], t[2]), 0) for t in tr) / max(1, len(tr))
+    if task == "pay":
+        x["regret"] = sum(0.4 for t in tr if t[-1] == "left") / len(tr)
+        x["regret, last half"] = sum(0.4 for t in tr[len(tr) // 2:] if t[-1] == "left") / (len(tr) - len(tr) // 2)
     if task != "imagine" and tr:
         x["commonest pick"] = picked.most_common(1)[0][1] / len(tr)
     return task, mode, x

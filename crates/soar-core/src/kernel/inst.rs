@@ -348,6 +348,7 @@ impl Kernel {
                 let r = &mut self.prods[pi as usize].rl;
                 r.rule = true;
                 r.efr = efr;
+                self.conf_from_text(p, pi);
             }
         }
     }

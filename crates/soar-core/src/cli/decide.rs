@@ -245,7 +245,7 @@ impl Agent {
 
     /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
-        const USE: &str = "Syntax: decide confidence [impasse on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
+        const USE: &str = "Syntax: decide confidence [impasse on|off | evidence on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
         if a == ["rules"] {
             let c = &self.k.conf;
             let mut o = String::new();
@@ -264,6 +264,8 @@ impl Agent {
                     k.conf.impasse = true;
                 }
                 ("impasse", "off", _) => k.conf.impasse = false,
+                ("evidence", "on", _) => k.conf.plain = false,
+                ("evidence", "off", _) => k.conf.plain = true,
                 ("margin", _, Some(x)) => k.conf.margin = x,
                 ("z", _, Some(x)) => k.conf.z = x,
                 ("variance", _, Some(x)) => k.conf.variance = x,
@@ -280,7 +282,7 @@ impl Agent {
         let c = &self.k.conf;
         let [made, better, equal, out] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference)\nNumeric results that updated a chunk: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
             g6(c.margin),
             g6(c.z),
@@ -288,6 +290,7 @@ impl Agent {
             c.budget,
             g6(c.max_error),
             c.agree,
+            if c.plain { "off" } else { "on" },
             self.chunk_param_value("allow-uncertain-operators"),
             made,
             better,
@@ -297,6 +300,8 @@ impl Agent {
             c.picks.stats[0],
             c.picks.stats[1],
             c.picks.stats[3],
+            c.picks.lifts[0],
+            c.picks.lifts[1],
             c.picks.stats[2]
         ))
     }

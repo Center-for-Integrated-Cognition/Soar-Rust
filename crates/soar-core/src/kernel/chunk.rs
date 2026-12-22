@@ -2564,6 +2564,13 @@ impl Kernel {
                     self.conf.picks.stats[0] += 1;
                     built = Some((p, o));
                 }
+                Err(None) => {
+                    self.pick_lift(mg, inst, &p, &conds, &acts, &uncertain);
+                    self.conf.refused += 1;
+                    chunk = false;
+                    reverted = true;
+                    name = self.generate_name_for_new_rule(false, inst);
+                }
                 Err(other) => {
                     if let Some(rival) = other {
                         let var = match rival {
@@ -2859,6 +2866,13 @@ impl Kernel {
             RhsV::Call(c) => RVal::Call(c.0.clone(), c.1.iter().map(|x| self.rhsv_rval(x)).collect()),
             _ => RVal::Var("v*".into()),
         }
+    }
+
+    /// A result's action in a rule.
+    pub(super) fn ebc_action(&self, a: &(u8, [Option<ERhs>; 4])) -> Option<Action> {
+        let v = |k: usize| a.1[k].as_ref().map(|x| self.erhs_rval(x));
+        let Some(RVal::Var(id)) = v(0) else { return None };
+        self.rule_action(id, v(1)?, v(2)?, v(3), a.0)
     }
 
     /// A preference of a learned rule as an action (None: a preference it cannot have).
@@ -3231,6 +3245,7 @@ impl Kernel {
             0 => {
                 // a duplicate
                 let of = std::mem::take(&mut self.duplicate_of);
+                self.pick_duplicate_numeric(&of);
                 self.explain.duplicate(&of);
                 let ip = self.insts.get(orig).prod;
                 if ip != NIL {

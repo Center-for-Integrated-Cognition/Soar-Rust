@@ -588,7 +588,7 @@ impl Kernel {
                     if some_numeric {
                         self.conf.equal = self.conf_among_equals(r);
                     }
-                    self.pick_note(r, candidates);
+                    self.pick_note(s, r, candidates);
                 }
                 self.set_ncand(r, NIL);
                 if add {

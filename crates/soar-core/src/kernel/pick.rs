@@ -6,6 +6,9 @@
 //! - Otherwise the rule is held back with the operators selected on the way to its result. When
 //!   the same result later comes about in a situation the held rule matches, and without the
 //!   pick in question, the pick did not matter and the rule is learned.
+//! - When the result is what an equivalent pick does, and each of the operators has had its turn,
+//!   they are learned as operators of the state above that compete by RL values: experience may
+//!   show that they were not equivalent after all.
 //! - When equivalent picks each prefer their own operator, neither preference is learned by
 //!   itself: the rule prefers both and makes them indifferent.
 
@@ -37,7 +40,17 @@ pub struct Pick {
     pub marks: Vec<u64>,
     /// The operators it was picked from are equivalent, as far as is known.
     pub equal: bool,
+    /// The marks of every candidate, this one's too.
+    pub options: Vec<Vec<u64>>,
+    /// What sets the operator apart, to be read.
+    pub label: String,
+    /// Its numeric value, and the evidence if one RL rule gave it.
+    pub value: f64,
+    pub conf: RlConf,
 }
+
+/// What stands for the agent's own random numbers among the uncertain selections.
+pub const RANDOM: u64 = u64::MAX;
 
 /// A rule held back: its result may depend on a pick.
 #[derive(Clone, Debug)]
@@ -52,6 +65,8 @@ pub struct Held {
     /// In a situation it matches, its result did not come about.
     differs: bool,
     learned: bool,
+    /// The one pick it rests on, if there is only one and always the same.
+    by: Option<Pick>,
 }
 
 /// Another operator that was preferred in the same situation for no better reason.
@@ -81,6 +96,14 @@ pub struct Picks {
     pub inherited: FxMap<u64, Vec<u64>>,
     held: FxMap<u64, Vec<Held>>,
     expect: FxMap<Sym, Vec<Expect>>,
+    /// The kinds of result each choice (by its candidates) has had.
+    kinds: FxMap<u64, FxSet<u64>>,
+    /// Choices learned as competing operators.
+    lifted: FxSet<u64>,
+    /// Levels of the states that have had a reward.
+    pub rewarded: FxSet<i32>,
+    /// Choices learned as competing operators, and single operators given a value.
+    pub lifts: [u64; 2],
     /// Rules learned although a pick was uncertain: the pick did not matter, a numeric
     /// preference, a numeric result that updated a rule, indifference.
     pub stats: [u64; 4],
@@ -99,6 +122,16 @@ fn without(free: &mut [usize], picks: &[Pick], h: &Held) {
         if !p.marks.is_empty() {
             *f += h.routes.iter().filter(|r| !p.marks.iter().any(|m| r.contains(m))).count();
         }
+    }
+}
+
+fn random_action(a: &RAction) -> bool {
+    fn call(v: &RhsV) -> bool {
+        matches!(v, RhsV::Call(c) if c.0 == "rand-int" || c.0 == "rand-float" || c.1.iter().any(call))
+    }
+    match a {
+        RAction::Make { id, attr, value, referent, .. } => call(id) || call(attr) || call(value) || referent.as_ref().is_some_and(call),
+        RAction::Call(_) => false,
     }
 }
 
@@ -145,22 +178,50 @@ impl Kernel {
 
     /// The candidate chosen among these: note what sets it apart. (Whatever they share, such
     /// as the number of the trial, may change from one occasion to the next.)
-    pub fn pick_note(&mut self, chosen: u32, candidates: u32) {
-        self.conf.marks.clear();
+    pub fn pick_note(&mut self, slot: u32, chosen: u32, candidates: u32) {
+        self.conf.note = None;
         if self.conf.filter != ChunkFilter::Confident || self.conf.err == 0.0 {
             return;
         }
-        let mine = self.pick_marks(self.prefs.get(chosen).value);
-        let mut shared = mine.clone();
+        let mut all: Vec<(u32, FxSet<u64>)> = vec![];
         let mut c = candidates;
         while c != NIL {
-            if c != chosen {
-                let other = self.pick_marks(self.prefs.get(c).value);
-                shared.retain(|m| other.contains(m));
-            }
+            all.push((c, self.pick_marks(self.prefs.get(c).value)));
             c = self.prefs.get(c).next_candidate;
         }
-        self.conf.marks = mine.difference(&shared).copied().collect();
+        let own = |m: &FxSet<u64>| -> Vec<u64> {
+            let mut v: Vec<u64> = m.iter().filter(|x| !all.iter().all(|o| o.1.contains(x))).copied().collect();
+            v.sort_unstable();
+            v
+        };
+        let Some(marks) = all.iter().find(|x| x.0 == chosen).map(|x| own(&x.1)) else { return };
+        let mut options: Vec<Vec<u64>> = all.iter().map(|x| own(&x.1)).collect();
+        options.sort();
+        // (constants of the operator itself that some other candidate does not have)
+        let consts = |c: u32| -> Vec<String> {
+            let ws = self.id_wmes(self.prefs.get(c).value);
+            ws.iter().map(|&w| self.wmes.get(w)).filter(|w| !self.is_id(w.val)).map(|w| self.sym_str(w.val)).collect()
+        };
+        let others: Vec<Vec<String>> = all.iter().filter(|x| x.0 != chosen).map(|x| consts(x.0)).collect();
+        let mut label: Vec<String> = consts(chosen).into_iter().filter(|x| !others.iter().all(|o| o.contains(x))).collect();
+        label.sort();
+        let label: String = label.join("-").chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        let value = self.candidate_value(slot, chosen);
+        let (cv, mut conf, mut n) = (self.prefs.get(chosen).value, RlConf::NONE, 0);
+        let mut p = self.slots.get(slot).prefs[NUMERIC_INDIFFERENT as usize].first;
+        while p != NIL {
+            let x = self.prefs.get(p);
+            if x.value == cv {
+                n += 1;
+                let i = if x.inst != NIL { self.insts.get(x.inst).prod } else { NIL };
+                conf = if i != NIL { self.prods[i as usize].rl.conf } else { RlConf::NONE };
+            }
+            p = x.tlink.next;
+        }
+        if n != 1 {
+            conf = RlConf::NONE;
+        }
+        self.conf.note = Some(Pick { err: self.conf.err, marks, equal: self.conf.equal, options, label, value, conf });
     }
 
     /// The operator selected in a substate.
@@ -168,8 +229,9 @@ impl Kernel {
         let (tt, op) = (self.wmes.get(w).tt, self.wmes.get(w).val);
         let c = &mut self.conf;
         if c.err > 0.0 {
-            let marks = std::mem::take(&mut c.marks);
-            c.picks.sel.insert(tt, Pick { err: c.err, marks, equal: c.equal });
+            let none = Pick { err: c.err, marks: vec![], equal: false, options: vec![], label: String::new(), value: 0.0, conf: RlConf::NONE };
+            let p = c.note.take().unwrap_or(none);
+            c.picks.sel.insert(tt, p);
             trim(&mut c.picks.sel);
         }
         if self.conf.filter != ChunkFilter::Confident {
@@ -185,12 +247,20 @@ impl Kernel {
 
     /// The backtrace goes through a justification that rests on uncertain picks.
     pub fn pick_backtraced_inst(&mut self, inst: u32) {
+        if self.conf.filter == ChunkFilter::Confident {
+            let p = self.insts.get(inst).prod;
+            if p != NIL && self.prods[p as usize].actions.iter().any(random_action) {
+                self.conf.seen.insert(RANDOM, 1.0);
+            }
+        }
         if self.conf.picks.inherited.is_empty() {
             return;
         }
         if let Some(v) = self.conf.picks.inherited.get(&self.insts.get(inst).i_id) {
             for &tt in v {
-                if let Some(p) = self.conf.picks.sel.get(&tt) {
+                if tt == RANDOM {
+                    self.conf.seen.insert(tt, 1.0);
+                } else if let Some(p) = self.conf.picks.sel.get(&tt) {
                     self.conf.seen.insert(tt, p.err);
                 }
             }
@@ -244,22 +314,48 @@ impl Kernel {
             if y.value == x.value && i != NIL && i != inst {
                 let p = self.insts.get(i).prod;
                 if p != NIL && self.prods[p as usize].ty == ProdType::Chunk && self.prods[p as usize].rl.rule && self.original_rule_name(p) == origin {
-                    self.pick_observe(p, self.sym_number(x.referent));
-                    // (as for a chunk's own result: one of the two counts in the slot)
-                    let pc = self.prefs.get(q).prev_clone;
-                    self.prefs.get_mut(r).next_clone = q;
-                    self.prefs.get_mut(r).prev_clone = pc;
-                    self.prefs.get_mut(q).prev_clone = r;
-                    if pc != NIL {
-                        self.prefs.get_mut(pc).next_clone = r;
-                    }
-                    self.conf.picks.stats[2] += 1;
+                    self.pick_absorb(r, q, p);
                     return true;
                 }
             }
             q = next;
         }
         false
+    }
+
+    /// A numeric result is one more observation for the learned rule `p`, whose preference for
+    /// the same operator is `q`. (As with a chunk's own result, one of the two counts.)
+    fn pick_absorb(&mut self, r: u32, q: u32, p: u32) {
+        self.pick_observe(p, self.sym_number(self.prefs.get(r).referent));
+        self.conf.picks.stats[2] += 1;
+        let mut head = q;
+        while self.prefs.get(head).prev_clone != NIL {
+            head = self.prefs.get(head).prev_clone;
+        }
+        if self.prefs.get(r).next_clone == NIL {
+            self.prefs.get_mut(r).next_clone = head;
+            self.prefs.get_mut(head).prev_clone = r;
+        }
+    }
+
+    /// A numeric chunk has the conditions of the rule `dup`: its value goes into that rule.
+    pub fn pick_duplicate_numeric(&mut self, dup: &str) {
+        if self.conf.filter != ChunkFilter::Confident || !self.pick_numeric_result() {
+            return;
+        }
+        let r = self.ebc.results[0];
+        let x = self.prefs.get(r).clone();
+        let s = self.idd(x.id).operator_slot;
+        let mut q = self.slots.get(s).prefs[NUMERIC_INDIFFERENT as usize].first;
+        while q != NIL {
+            let y = self.prefs.get(q);
+            let p = if y.inst != NIL { self.insts.get(y.inst).prod } else { NIL };
+            if y.value == x.value && p != NIL && q != r && self.prods[p as usize].rl.rule && &*self.prods[p as usize].name == dup {
+                self.pick_absorb(r, q, p);
+                return;
+            }
+            q = self.prefs.get(q).tlink.next;
+        }
     }
 
     /// The preference is a substate's result, and the learned rule's copy of it is there. (Soar
@@ -330,9 +426,11 @@ impl Kernel {
     /// held. `Err(Some(..))`: the pick is the result, and another operator was as good.
     pub fn pick_judge(&mut self, goal: Sym, conds: &[Cond], acts: &[Act], seen: &[u64]) -> Result<(), Option<Rival>> {
         let picks: Vec<Pick> = seen.iter().filter_map(|t| self.conf.picks.sel.get(t).cloned()).collect();
-        let known = picks.len() == seen.len();
+        if picks.len() != seen.len() {
+            return Err(None);
+        }
         let route = self.conf.picks.log.get(&goal).cloned().unwrap_or_default();
-        let equal = known && picks.iter().all(|p| p.equal);
+        let equal = picks.iter().all(|p| p.equal);
         let mut kinds: Vec<(u8, String)> = acts.iter().map(|a| (a.0, a.1[1].as_ref().map_or(String::new(), |v| self.pick_rhs_text(v)))).collect();
         kinds.sort();
         let key = hash(&kinds);
@@ -340,7 +438,7 @@ impl Kernel {
         let mut own = rules.iter().position(|h| h.conds == conds && format!("{:?}", h.acts_text()) == format!("{:?}", acts_text(acts)));
         if own.is_none() && rules.len() < HELD {
             own = Some(rules.len());
-            rules.push(Held { conds: conds.to_vec(), acts: acts.to_vec(), routes: Default::default(), equal, differs: false, learned: false });
+            rules.push(Held { conds: conds.to_vec(), acts: acts.to_vec(), routes: Default::default(), equal, differs: false, learned: false, by: None });
         }
         let mut free = vec![0; picks.len()];
         let (mut blocked, mut other, mut expect) = (false, None, vec![]);
@@ -376,21 +474,182 @@ impl Kernel {
         if let Some(o) = own {
             let h = &mut rules[o];
             h.equal &= equal;
+            h.by = match (&h.by, &picks[..]) {
+                (None, [p]) if h.routes.is_empty() => Some(p.clone()),
+                (Some(q), [p]) if q.marks == p.marks => Some(p.clone()),
+                _ => None,
+            };
             h.routes.push_back(route);
             if h.routes.len() > ROUTES {
                 h.routes.pop_front();
             }
         }
         let left: f64 = picks.iter().zip(&free).filter(|x| *x.1 < self.conf.agree).map(|x| x.0.err).sum();
-        let ok = known && !blocked && left <= self.conf.max_error;
+        let ok = !blocked && left <= self.conf.max_error;
         if let Some(o) = own {
             rules[o].learned |= ok;
         }
         self.conf.picks.held.insert(key, rules);
+        let level = self.level(goal);
+        if let [p] = &picks[..] {
+            self.conf.picks.kinds.entry(hash((&p.options, level))).or_default().insert(key);
+        }
         if !expect.is_empty() {
             self.conf.picks.expect.entry(goal).or_default().extend(expect);
         }
         if ok { Ok(()) } else { Err(other) }
+    }
+
+    /// The result is what the one uncertain pick does. When every candidate has had its turn in
+    /// this situation, and always did the same, the candidates become operators of the state
+    /// above in place of the one that led to the substate: copies of it, each marked with its
+    /// ^choice, with a value that RL adjusts, and with the result as its application.
+    /// (`p`: the rule that would have been learned, its conditions in order.)
+    pub fn pick_lift(&mut self, goal: Sym, inst: u32, p: &Production, conds: &[Cond], acts: &[Act], seen: &[u64]) {
+        use crate::syntax::{smallvec, Action, PrefKind, RVal};
+        let [tt] = seen else { return };
+        let Some(pick) = self.conf.picks.sel.get(tt).cloned() else { return };
+        let above = self.idd(goal).higher_goal;
+        let rewarded = self.conf.picks.rewarded.contains(&self.level(above));
+        // (without that the values would never change; and while the agent still learns which
+        // one is better below, waiting for that is the better course)
+        if pick.marks.is_empty() || !(pick.equal || rewarded) {
+            return;
+        }
+        let Some(b) = self.pick_match_conds(conds, goal) else { return };
+        let konst = |t: &[STest], s: &str| matches!(t, [STest::Const(SSym::Str(x))] if &**x == s);
+        let var = |t: &[STest]| t.iter().find_map(|t| if let STest::Var(v) = t { Some(v.to_string()) } else { None });
+        if acts.len() == 1 && acts[0].0 != ACCEPTABLE && acts[0].0 != REJECT {
+            // a preference for one of the operators above: give that operator the pick's value
+            if acts[0].0 != BEST || pick.equal {
+                return;
+            }
+            let [Action::Pref(s, o, _, _, _)] = &p.acts[..] else { return };
+            let v = Action::Pref(s.clone(), o.clone(), PrefKind::NumericIndiff, None, Some(SSym::of_float(pick.value)));
+            if self.pick_learn(p, conds.to_vec(), vec![v], inst, Some(&pick)) {
+                self.conf.picks.lifts[1] += 1;
+            }
+            return;
+        }
+        // the operator above that the substate applies
+        let at = conds.iter().position(|c| match c {
+            Cond::Pos(q) => !q.acc && konst(&q.attr, "operator") && var(&q.id).and_then(|v| look(&b, &v)) == Some(above) && var(&q.val).is_some(),
+            _ => false,
+        });
+        let Some(at) = at else { return };
+        let Cond::Pos(q) = &conds[at] else { return };
+        let (s, o) = (var(&q.id).unwrap(), var(&q.val).unwrap());
+        let Some(op) = look(&b, &o) else { return };
+        let mut kinds: Vec<(u8, String)> = acts.iter().map(|a| (a.0, a.1[1].as_ref().map_or(String::new(), |v| self.pick_rhs_text(v)))).collect();
+        kinds.sort();
+        let key = hash(&kinds);
+        let choice = hash((&pick.options, format!("{:?}", conds)));
+        // (one pick with several results: separate choices could contradict each other)
+        if self.conf.picks.lifted.contains(&choice) || self.conf.picks.kinds.get(&hash((&pick.options, self.level(goal)))).is_none_or(|k| k.len() != 1) {
+            return;
+        }
+        let Some(rules) = self.conf.picks.held.get(&key) else { return };
+        let mut alts: Vec<Held> = vec![];
+        for m in &pick.options {
+            let mut of = rules.iter().filter(|h| h.by.as_ref().is_some_and(|p| p.marks == *m) && h.conds == conds);
+            match (of.next(), of.next()) {
+                (Some(h), None) if h.routes.len() >= self.conf.agree && (rewarded || h.equal) => alts.push(h.clone()),
+                _ => return,
+            }
+        }
+        // the operator's augmentations, all of which the copies have
+        let fresh = |k: usize| if let Some(x) = o.strip_suffix('>') { format!("{}*{}>", x, k) } else { format!("{}*{}", o, k) };
+        let (mut more, mut copy): (Vec<Cond>, Vec<(RVal, RVal)>) = (vec![], vec![]);
+        for (k, w) in self.id_wmes(op).into_iter().enumerate() {
+            let w = self.wmes.get(w);
+            if self.is_id(w.attr) || self.syms.sym(w.attr) == &SSym::str("choice") {
+                return;
+            }
+            let attr = self.syms.sym(w.attr).clone();
+            let (val, r) = if self.is_id(w.val) {
+                let v = b.iter().find(|x| x.1 == w.val).map_or_else(|| fresh(k), |x| x.0.to_string());
+                (STest::Var(v.as_str().into()), RVal::Var(v))
+            } else {
+                (STest::Const(self.syms.sym(w.val).clone()), RVal::Sym(self.syms.sym(w.val).clone()))
+            };
+            copy.push((RVal::Sym(attr.clone()), r));
+            let c = Cond::Pos(Pat { id: smallvec![STest::Var(o.as_str().into())], attr: smallvec![STest::Const(attr)], val: smallvec![val], acc: false, goal: false });
+            if !conds.contains(&c) {
+                more.push(c);
+            }
+        }
+        self.conf.picks.lifted.insert(choice);
+        let group = self.conf.picks.lifted.len();
+        let mark = |t: STest| Pat { id: smallvec![STest::Var(o.as_str().into())], attr: smallvec![STest::Const(SSym::str("choice"))], val: smallvec![t], acc: false, goal: false };
+        let mut proposed = conds.to_vec();
+        if let Cond::Pos(q) = &mut proposed[at] {
+            q.acc = true;
+        }
+        let tag = |k: usize, h: &Held| {
+            let l = &h.by.as_ref().unwrap().label;
+            SSym::str(&if l.is_empty() { format!("pick{}*{}", k + 1, group) } else { format!("{}*{}", l, group) })
+        };
+        let mut tags: Vec<SSym> = alts.iter().enumerate().map(|(k, h)| tag(k, h)).collect();
+        if (1..tags.len()).any(|i| tags[..i].contains(&tags[i])) {
+            tags = (0..tags.len()).map(|k| SSym::str(&format!("pick{}*{}", k + 1, group))).collect();
+        }
+        // one rule proposes them all and takes back the original
+        let mut c = proposed.clone();
+        c.extend(more);
+        c.push(Cond::Neg(vec![mark(STest::Var(fresh(900).as_str().into()))]));
+        let mut a = vec![Action::Pref(s.clone(), RVal::Var(o.clone()), PrefKind::Reject, None, None)];
+        for (k, t) in tags.iter().enumerate() {
+            let n = fresh(1000 + k);
+            a.push(Action::Pref(s.clone(), RVal::Var(n.clone()), PrefKind::Acceptable, None, None));
+            a.extend(copy.iter().map(|(x, y)| Action::Make(n.clone(), x.clone(), y.clone())));
+            a.push(Action::Make(n, RVal::Sym(SSym::str("choice")), RVal::Sym(t.clone())));
+        }
+        if !self.pick_learn(p, c, a, inst, None) {
+            return;
+        }
+        for (t, h) in tags.iter().zip(&alts) {
+            let by = h.by.as_ref().unwrap();
+            let mut c = proposed.clone();
+            c.push(Cond::Pos(mark(STest::Const(t.clone()))));
+            let v = Action::Pref(s.clone(), RVal::Var(o.clone()), PrefKind::NumericIndiff, None, Some(SSym::of_float(by.value)));
+            self.pick_learn(p, c, vec![v], inst, Some(by));
+            let mut c = conds.to_vec();
+            c.push(Cond::Pos(mark(STest::Const(t.clone()))));
+            let acts: Option<Vec<Action>> = h.acts.iter().map(|x| self.ebc_action(x)).collect();
+            if let Some(acts) = acts {
+                self.pick_learn(p, c, acts, inst, None);
+            }
+        }
+        self.conf.picks.lifts[0] += 1;
+    }
+
+    /// Add a rule made from the one being learned. `by`: it is an RL rule with this evidence.
+    fn pick_learn(&mut self, p: &Production, conds: Vec<Cond>, acts: Vec<crate::syntax::Action>, inst: u32, by: Option<&Pick>) -> bool {
+        let mut q = p.clone();
+        q.name = self.generate_name_for_new_rule(true, inst);
+        q.conds = conds;
+        q.acts = acts;
+        let mut n = 0;
+        let order = q
+            .conds
+            .iter()
+            .map(|c| {
+                let pos = matches!(c, Cond::Pos(_));
+                n += pos as usize;
+                (pos.then(|| n - 1), c.clone())
+            })
+            .collect();
+        let Ok(pi) = self.add_production_rhs_checked(&q, order, ProdType::Chunk) else { return false };
+        if let Some(by) = by {
+            self.mark_rl_rule(&q, pi, ProdType::Chunk);
+            let r = &mut self.prods[pi as usize].rl;
+            r.conf = by.conf;
+            r.update_count = by.conf.n;
+        }
+        self.tr_learning(&q.name);
+        self.ebc.stat_chunks += 1;
+        self.chunks_new.push(q);
+        true
     }
 
     fn pick_rhs_text(&self, v: &ERhs) -> String {
@@ -503,6 +762,15 @@ impl Kernel {
             same
         });
         first.map(|b| (b, same))
+    }
+
+    fn pick_match_conds(&self, conds: &[Cond], goal: Sym) -> Option<Binds> {
+        let mut out = None;
+        self.pick_match_from(conds, self.level(goal), &mut vec![], &mut |_, b| {
+            out = Some(b.clone());
+            true
+        });
+        out
     }
 
     fn pick_match_from(&self, conds: &[Cond], below: i32, b: &mut Binds, then: &mut dyn FnMut(&Self, &mut Binds) -> bool) -> bool {

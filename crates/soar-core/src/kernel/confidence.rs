@@ -87,6 +87,8 @@ pub struct Confidence {
     /// How often a result must have come about without a pick before the pick is taken not to
     /// matter.
     pub agree: usize,
+    /// Print (and save) rules without the evidence, as Soar 9.6.6 can read them.
+    pub plain: bool,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -96,10 +98,9 @@ pub struct Confidence {
     pub next_se2: f64,
     /// The error probability of the selection being made (0: it is certain).
     pub err: f64,
-    /// The selection being made is among equivalent operators, and what sets the chosen one
-    /// apart from the others.
+    /// The selection being made is among equivalent operators, and what is noted of it.
     pub equal: bool,
-    pub marks: Vec<u64>,
+    pub note: Option<super::pick::Pick>,
     /// The operators found equivalent to the best one, with it.
     eq: Vec<u32>,
     pub picks: super::pick::Picks,
@@ -122,12 +123,13 @@ impl Default for Confidence {
             budget: 500,
             max_error: 0.001,
             agree: 6,
+            plain: false,
             sym: NIL,
             age: 0,
             next_se2: 0.0,
             err: 0.0,
             equal: false,
-            marks: vec![],
+            note: None,
             eq: vec![],
             picks: Default::default(),
             seen: Default::default(),
@@ -161,6 +163,42 @@ impl Kernel {
     #[inline]
     pub fn conf_on(&self) -> bool {
         self.conf.impasse || self.conf.filter != ChunkFilter::On
+    }
+
+    /// The evidence written after an RL rule's value: count, variance, the sum of the squared
+    /// weights (1/count unless given) and the inherited error.
+    pub fn conf_from_text(&mut self, p: &crate::syntax::Production, pi: u32) {
+        let e = crate::parse::with_prod_meta(&p.name, |m| m.evidence.clone());
+        let Some(&n) = e.first() else { return };
+        let r = &mut self.prods[pi as usize].rl;
+        // (RL's own count of updates goes on from it: with `decay-mode exp` it sets the rate)
+        r.update_count = n;
+        r.conf = RlConf::NONE;
+        if n > 0.0 {
+            let var = e.get(1).copied().unwrap_or(self.conf.variance);
+            r.conf = RlConf { n, var, w2: e.get(2).copied().unwrap_or(1.0 / n), carried: e.get(3).copied().unwrap_or(0.0) };
+        }
+    }
+
+    /// The evidence as it is written after the value, if there is any: the numbers, and what
+    /// they are.
+    pub fn conf_text(&self, prod: u32) -> Option<(String, &'static str)> {
+        let c = &self.prods[prod as usize].rl.conf;
+        if self.conf.plain || c.n == 0.0 {
+            return None;
+        }
+        let f = crate::cli::decide::g6;
+        let mut o = format!(", {}, {}", f(c.n), f(c.var));
+        let mut what = "value, count, variance";
+        // (the last two only when they are not what they would be taken to be)
+        if c.carried > 1e-9 {
+            o.push_str(&format!(", {}, {}", f(c.w2), f(c.carried)));
+            what = "value, count, variance, weight, inherited error";
+        } else if (c.w2 * c.n - 1.0).abs() > 1e-6 {
+            o.push_str(&format!(", {}", f(c.w2)));
+            what = "value, count, variance, weight";
+        }
+        Some((o, what))
     }
 
     /// Selection knowledge is collected (`chunk add-osk`, which confident chunks need).
@@ -293,6 +331,7 @@ impl Kernel {
         match st {
             Standing::Better(c, e) => {
                 self.conf.err = e;
+                self.conf.eq.clear();
                 Some(if self.conf.impasse { c } else { NIL })
             }
             _ => {

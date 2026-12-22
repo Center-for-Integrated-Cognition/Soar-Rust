@@ -928,6 +928,25 @@ enum PSpec {
     Numeric(Sym),
 }
 
+/// `, count, variance ...` after a numeric preference: the evidence behind an RL rule's value.
+/// (To Soar 9.6.6 these are further values of the attribute, which no operator can be.)
+fn parse_evidence(p: &mut P) -> R<()> {
+    while p.peek_is(&Tok::Comma) {
+        let x = match p.toks.get(p.pos + 1) {
+            Some(Tok::Sym(t)) if t.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c)) => t.parse::<f64>().ok(),
+            _ => None,
+        };
+        let Some(x) = x else { break };
+        if !(x >= 0.0 && x.is_finite()) {
+            return Err("the count and variance after an RL rule's value cannot be negative".into());
+        }
+        p.advance();
+        p.advance();
+        PARSE_EVIDENCE.with(|w| w.borrow_mut().push(x));
+    }
+    Ok(())
+}
+
 fn parse_prefs(p: &mut P) -> R<Vec<PSpec>> {
     let mut acc = Vec::new();
     loop {
@@ -950,8 +969,10 @@ fn parse_prefs(p: &mut P) -> R<Vec<PSpec>> {
                     if starts_rval(p.peek()) {
                         let v = parse_rval(p)?;
                         match (&*o, &v) {
-                            ("=", RVal::Sym(Sym::Int(n))) => acc.push(PSpec::Numeric(Sym::Int(*n))),
-                            ("=", RVal::Sym(Sym::Float(b))) => acc.push(PSpec::Numeric(Sym::Float(*b))),
+                            ("=", RVal::Sym(n @ (Sym::Int(_) | Sym::Float(_)))) => {
+                                acc.push(PSpec::Numeric(n.clone()));
+                                parse_evidence(p)?;
+                            }
                             (">", _) => acc.push(PSpec::Binary(PrefKind::Better, v)),
                             ("<", _) => acc.push(PSpec::Binary(PrefKind::Worse, v)),
                             _ => acc.push(PSpec::Binary(PrefKind::BinaryIndiff, v)),
@@ -1151,6 +1172,9 @@ pub struct ProdMeta {
     /// The letters Soar gives the identifiers its dot-path placeholder variables make (the
     /// first letter of the attribute; the specification names them `_rN`).
     pub dot_letters: Vec<(String, u64)>,
+    /// The numbers after an RL rule's value (Soar-Rust): count, variance, weight, inherited
+    /// error (docs/confidence.md).
+    pub evidence: Vec<f64>,
 }
 
 thread_local! {
@@ -1173,6 +1197,7 @@ thread_local! {
     static PARSE_WARN: std::cell::RefCell<Vec<String>> = Default::default();
     static PARSE_CALLS: std::cell::RefCell<Vec<RVal>> = Default::default();
     static PARSE_DOT: std::cell::RefCell<Vec<(String, u64)>> = Default::default();
+    static PARSE_EVIDENCE: std::cell::RefCell<Vec<f64>> = Default::default();
     pub static PROD_META: std::cell::RefCell<crate::kernel::fx::FxMap<String, ProdMeta>> = Default::default();
 }
 
@@ -1193,6 +1218,7 @@ pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
     PARSE_WARN.with(|w| w.borrow_mut().clear());
     PARSE_CALLS.with(|w| w.borrow_mut().clear());
     PARSE_DOT.with(|w| w.borrow_mut().clear());
+    PARSE_EVIDENCE.with(|w| w.borrow_mut().clear());
     loop {
         match p.peek() {
             Some(Tok::Str(d)) => {
@@ -1251,6 +1277,10 @@ pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
     }
     meta.warnings = PARSE_WARN.with(|w| std::mem::take(&mut *w.borrow_mut()));
     meta.calls = PARSE_CALLS.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    meta.evidence = PARSE_EVIDENCE.with(|w| std::mem::take(&mut *w.borrow_mut()));
+    if !meta.evidence.is_empty() && !matches!(acts.as_slice(), [Action::Pref(_, _, PrefKind::NumericIndiff, _, Some(_))]) {
+        return Err("only an RL rule can have numbers after its value (count, variance)".into());
+    }
     meta.dot_letters = PARSE_DOT.with(|w| std::mem::take(&mut *w.borrow_mut()));
     // (most rules have nothing there to keep)
     PROD_META.with(|m| {

@@ -158,6 +158,10 @@ impl Agent {
             _ => String::new(),
         };
         t.push_str(&format!(" {}", v));
+        if self.kprod(&p.name).is_some_and(|i| self.k.conf_text(i).is_some()) {
+            let g = super::decide::g6;
+            t.push_str(&format!("  count {} variance {}", g(r.conf.n), g(r.conf.var)));
+        }
         t
     }
 

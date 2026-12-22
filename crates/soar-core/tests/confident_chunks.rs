@@ -28,7 +28,37 @@ fn an_operator_application_keeps_only_what_the_pick_does_not_change() {
     assert!(actions(&on).iter().any(|a| a.contains("^hand")));
     let c = learned("sum.soar", &[CONFIDENT], 2000);
     assert!(actions(&c).iter().any(|a| a.contains("^total")));
+    // (each hand has an operator of its own)
+    let hands: Vec<_> = c.iter().filter(|r| r.contains("^hand left") || r.contains("^hand right")).collect();
+    assert_eq!(hands.len(), 2);
+    assert!(hands.iter().all(|r| r.contains("^choice ")));
+}
+
+#[test]
+fn a_result_by_chance_is_not_learned() {
+    let c = learned("chance.soar", &[CONFIDENT], 3000);
     assert!(!actions(&c).iter().any(|a| a.contains("^hand")));
+}
+
+#[test]
+fn evidence_after_the_value_is_read_and_printed() {
+    let a = Agent::new();
+    let sp = |v: &str| format!("sp {{r (state <s> ^superstate nil ^operator <o> +) --> (<s> ^operator <o> = {})}}", v);
+    let print = |a: &Agent| {
+        let (p, r) = a.execute("print r").unwrap();
+        format!("{p}{r}")
+    };
+    a.execute(&sp("0.30, 12, 0.04")).unwrap();
+    let t = print(&a);
+    assert!(t.contains("= 0.300000, 12, 0.04)") && t.contains("# value, count, variance"), "{}", t);
+    let b = Agent::new();
+    let f = std::env::temp_dir().join(format!("evidence-{}.soar", std::process::id()));
+    std::fs::write(&f, &t).unwrap();
+    b.execute(&format!("source {}", f.display())).unwrap();
+    std::fs::remove_file(&f).unwrap();
+    assert_eq!(print(&b), t);
+    b.execute("decide confidence evidence off").unwrap();
+    assert!(print(&b).contains("= 0.300000)"));
 }
 
 #[test]
@@ -46,7 +76,7 @@ fn a_numeric_result_updates_its_chunk() {
     assert_eq!(c.len(), 5);
     let v = |pay: &str| -> f64 {
         let r = c.iter().find(|r| r.contains(&format!(" {})", pay))).unwrap();
-        r.rsplit('=').next().unwrap().split(')').next().unwrap().trim().parse().unwrap()
+        r.rsplit('=').next().unwrap().split([',', ')']).next().unwrap().trim().parse().unwrap()
     };
     assert!((v("65") - 0.65).abs() < 0.1 && (v("70") - 0.7).abs() < 0.1);
 }

@@ -281,6 +281,11 @@ impl Kernel {
     /// `rl_tabulate_reward_value_for_goal`.
     pub fn rl_tabulate_reward_value_for_goal(&mut self, goal: Sym) {
         let Some(d) = self.idd(goal).rl.as_ref() else { return };
+        if self.conf_on() && self.find_slot(d.link, self.pre.reward) != NIL {
+            let l = self.level(goal);
+            self.conf.picks.rewarded.insert(l);
+        }
+        let Some(d) = self.idd(goal).rl.as_ref() else { return };
         if d.prev_rules.is_empty() {
             return;
         }
@@ -501,7 +506,8 @@ impl Kernel {
                 let new_combined = new_ecr + new_efr;
                 let new_gql = old_gql + eta * (delta_ecr + delta_efr);
                 r.update_count += 1.0;
-                if let Some(next) = conf {
+                // (evidence that came with the rule is kept up even with confidence off)
+                if let Some(next) = conf.or((r.conf.n > 0.0).then_some(0.0)) {
                     r.conf.update(adjusted_alpha * e, delta_t, next);
                 }
                 r.ecr = new_ecr;

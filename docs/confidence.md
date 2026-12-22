@@ -27,9 +27,24 @@ part of an operator's application:
 | The result | What is learned |
 |---|---|
 | comes about whichever operator is picked | The chunk, after the same result has come about six times (`agree`) without the pick in question, and never failed to. Until then it is held, and the substate supports its result as usual |
-| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance). A later result of the same rule for the same operator updates its value and evidence and is not chunked |
+| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance). A later result of the same rule for the same operator, or a later chunk with the same conditions, goes into its value and evidence. (By default 9.6.6 drops the second of two such chunks with the same conditions) |
 | is the pick, among equivalent operators: `A >` one time, `B >` another | One chunk that prefers both and makes them indifferent |
-| is anything else, such as an element that names the pick | Nothing; the substate is needed each time |
+| is what the pick does, such as an element that names it | The alternatives, as operators that compete (below) |
+| comes from the agent's own `rand-int` or `rand-float` in the substate | Nothing, unless it is a numeric preference |
+
+**Competing operators.** When the substate applies an operator O, and each candidate has had its
+turn at least `agree` times in the same situation with the same result each time, chunking makes:
+
+- one rule that proposes a copy of O for each candidate, marked `^choice <what sets it apart>`,
+  and rejects O in that situation;
+- for each copy, an RL rule with the value and evidence of the candidate in the substate;
+- for each copy, a rule that applies the candidate's result.
+
+The agent then chooses in the state above without a substate, and reward there corrects the values.
+This is done when the candidates are equivalent as far as the agent knows, or when the state above
+has had reward. Otherwise RL in the substate is still settling which one is better, and the agent
+waits for that. A `^operator <o> >` result for an uncertain pick becomes a numeric preference in
+the same way, if the state above has had reward.
 
 A chunk that depends on a substate's refused result is refused as well. A chunk over a selection
 that was confidently better also tests what the losing operators' values depended on.
@@ -44,8 +59,26 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence budget <n>` | 500 | decision cycles one impasse may last |
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
 | `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
+| `decide confidence evidence on\|off` | on | write the evidence into printed and saved rules |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
+
+**In a rule** the evidence follows the value, separated by commas:
+
+```
+(<s> ^operator <o> = 0.30, 12, 0.04)
+# value, count, variance
+```
+
+The positions are fixed, and new fields go at the end. A fourth number is the sum of the squared
+update weights (1/count if left out) and a fifth the inherited squared error (0 if left out); they
+are printed only when they differ from that. A variance left out is the assumed one
+(`decide confidence variance`). RL's update count starts from the count. Only an RL rule can have
+these numbers.
+
+By the parser before this change, which mirrors it, Soar 9.6.6 loads such a rule without an error but
+misreads it, as proposals of the operators `12`
+and `0.04`. Use `decide confidence evidence off` before saving rules for it.
 
 Use `rl --set decay-mode exp` with it: a constant learning rate never becomes certain.
 An unlearned RL rule counts as unknown whatever its initial value. With learning off, numeric
@@ -100,15 +133,28 @@ situation", a rule per task that says what a situation is.
 one operator in a substate, with two results: a total counted up from either number, and the hand
 that writes it.
 
-| Task | Setting | Chunks for the total | Chunks for the pick | Decisions |
+| Task | Setting | Chunks for the total | The hand | Decisions |
 |---|---|---|---|---|
-| sum | on (as 9.6.6) | 5.7 | 1.0 (always the same hand after it) | 3,025 |
-| | off | 0 | 0 | 8,007 |
-| | confident | 5.35 | 0 | 5,158 |
-| chance: the hand decides the odds of a hit | on | 5.4 | 1.0 | 3,023 |
-| | confident | 5.7 | 0 | 5,157 |
-| nested: the hand is picked two levels down | on | 5.7 | 1.0 | 3,027 |
-| | confident | 5.35 | 0 | 7,158 |
+| sum | on (as 9.6.6) | 5.7 | always the first one picked | 3,025 |
+| | off | 0 | reasoned each time | 8,007 |
+| | confident | 5.35 | two competing operators | 4,207 |
+| chance: hit or miss by `rand-int` | on | 5.4 | always the first outcome | 3,023 |
+| | confident | 5.7 | reasoned each time | 5,157 |
+| nested: the hand is picked two levels down | on | 5.7 | always the first one picked | 3,027 |
+| | confident | 5.35 | competing operators at both levels | 4,237 |
+
+`pay` is `sum` with a surprise: the agent takes the hands to be equal, but the right one pays 0.7
+and the left one 0.3 on average.
+
+| Setting | Regret per trial | last half | Decisions |
+|---|---|---|---|
+| on | 0.220 | 0.220 | 3,024 |
+| off | 0.200 | 0.200 | 7,991 |
+| confident | 0.025 | 0.020 | 4,196 |
+
+With on, the first pick is fixed for good, right or wrong. With off, the agent has no RL rule for
+the hand, so it goes on picking at random. The 0.020 left with confident is its exploration (5% of
+picks at 0.4).
 
 - `doors` (the pick is the result, two of three are equal): on learns "prefer any good door",
   which ties again with nothing left to do, and the agent stops in an endless stack of substates.
@@ -129,8 +175,13 @@ that writes it.
 - The threshold is not corrected for repeated testing: 1 of 20 seeds chunked the equal cue.
 - The tasks are small and tabular, and each task still needs an RL template. The copy is one
   level deep, so a task with structured states needs a deeper one.
-- Agreement is evidence, not proof. In `chance`, 4 of 200 runs learned a wrong chunk with `agree`
-  3, and none of 200 with 6.
+- Agreement is evidence, not proof. Before results by `rand-int` were excluded, 4 of 200 runs of
+  `chance` learned a wrong chunk with `agree` 3, and none of 200 with 6.
+- Competing operators need: one uncertain pick behind the result, one kind of result for that pick,
+  the same conditions for every candidate, and a substate that applies an operator. Otherwise
+  nothing is learned.
+- Their values change only with reward in the state above. An agent that rewards only the substate
+  gets no correction from them.
 - Two picks are told apart by the constants on the operators and on what they refer to, three
   levels deep. Operators that differ only in structure are never cleared.
 - A held rule is compared by matching it against working memory (at most 200 for each kind of
@@ -140,7 +191,7 @@ that writes it.
 - Soar 9.6.6 counts a numeric result twice while its substate lasts (the result and the new
   chunk's copy). With confidence on it counts once.
 - Not done: numeric evidence with a strength of its own, values and errors on the impasse's items,
-  removing chunks whose RL rules shift later, and saving the evidence with the rules.
+  removing chunks whose RL rules shift later. The settings themselves are not saved by `save agent`.
 
 ## Checks
 
