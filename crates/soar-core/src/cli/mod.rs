@@ -16,7 +16,9 @@ pub mod wmacmd;
 pub mod epmemcmd;
 pub mod chunkcmd;
 pub mod svscmd;
-pub mod debugviz;
+pub mod debug;
+pub mod visualize;
+mod vizcolors;
 pub mod wm;
 pub mod production;
 pub mod pfind;
@@ -105,6 +107,8 @@ pub struct Agent {
     /// Column stops of the explainer's and chunker's output (`m_column_indent`: a command
     /// keeps the ones it does not set).
     pub(crate) stops: [usize; 10],
+    /// `visualize`'s settings.
+    pub(crate) viz: visualize::Viz,
     /// `preferences`' source detail for this call (`print_preference_and_source`).
     pub pref_src: Option<u8>,
     /// `timers_kernel` and `timers_cpu` (seconds, wall clock): the kernel's phases, and the
@@ -356,6 +360,7 @@ impl Agent {
             // SML, as the first wrapped print of a fresh agent shows)
             col: 17,
             stops: [0; 10],
+            viz: Default::default(),
             pref_src: None,
             timer_kernel: 0.0,
             timer_total: 0.0,

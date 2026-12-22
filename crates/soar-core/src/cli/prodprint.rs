@@ -264,6 +264,21 @@ fn neg_test_str(t: &Test) -> String {
 }
 
 fn test_text(t: &Test, neg: bool) -> String {
+    join_tests(&test_parts(t, neg))
+}
+
+/// A field's tests as one text.
+pub(crate) fn join_tests(parts: &[String]) -> String {
+    match parts {
+        [a] => a.clone(),
+        // (`{ x $$ x }` prints as `$ x`)
+        [m, e] if m.strip_prefix("$$ ") == Some(e.as_str()) => format!("$ {}", e),
+        _ => format!("{{ {} }}", parts.join(" ")),
+    }
+}
+
+/// A field's tests one by one, in the order Soar has them.
+fn test_parts(t: &Test, neg: bool) -> Vec<String> {
     let eq: Vec<&STest> = t.iter().filter(|s| matches!(s, STest::Var(_) | STest::Const(_))).collect();
     // the reorderer gives the saved tests back last first
     // (a justification is not reordered: its tests come back as built)
@@ -272,7 +287,6 @@ fn test_text(t: &Test, neg: bool) -> String {
     } else {
         t.iter().rev().filter(|s| !matches!(s, STest::Var(_) | STest::Const(_))).collect()
     };
-    // (`{ x $$ x }` prints as `$ x`)
     if let ([STest::Rel(RelOp::ConstMatch, r)], [e]) = (rest.as_slice(), eq.as_slice()) {
         let same = match (r, e) {
             (Term::Var(a), STest::Var(b)) => a == b,
@@ -280,7 +294,7 @@ fn test_text(t: &Test, neg: bool) -> String {
             _ => false,
         };
         if same {
-            return format!("$ {}", e.to_soar());
+            return vec![rest[0].to_soar(), e.to_soar()];
         }
     }
     // (a chunk's gensymmed equality test is added last, so it prints first)
@@ -302,15 +316,15 @@ fn test_text(t: &Test, neg: bool) -> String {
                     parts.extend(eq.iter().map(|s| s.to_soar()));
                 }
             }
-            return format!("{{ {} }}", parts.join(" "));
+            return parts;
         }
     }
-    let parts: Vec<String> =
-        if neg && !eq_first { t.iter().map(|s| s.to_soar()).collect() } else if eq_first { eq.iter().chain(rest.iter()).map(|s| s.to_soar()).collect() } else { rest.iter().chain(eq.iter()).map(|s| s.to_soar()).collect() };
-    if parts.len() == 1 {
-        parts[0].clone()
+    if neg && !eq_first {
+        t.iter().map(|s| s.to_soar()).collect()
+    } else if eq_first {
+        eq.iter().chain(rest.iter()).map(|s| s.to_soar()).collect()
     } else {
-        format!("{{ {} }}", parts.join(" "))
+        rest.iter().chain(eq.iter()).map(|s| s.to_soar()).collect()
     }
 }
 
@@ -612,25 +626,21 @@ impl Agent {
     }
 
     /// A rule's conditions and actions one by one, as the explainer prints them: a member of
-    /// a conjunctive negation is a condition of its own.
-    pub(crate) fn rule_lines(&self, p: &Production) -> (Vec<[String; 3]>, Vec<RuleAct>) {
+    /// a conjunctive negation is a condition of its own, its fields' tests one by one
+    /// (`join_tests` makes a field's text).
+    pub(crate) fn rule_lines(&self, p: &Production) -> (Vec<[Vec<String>; 3]>, Vec<RuleAct>) {
         let (pcs, acts) = self.rule_sides(p);
-        fn walk(cs: &[PC], chunk: bool, out: &mut Vec<[String; 3]>) {
+        fn walk(cs: &[PC], chunk: bool, out: &mut Vec<[Vec<String>; 3]>) {
             for c in cs {
                 match c {
                     PC::Ncc(v) => walk(v, chunk, out),
                     PC::Pat(q, neg) => {
-                        let test_str = if *neg { neg_test_str } else { test_str };
-                        let mut id = test_str(&q.id);
+                        let mut id = test_parts(&q.id, *neg);
                         if q.goal {
-                            let inner = id.strip_prefix("{ ").and_then(|t| t.strip_suffix(" }")).unwrap_or(&id);
                             // (a chunk's variable is named after its other tests are back)
-                            id = if chunk {
-                                let (v, rest) = inner.split_once(' ').map_or((inner, ""), |(v, r)| (v, &inner[inner.len() - r.len() - 1..]));
-                                format!("{{ {} state{} }}", v, rest)
-                            } else { format!("{{ state {} }}", inner) };
+                            id.insert(if chunk { 1 } else { 0 }, "state".into());
                         }
-                        out.push([id, test_str(&q.attr), test_str(&q.val)]);
+                        out.push([id, test_parts(&q.attr, *neg), test_parts(&q.val, *neg)]);
                     }
                 }
             }

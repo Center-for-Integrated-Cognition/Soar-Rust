@@ -2,7 +2,7 @@
 //! instantiation_record.cpp, identity_record.cpp's printing), in the Soar-Rust build. The
 //! records it prints are `kernel::explain`'s.
 
-use super::prodprint::RuleAct;
+use super::prodprint::{join_tests, RuleAct};
 use super::Agent;
 use crate::kernel::explain::*;
 
@@ -261,7 +261,7 @@ impl Agent {
     /// `print_chunk_explanation`.
     fn explain_print_chunk(&mut self) {
         let e = &self.k.explain;
-        let Some(r) = e.discussed_rec().and_then(|c| e.insts.get(&c.inst)).cloned() else { return };
+        let Some(r) = e.discussed_rec().and_then(|c| e.insts.get(&c.inst)).map(|r| self.explain_named(r)) else { return };
         if self.k.explain.explanation_trace {
             self.explain_trace(&r, true, false);
         } else {
@@ -273,9 +273,10 @@ impl Agent {
     /// the rule's order (the kernel's has a nested negation last), and the rule's variables for
     /// the fields that test nothing bound (`^attr` alone in a negation; the record numbers its
     /// own).
-    fn explain_named(&self, r: &InstRec) -> InstRec {
+    pub(super) fn explain_named(&self, r: &InstRec) -> InstRec {
         let mut r = r.clone();
         let Some((lines, _)) = self.explain_rule_lines(&r) else { return r };
+        let ids: Vec<u64> = r.conds.iter().map(|c| c.id).collect();
         let fits = |c: &CondRec, l: &[String; 3]| (1..3).all(|f| l[f].starts_with('<') && !l[f].starts_with("<<") || l[f] == c.f[f].text(true));
         for i in 0..r.conds.len().min(lines.len()) {
             let c = &r.conds[i];
@@ -284,6 +285,10 @@ impl Agent {
                     r.conds[i..=j].rotate_right(1);
                 }
             }
+        }
+        // (a condition's number goes with its place)
+        for (c, id) in r.conds.iter_mut().zip(ids) {
+            c.id = id;
         }
         for (c, l) in r.conds.iter_mut().zip(&lines) {
             for (f, t) in c.f.iter_mut().zip(l) {
@@ -300,6 +305,12 @@ impl Agent {
 
     /// A recorded instantiation's rule as text, while it is still in the Rete.
     fn explain_rule_lines(&self, r: &InstRec) -> Option<(Vec<[String; 3]>, Vec<RuleAct>)> {
+        let (c, a) = self.explain_rule_parts(r)?;
+        Some((c.iter().map(|f| [join_tests(&f[0]), join_tests(&f[1]), join_tests(&f[2])]).collect(), a))
+    }
+
+    /// The same with each field's tests one by one.
+    pub(super) fn explain_rule_parts(&self, r: &InstRec) -> Option<(Vec<[Vec<String>; 3]>, Vec<RuleAct>)> {
         let i = self.k.explain_prod(r)?;
         if self.k.prods[i as usize].ty == crate::kernel::core::ProdType::Justification {
             let p = self.k.justification_production(i);

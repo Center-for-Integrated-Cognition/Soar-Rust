@@ -995,7 +995,8 @@ impl Kernel {
             }
             RhsV::Unbound(i, l) => {
                 let id = self.ebc_rhsv_inst(v, inst, unb);
-                ERhs::S { r: Rf::V(format!("{}*{}", *l as char, i).into()), inst: id, cv: LIT, ident: NIL, unbound: true }
+                let l = if *l == 0 { 'v' } else { *l as char };
+                ERhs::S { r: Rf::V(format!("{}*{}", l, i).into()), inst: id, cv: LIT, ident: NIL, unbound: true }
             }
         }
     }

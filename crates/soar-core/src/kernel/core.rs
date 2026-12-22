@@ -442,6 +442,8 @@ pub struct Kernel {
     pub ids: Arena<IdData>,
     pub wmes: Arena<Wme>,
     pub all_wmes: Head,
+    /// The rule being compiled is a chunk (`compile_rv`).
+    pub chunk_rhs: bool,
     pub pre: Pre,
     pub letter_counts: [u64; 26],
     pub next_gnum: u64,
@@ -729,6 +731,7 @@ impl Kernel {
             ids: Arena::default(),
             wmes: Arena::default(),
             all_wmes: Head::default(),
+            chunk_rhs: false,
             pre: Pre::default(),
             letter_counts: [1; 26],
             next_gnum: 1,

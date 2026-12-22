@@ -254,6 +254,8 @@ pub struct Explain {
     pub explanation_trace: bool,
     pub last_printed: u64,
     pub discussed: Option<String>,
+    /// How often another rule replaced `discussed` (`visualize` then colors identities anew).
+    pub changed: u64,
     pub stats: EbcStats,
     pub chunks: BTreeMap<u64, ChunkRec>,
     pub by_name: std::collections::HashMap<String, u64>,
@@ -278,6 +280,7 @@ impl Default for Explain {
             explanation_trace: true,
             last_printed: 0,
             discussed: None,
+            changed: 0,
             stats: Default::default(),
             chunks: Default::default(),
             by_name: Default::default(),
@@ -433,6 +436,7 @@ impl Explain {
     /// `discuss_chunk`: make a recorded rule the one the other sub-commands are about.
     pub fn discuss(&mut self, name: &str) {
         if self.discussed.as_deref() != Some(name) {
+            self.changed += self.discussed.is_some() as u64;
             if let Some(old) = self.discussed.as_ref().and_then(|n| self.by_name.get(n)) {
                 // `clear_chunk_from_instantiations`
                 for i in &self.chunks[old].backtraced {
@@ -680,13 +684,15 @@ impl Kernel {
             return false;
         }
         let mut acts = vec![];
-        for p in self.explain.cached.get(&inst).cloned().unwrap_or_default() {
-            acts.push(self.xp_act(NIL, &p, chunk));
-        }
-        for p in self.inst_prefs(inst).into_iter().rev() {
+        // (recorded from the last action to the first, and numbered so)
+        for p in self.inst_prefs(inst) {
             let x = self.prefs.get(p).clone();
             acts.push(self.xp_act(p, &x, chunk));
         }
+        for p in self.explain.cached.get(&inst).cloned().unwrap_or_default().iter().rev() {
+            acts.push(self.xp_act(NIL, p, chunk));
+        }
+        acts.reverse();
         let x = self.insts.get(inst);
         let (prod, level) = (x.prod, x.match_goal_level);
         let r = InstRec {

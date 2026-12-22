@@ -79,8 +79,10 @@ impl Kernel {
                         }
                     };
                     // (a dot path's placeholder variable makes its identifier with the
-                    // attribute's first letter: `make_placeholder_var`)
+                    // attribute's first letter: `make_placeholder_var`; so does every one of a
+                    // chunk's, whose variable names the Rete does not keep)
                     let l = match crate::parse::prod_meta_dot_letter(v) {
+                        _ if self.chunk_rhs => 0,
                         Some(c) => c,
                         None => var_letter(v),
                     };
@@ -112,6 +114,7 @@ impl Kernel {
         let locs = var_locations(&conds);
         let n = conds.len();
         let mut unbound: Vec<String> = vec![];
+        self.chunk_rhs = ty == ProdType::Chunk;
         let mut actions = vec![];
         let op = self.pre.operator;
         let pk = |k: &PrefKind| -> u8 {

@@ -4,9 +4,12 @@ cmcsoar's chunk test sets, record everything during its run, then walk the expla
 same commands in both: the summary and lists, and for each recorded rule its trace, formation,
 identity analysis, constraints and statistics and each of its instantiations' two traces. The
 order of the lists of rules is by address in Soar, so those are compared as sets.
+Also `visualize`: working memory, semantic memory and an episode at the end, and each recorded
+rule's graphs. 9.6.6's three slips in those (see cli/visualize.rs) are put right before comparing,
+and what goes by address there (identifiers, an identifier's augmentations, links) is sorted.
 Usage: SOAR_RUST=bin tools/explaincmp.py [SET/NAME-REGEX]   (needs CMCSOAR, SOAR966)
 JUST=0: without `explain justifications on`; PRE='a;b': commands before the program is sourced;
-MAXR (12) and MAXI (25): rules and instantiations walked per program; SHOW=n lines of context;
+MAXR (12) and MAXI (25): rules and instantiations walked per program; VIZ=0: no graphs; SHOW=n lines of context;
 JOBS (4). A program that crashes Soar is reported and not counted as a mismatch."""
 import os, re, subprocess, sys, tempfile, glob
 from concurrent.futures import ThreadPoolExecutor
@@ -41,7 +44,46 @@ def sections(out, cmds):
     if secs: secs[-1] += rest
     return secs
 
+def graph(c, s):
+    s = s.replace('<FONTCOLOR', '<FONT COLOR')
+    s = re.sub(r'</TD>( (?:[+\-!~=]|&[lg]t;)) </TR>', r'\1</TD> </TR>', s)
+    s = re.sub(r'</TD>([+\-!~=]|&[lg]t;)<TD', r' \1</TD><TD', s)
+    if 'shape = "box" style = "rounded"' in s:
+        s = re.sub(r'-> chunk(\d+)\[', r'-> rule\1[', s)
+    if c.startswith('visualize epmem'): return sorted(re.sub(r'\b(ID|C)_\d+', r'\1', s).split('\n'))
+    if c.startswith(('visualize wm', 'visualize smem')):
+        # (a node format's constants are numbered as they come; two of 9.6.6's can share a name)
+        names, L = {}, s.split('\n')
+        for i, x in enumerate(L):
+            m = re.fullmatch(r'   "([^"]*)" \[', x)
+            if m and i + 3 < len(L) and 'shape = "box"' in L[i + 2]:
+                names[m[1]] = re.search(r'label = "([^"]*)"', L[i + 3])[1] + '#'
+            L[i] = re.sub(r'"([^"]*)"(?= \[$|:n)', lambda m: '"' + names.get(m[1], m[1]) + '"', x)
+        s = '\n'.join(L)
+        s = re.sub(r'(\n   graph .*)', r'\1\n', s)
+        out = []
+        for b in re.split(r'\n\n+|\n(?="[^\n]*:s -> )', re.sub(r'\n}$', '', s)):
+            t = re.search(r'COLSPAN="3">(.*?)</TD>', b)
+            if t: out += [t[1]] + [t[1] + ' ' + x.strip() for x in b.split('\n') if x.strip().startswith('<TR>')]
+            else: out.append(b.strip())
+        return sorted(out)
+    # (a rule's instantiations are recorded in the order of their addresses, and their conditions
+    # and actions numbered, and colors given out, in that order)
+    s = re.sub(r'(\n   graph .*)', r'\1\n', s)
+    s = re.sub(r'(\n   (?:rule|chunk)\d+(?::\S+)?\s?-> )', r'\n\1', s, count=1)
+    B = [b.strip('\n') for b in re.split(r'\n\n(?=   (?:rule|chunk)\d+)', s)]
+    num = lambda b: int(re.match(r'   (?:rule|chunk)(\d+) \[', b)[1])
+    N = [b for b in B if re.match(r'   (?:rule|chunk)\d+ \[', b)]
+    s = '\n'.join([b for b in B if b not in N][:1] + sorted(N, key=num) + [b for b in B if b not in N][1:])
+    seen = {}
+    for x in re.findall(r'(?<=PORT=")[ac]_\d+|BGCOLOR="#\w+"', s): seen.setdefault(x, x[0] + str(len(seen)))
+    s = re.sub(r'(?<=[":])[ac]_\d+|BGCOLOR="#\w+"', lambda m: seen.get(m[0], m[0]), s)
+    L = s.split('\n')
+    ch = [x for x in L if re.match(r'   rule\d+(:\S+)?\s?-> ', x)]
+    return [x for x in L if x not in ch] + sorted(ch)
+
 def norm(c, s):
+    if c.startswith('visualize ') and 'digraph' in s: return graph(c, s.rstrip('\n'))
     L = [x.rstrip() for x in s.rstrip('\n').split('\n')]
     if c == 'explain' or c.startswith('explain list'):
         # (which ten rules a summary shows is by address too)
@@ -82,10 +124,18 @@ def one(f):
     out, rc = run('rust', c2, tag, os.path.dirname(f))
     s = sections(out, c2)
     full, k = list(cmds), len(cmds)
+    viz = os.environ.get('VIZ') != '0'
+    if viz:
+        full += ['visualize generate-image off', 'visualize viewer-launch off', 'visualize use-same-file on', 'visualize print on',
+                 'visualize file-name ' + os.path.join(tmp, tag), 'visualize wm', 'visualize wm s1 3', 'visualize smem', 'visualize epmem 1',
+                 'visualize memory-format node', 'visualize architectural-wmes on', 'visualize wm', 'visualize separate_states off', 'visualize wm s1 2']
     for i, w in walk:
         form = s[k + 1] if k + 1 < len(s) else ''
         inst = sorted({int(x) for x in re.findall(r'^   i (\d+) \(', form, re.M)})[:MAXI]
-        full += w[:5] + [f'explain instantiation {x}' for x in inst] + w[5:] + [f'explain instantiation {x}' for x in inst] + ['explain explanation-trace']
+        v1 = ['visualize ebc_analysis', 'visualize identity_graph', 'visualize color-identities on', 'visualize use-joined-identities off', 'visualize instantiations',
+              'visualize last-item-printed', 'visualize color-identities off', 'visualize use-joined-identities on'] if viz else []
+        v2 = ['visualize last-item-printed', 'visualize ebc_analysis', 'visualize rule-format name', 'visualize ebc_analysis', 'visualize rule-format full'] if viz else []
+        full += w[:5] + v1 + [f'explain instantiation {x}' for x in inst] + w[5:] + v2 + [f'explain instantiation {x}' for x in inst] + ['explain explanation-trace']
         k += len(w) + 1
     a, ra = run('rust', full, tag, os.path.dirname(f))
     b, rb = run('soar', full, tag, os.path.dirname(f))
@@ -101,6 +151,8 @@ def one(f):
             q = next((q for q in range(max(len(x), len(y))) if x[q:q+1] != y[q:q+1]), 0)
             under = next((full[t] for t in range(j, -1, -1) if full[t].startswith('explain chunk ')), '')
             bad.append(f'`{c}` ({under}) line {q+1}')
+            if c.startswith('visualize'):
+                x, y, q = [z for z in x if z not in y] or x, [z for z in y if z not in x] or y, 1
             bad += ['   soar| ' + L for L in x[max(0, q-1):q+SHOW]] + ['   rust| ' + L for L in y[max(0, q-1):q+SHOW]]
     if ra != 0: bad.append(f'rust exit {ra}')
     if seen > 1: bad.append(f'   ({seen} of {len(full)} commands differ)')

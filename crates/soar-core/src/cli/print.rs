@@ -473,7 +473,7 @@ impl Agent {
     /// An identifier's augmentations as Soar lists them: each list (impasse and input
     /// elements, a slot's elements, its acceptable-preference elements) holds the newest first,
     /// and the list is sorted stably by the printed attribute (`compare_attr`).
-    fn augs_sorted(&self, wm: &WmIx, n: u64) -> Vec<Wme> {
+    pub(super) fn augs_sorted(&self, wm: &WmIx, n: u64) -> Vec<Wme> {
         let mut res: Vec<Wme> = wm.get(&n).cloned().unwrap_or_default();
         // (attribute name, acceptable flag, newest timetag first; stable)
         res.sort_by_cached_key(|w| (self.k.sname(&w.attr), w.acc, std::cmp::Reverse(self.disp_tt(w))));
@@ -497,7 +497,7 @@ impl Agent {
     /// on any path to it (`depth` less its shortest distance). Soar's recursive walk revisits an
     /// identifier each time it finds a shorter path; a breadth-first walk over the index visits
     /// each once, which keeps `print` fast when identifiers link to each other.
-    fn mark_depths(&self, wm: &WmIx, n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
+    pub(super) fn mark_depths(&self, wm: &WmIx, n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
         let mut q = std::collections::VecDeque::new();
         marks.insert(n, depth);
         q.push_back((n, depth));
@@ -625,7 +625,7 @@ impl Agent {
 }
 
 /// Working memory by identifier.
-type WmIx = HashMap<u64, Vec<Wme>>;
+pub(super) type WmIx = HashMap<u64, Vec<Wme>>;
 
 fn is_id_token(t: &str) -> bool {
     let mut cs = t.chars();
