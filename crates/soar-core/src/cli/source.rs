@@ -460,7 +460,7 @@ impl Agent {
             // (the listing, and Soar-Lite's `--whole-file` switch, which acts where it stands)
             ("production", Some("optimize-attribute")) if argv.len() == 2 || argv.get(2).is_some_and(|a| a == "--whole-file" || a == "-w") => true,
             ("wm", Some("add" | "remove")) => true,
-            ("visualize", _) => true,
+            ("visualize" | "load" | "save", _) => true,
             ("smem", Some("--print" | "-p" | "--history" | "--stats" | "-S")) => true,
             // (a log file, or a command whose output goes to a file, takes what is printed
             // from here on)

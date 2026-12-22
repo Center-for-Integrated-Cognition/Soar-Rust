@@ -187,6 +187,8 @@ pub struct Agent {
     pub cli_wmes: Vec<Wme>,
     /// The host's shared state when the agent is embedded (`crate::embed`).
     pub io: Option<crate::embed::IoRef>,
+    /// The state of `load percepts` in an agent with no host.
+    pub(crate) percept_io: Option<crate::embed::IoRef>,
     /// The host's handler for the update event (after every output phase).
     pub update_hook: Option<Box<dyn FnMut()>>,
     pub input_hook: Option<Box<dyn FnMut()>>,
@@ -406,6 +408,7 @@ impl Agent {
             cli_adds: 0,
             cli_wmes: vec![],
             io: None,
+            percept_io: None,
             update_hook: None,
             input_hook: None,
             reinit_hook: None,
@@ -1219,6 +1222,9 @@ fn heap_mb() -> usize {
                 // (the trace of the new top state goes out through the print and XML events,
                 // not in the command's result)
                 self.emit_events();
+                if let Some(io) = &self.percept_io {
+                    io.borrow_mut().reinit();
+                }
                 if let Some(io) = self.io.clone() {
                     io.borrow_mut().reinit();
                     // (a host sees the new top state's trace through the print event)

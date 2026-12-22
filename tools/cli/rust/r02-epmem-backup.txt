@@ -1,0 +1,13 @@
+epmem -e
+source $CLIPROGS/chunk1.soar
+run 3
+epmem --backup /no/such/dir/x
+epmem --backup
+epmem --close
+init-soar
+epmem --print 2
+run 1
+epmem --print 4
+epmem --backup /no/such/dir/x
+epmem --close
+epmem --backup x

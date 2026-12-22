@@ -62,7 +62,7 @@ impl Agent {
         s.learning_on = m != 1;
     }
 
-    fn chunk_param_value(&self, name: &str) -> String {
+    pub(super) fn chunk_param_value(&self, name: &str) -> String {
         let s = &self.k.ebc.s;
         match name {
             "learn" => MODES[s.mode as usize].into(),

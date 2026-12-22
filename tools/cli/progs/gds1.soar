@@ -1,0 +1,6 @@
+sp {top1 (state <s> ^superstate nil) --> (<s> ^x 1 ^y <y> ^operator <o> +) (<y> ^z 2) (<o> ^name foo)}
+sp {sub1 (state <s> ^superstate <ss>) (<ss> ^x <x> ^operator <o>) --> (<s> ^made <x>)}
+sp {sub2 (state <s> ^superstate.y.z 2 ^made) --> (<s> ^operator <o> + =) (<o> ^name bar)}
+sp {sub3 (state <s> ^operator.name bar ^superstate.superstate nil) --> (<s> ^done 1 ^FOO1 B12S3)}
+sp {sub4 (state <s> ^done 1 ^superstate <ss>) --> (<s> ^operator <o> + =) (<o> ^name baz)}
+sp {sub5 (state <s> ^superstate <ss> -^quiescence t) (<ss> ^operator <o> +) (<o> ^name baz) --> (<s> ^operator <o> >) (<ss> ^zed 3)}

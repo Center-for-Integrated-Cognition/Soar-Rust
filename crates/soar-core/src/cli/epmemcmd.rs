@@ -177,9 +177,9 @@ impl Agent {
         }
         let nargs = |lo: usize, hi: usize| -> Result<(), String> {
             if rest.len() < lo {
-                Err("Too few non-option arguments.".into())
+                Err("Too few arguments.".into())
             } else if rest.len() > hi {
-                Err("Too many non-option arguments.".into())
+                Err("Too many arguments.".into())
             } else {
                 Ok(())
             }
@@ -201,7 +201,15 @@ impl Agent {
             _ => nargs(0, 1)?,
         }
         match op {
-            'b' => Err("Error while backing up database: episodic memory backups are not supported.".into()),
+            'b' => {
+                let Some(db) = &self.k.ep.db else {
+                    return Err("Error while backing up database: Episodic database is not currently connected.".into());
+                };
+                if std::fs::write(&rest[0], db.to_text()).is_err() {
+                    return Err("Error while backing up database: Error opening backup file: unable to open database file".into());
+                }
+                Ok(format!("Episodic memory database backed up to {}\n", rest[0]))
+            }
             'c' => {
                 self.k.ep_close();
                 Ok("Episodic memory database closed.\n".into())

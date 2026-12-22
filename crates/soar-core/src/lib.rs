@@ -32,6 +32,7 @@ pub mod epmem;
 pub mod store;
 pub mod session;
 pub mod embed;
+pub mod percepts;
 pub mod cli;
 pub mod agent;
 
