@@ -820,6 +820,8 @@ impl Agent {
             // (soar-lean's whole-file model: the file's settings apply to the agent)
             self.ord = b.st.clone();
             self.configure_kernel(&b.st);
+        } else {
+            self.ord.note_constants(&b.st.sym_rank);
         }
         for n in &added {
             self.prod_loaded(n, true);

@@ -666,6 +666,7 @@ impl Agent {
                 return Err("Production addition failed.".into());
             }
         };
+        self.ord.note_constants(&crate::config::symbol_order(&text));
         let mut cur: Vec<SrcInfo> = self.pm.iter().map(|q| q.info()).collect();
         self.index_bodies(&cur);
         let mut out = String::new();

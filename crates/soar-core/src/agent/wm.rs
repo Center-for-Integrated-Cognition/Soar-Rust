@@ -183,6 +183,17 @@ impl St {
         self.tt.iter().find(|(x, _)| x == w).map(|(_, t)| *t).unwrap_or(0)
     }
 
+    /// The constants of rules added after the first load, in the order Soar makes them: the
+    /// reorderer breaks ties by it.
+    pub fn note_constants(&mut self, ys: &[Sym]) {
+        for y in ys {
+            if !self.sym_ix.contains_key(y) {
+                self.sym_ix.insert(y.clone(), self.sym_rank.len() as u64);
+                self.sym_rank.push(y.clone());
+            }
+        }
+    }
+
     /// `St.noteSyms`.
     pub fn note_syms(&mut self, ws: &[Wme]) {
         for w in ws {

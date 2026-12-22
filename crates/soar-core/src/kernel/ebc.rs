@@ -4,6 +4,7 @@
 //! the results at the superstate's level hang off it, so that they keep their support after
 //! the substate goes away.
 
+use super::bttrace::TR_BACKTRACE;
 use super::core::*;
 use crate::agent::trace::TP;
 use crate::agent::Ev;
@@ -226,7 +227,9 @@ impl Kernel {
         if inst == NIL || self.insts.get(inst).freed {
             return;
         }
+        self.tr_bt_inst(inst);
         if self.insts.get(inst).backtrace_number == bt {
+            self.tr_bt_already();
             return;
         }
         self.insts.get_mut(inst).backtrace_number = bt;
@@ -243,15 +246,29 @@ impl Kernel {
         // (`backtrace_through_OSK`: the selection knowledge first, then the conditions)
         let ok = self.insts.get(inst).osk_prefs.clone();
         for p in ok {
+            self.tr_bt_pref(p, true);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, grounds, locals, negs, flags);
+            self.tr_bt_end();
         }
         let ok = self.insts.get(inst).osk_proposal_prefs.clone();
         for p in ok {
+            self.tr_bt_pref(p, true);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, grounds, locals, negs, flags);
+            self.tr_bt_end();
         }
         let n = self.insts.get(inst).conds.len();
         let mut b: Option<HashMap<String, Sym>> = None;
+        let bt_trace = self.tr_on(TR_BACKTRACE);
+        let mut neg_texts = vec![];
+        let prod = self.insts.get(inst).prod;
+        let traced_rcs = (bt_trace && prod != NIL).then(|| self.prods[prod as usize].rcs.get_cached(&self.rc_cache));
+        if let Some(rcs) = &traced_rcs {
+            super::chunk::trace_names_start(rcs);
+        }
         for k in 0..n {
+            if let Some(RC::Pos(p)) = traced_rcs.as_ref().and_then(|r| r.get(k)) {
+                super::chunk::trace_names_pos(p);
+            }
             let c = &self.insts.get(inst).conds[k];
             if c.kind == 0 {
                 let w = c.w;
@@ -269,10 +286,24 @@ impl Kernel {
                     b = Some(self.inst_bindings(inst));
                 }
                 let rc = self.negated_cond(inst, k, b.as_ref().unwrap());
-                if !negs.contains(&rc) {
+                let new = !negs.contains(&rc);
+                if bt_trace {
+                    let c = self.ebc_ncc_cond(&rc, &mut Default::default(), NIL);
+                    neg_texts.push(self.neg_text_ec(&c));
+                    if new {
+                        // (kept beside `negs`, for the trace)
+                        self.ebc.negated.push(c);
+                    }
+                }
+                if new {
                     negs.push(rc);
                 }
             }
+        }
+        if bt_trace {
+            let ws = |v: &[CRef]| v.iter().map(|&(i, k)| self.insts.get(i).conds[k].w).collect::<Vec<_>>();
+            let (g, l) = (ws(grounds), ws(locals));
+            self.tr_bt_lists(&g, &l, &neg_texts);
         }
     }
 
@@ -333,18 +364,24 @@ impl Kernel {
         let mut negs: Vec<RC> = vec![];
         let mut flags = [false; 3];
         for &p in &res {
+            self.tr_bt_pref(p, false);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
+            self.tr_bt_end();
         }
+        self.tr_bt_locals();
         while let Some((li, lk)) = locals.pop() {
             let c = self.insts.get(li).conds[lk].clone();
+            self.tr_bt_local(c.w);
             let mut btp = NIL;
             if c.trace != NIL {
                 btp = if self.prefs.get(c.trace).level != mgl { self.find_clone_for_level(c.trace, mgl) } else { c.trace };
             }
             if btp != NIL {
                 self.backtrace_through_instantiation(btp, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
+                self.tr_bt_end();
                 continue;
             }
+            self.tr_bt_no_trace();
             let w = self.wmes.get(c.w);
             if self.isa_goal(w.id) {
                 let (a, v, acc) = (w.attr, w.val, w.acc);
@@ -354,6 +391,7 @@ impl Kernel {
                 }
             }
         }
+        self.tr_bt_end();
         // the condition lists: grounds (from the most recent), then the negations whose
         // identifiers the grounds reach
         let ctc = self.new_tc();
@@ -381,8 +419,14 @@ impl Kernel {
             }
         }
         let mut local_neg = false;
+        self.tr_bt_negated();
+        let mut traced = std::mem::take(&mut self.ebc.negated);
         for rc in negs.into_iter().rev() {
+            let c = traced.pop();
             if self.rc_in_tc(&rc, ctc, &mut no_vars) {
+                if let Some(c) = c {
+                    self.tr_bt_grounded(self.neg_text_ec(&c));
+                }
                 let kind = if matches!(rc, RC::Neg(_)) { 1 } else { 2 };
                 lhs.push(rc);
                 lconds.push(ICond { kind, w: NIL, trace: NIL, id: NIL, attr: NIL, val: NIL, acc: false, level: 0 });

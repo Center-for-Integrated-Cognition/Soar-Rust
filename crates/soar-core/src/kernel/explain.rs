@@ -582,6 +582,16 @@ impl Kernel {
         }
     }
 
+    /// A negated condition as the backtracing trace prints it.
+    pub(super) fn neg_text_ec(&self, c: &ECond) -> super::bttrace::NegText {
+        use super::bttrace::{join_tests, NegText};
+        if c.kind == 2 {
+            return NegText::Ncc(super::bttrace::place_negations(c.ncc.iter().map(|x| self.neg_text_ec(x)).collect()));
+        }
+        let f = |k: usize| join_tests(self.xp_test(&c.f[k], false, false).parts.into_iter().map(|p| p.text).collect());
+        NegText::Pat(c.kind == 1, [f(0), f(1), f(2)], c.acc)
+    }
+
     /// `simplify_identity_in_rhs_value` and `rhs_value_to_string` (identities, not symbols).
     fn xp_rhs(&self, v: &ERhs, chunk: bool) -> ERhsRec {
         match v {

@@ -7,6 +7,7 @@
 //! not learn. With learning off (`chunk never`) the justification path of `ebc.rs` is used,
 //! which is what Soar does then.
 
+use super::bttrace::TR_BACKTRACE;
 use super::core::*;
 use super::explain::MapTy;
 use crate::agent::trace::TP;
@@ -78,6 +79,8 @@ thread_local! {
     /// The parser's placeholder variables of the rule being explained (`make_placeholder_var`
     /// then `substitute_for_placeholders`): per-letter counters that skip names in use.
     static PLACEHOLDERS: std::cell::RefCell<(std::collections::HashMap<char, u64>, std::collections::HashSet<String>)> = Default::default();
+    /// Soar's names for that rule's dot-path variables (`_pN` here).
+    static DOT_NAMES: std::cell::RefCell<std::collections::HashMap<String, Rc<str>>> = Default::default();
 }
 
 fn placeholders_reset(rcs: &[super::rete::RC]) {
@@ -101,6 +104,40 @@ fn placeholders_reset(rcs: &[super::rete::RC]) {
     let mut used = std::collections::HashSet::new();
     rcs.iter().for_each(|r| vars(r, &mut used));
     PLACEHOLDERS.with(|c| *c.borrow_mut() = (Default::default(), used));
+    DOT_NAMES.with(|m| m.borrow_mut().clear());
+}
+
+/// A variable's name in Soar: a dot path's is a placeholder of its field's letter.
+fn soar_var(v: &str, letter: impl FnOnce() -> char) -> Rc<str> {
+    if !v.starts_with("_p") {
+        return v.into();
+    }
+    if let Some(n) = DOT_NAMES.with(|m| m.borrow().get(v).cloned()) {
+        return n;
+    }
+    let n: Rc<str> = placeholder_name(letter()).into();
+    DOT_NAMES.with(|m| m.borrow_mut().insert(v.to_string(), n.clone()));
+    n
+}
+
+/// Start naming the placeholders of a rule (for the trace of a justification's analysis).
+pub(super) fn trace_names_start(rcs: &[super::rete::RC]) {
+    placeholders_reset(rcs);
+}
+
+/// Name a positive condition's placeholders, in turn.
+pub(super) fn trace_names_pos(p: &Pat) {
+    for (k, t) in [&p.id, &p.attr, &p.val].into_iter().enumerate() {
+        match t.iter().find(|x| matches!(x, STest::Var(_) | STest::Const(_))) {
+            Some(STest::Var(v)) => {
+                soar_var(v.as_str(), || placeholder_letter(p, k));
+            }
+            Some(_) => {}
+            None => {
+                placeholder_name(placeholder_letter(p, k));
+            }
+        }
+    }
 }
 
 /// The name of the placeholder variable for a field without an equality test.
@@ -318,7 +355,7 @@ pub struct Ebc {
     extra: Vec<u32>,
     grounds: Vec<(u32, usize)>,
     locals: Vec<(u32, usize)>,
-    negated: Vec<ECond>,
+    pub(super) negated: Vec<ECond>,
     constraints: Vec<Constraint>,
     last_ground: FxMap<u32, (u32, usize)>,
     tested_quiescence: bool,
@@ -634,6 +671,7 @@ impl Kernel {
                                 Some(v) => match b.get(v.as_str()) {
                                     Some(&(_, i)) => id = i,
                                     None => {
+                                        soar_var(v.as_str(), || placeholder_letter(p, k));
                                         id = self.new_inst_identity();
                                         b.insert(v.clone().to_string(), (s, id));
                                     }
@@ -676,6 +714,20 @@ impl Kernel {
         b
     }
 
+    /// The conditions of an instantiation that was not explained when it fired (one that
+    /// matched only the top state, or made while learning was off), for the analysis to
+    /// reach through selection knowledge: Soar gives such conditions no identities.
+    fn ebc_explain_plain(&mut self, inst: u32) {
+        fn plain(c: &mut ECond) {
+            c.f.iter_mut().flatten().for_each(|t| t.inst = LIT);
+            c.ncc.iter_mut().for_each(plain);
+        }
+        let n = self.ebc.inst_identity_counter;
+        self.ebc_explain_inst(inst);
+        self.ebc.inst_identity_counter = n;
+        self.insts.get_mut(inst).ec.iter_mut().for_each(plain);
+    }
+
     /// The relational, disjunction and LTI tests of a field (`add_explanation_to_condition`'s
     /// rete tests); equality tests against a variable bound elsewhere add nothing when they
     /// name the field's own symbol.
@@ -691,7 +743,7 @@ impl Kernel {
                     }
                     match b.get(v.as_str()) {
                         Some(&(s, i)) => ETest::new(TT::Eq, Rf::S(s), i),
-                        None => ETest::new(TT::Eq, Rf::V(v.as_str().into()), LIT),
+                        None => ETest::new(TT::Eq, Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                     }
                 }
                 STest::Const(c) => {
@@ -714,7 +766,7 @@ impl Kernel {
                     let mut nt = match r {
                         Term::Var(v) => match b.get(v.as_str()) {
                             Some(&(s, i)) => ETest::new(ty, Rf::S(s), i),
-                            None => ETest::new(ty, Rf::V(v.as_str().into()), LIT),
+                            None => ETest::new(ty, Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                         },
                         Term::Sym(c) => ETest::new(ty, Rf::S(self.syms.find(c)), LIT),
                     };
@@ -732,7 +784,7 @@ impl Kernel {
                 STest::LtiRel(yes, r) => match r {
                     Term::Var(v) => match b.get(v.as_str()) {
                         Some(&(s, i)) => ETest::new(TT::LtiRel(*yes), Rf::S(s), i),
-                        None => ETest::new(TT::LtiRel(*yes), Rf::V(v.as_str().into()), LIT),
+                        None => ETest::new(TT::LtiRel(*yes), Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                     },
                     Term::Sym(c) => ETest::new(TT::LtiRel(*yes), Rf::S(self.syms.find(c)), LIT),
                 },
@@ -755,7 +807,7 @@ impl Kernel {
                 Some(STest::Const(c)) => ETest::new(TT::Eq, Rf::S(self.syms.find(c)), LIT),
                 Some(STest::Var(v)) => match b.get(v.as_str()) {
                     Some(&(s, i)) => ETest::new(TT::Eq, Rf::S(s), i),
-                    None => ETest::new(TT::Eq, Rf::V(v.as_str().into()), LIT),
+                    None => ETest::new(TT::Eq, Rf::V(soar_var(v.as_str(), || placeholder_letter(p, k))), LIT),
                 },
                 // (the parser's placeholder variable)
                 _ => ETest::new(TT::Eq, Rf::V(placeholder_name(placeholder_letter(p, k)).into()), LIT),
@@ -770,7 +822,7 @@ impl Kernel {
         e
     }
 
-    fn ebc_ncc_cond(&self, rc: &super::rete::RC, b: &mut FxMap<String, (Sym, u64)>, inst: u32) -> ECond {
+    pub(super) fn ebc_ncc_cond(&self, rc: &super::rete::RC, b: &mut FxMap<String, (Sym, u64)>, inst: u32) -> ECond {
         match rc {
             super::rete::RC::Pos(p) => {
                 let e = self.ebc_neg_cond(p, 0, b, inst);
@@ -1492,7 +1544,9 @@ impl Kernel {
         if inst == NIL || self.insts.get(inst).freed {
             return;
         }
+        self.tr_bt_inst(inst);
         if self.insts.get(inst).backtrace_number == self.ebc.backtrace_number {
+            self.tr_bt_already();
             return;
         }
         self.insts.get_mut(inst).backtrace_number = self.ebc.backtrace_number;
@@ -1517,10 +1571,20 @@ impl Kernel {
             }
         }
         for p in self.insts.get(inst).osk_prefs.clone() {
+            self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
         }
         for p in self.insts.get(inst).osk_proposal_prefs.clone() {
+            self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
+        }
+        {
+            let x = self.insts.get(inst);
+            if x.ec.is_empty() && !x.conds.is_empty() && x.prod != NIL {
+                self.ebc_explain_plain(inst);
+            }
         }
         let n = self.insts.get(inst).ec.len();
         for k in 0..n {
@@ -1541,6 +1605,12 @@ impl Kernel {
                 self.add_negated(c);
             }
         }
+        if self.tr_on(TR_BACKTRACE) {
+            let ws = |v: &[(u32, usize)]| v.iter().map(|&(i, k)| self.insts.get(i).ec[k].w).collect::<Vec<_>>();
+            let negs: Vec<_> = self.insts.get(inst).ec.iter().filter(|c| c.kind != 0).map(|c| self.neg_text_ec(c)).collect();
+            let (g, l) = (ws(&self.ebc.grounds), ws(&self.ebc.locals));
+            self.tr_bt_lists(&g, &l, &negs);
+        }
     }
 
     /// `add_to_chunk_cond_set` (the negated set, without duplicates; pushed at its head).
@@ -1552,17 +1622,21 @@ impl Kernel {
     }
 
     fn ebc_trace_locals(&mut self) {
+        self.tr_bt_locals();
         while !self.ebc.locals.is_empty() {
             let r = self.ebc.locals.pop().unwrap();
             let c = self.ec_of(r);
+            self.tr_bt_local(c.w);
             let mut btp = NIL;
             if c.trace != NIL {
                 btp = if self.prefs.get(c.trace).level != self.ebc.results_mgl { self.find_clone_for_level(c.trace, self.ebc.results_mgl) } else { c.trace };
             }
             if btp != NIL {
                 self.ebc_backtrace_through_instantiation(btp, Some(&c));
+                self.tr_bt_end();
                 continue;
             }
+            self.tr_bt_no_trace();
             let x = self.wmes.get(c.w);
             if self.dbg_ebc && x.attr == self.pre.quiescence {
                 eprintln!("QLOCAL goal={} v_t={} acc={} inst={}", self.isa_goal(x.id), x.val == self.pre.t, c.acc, self.inst_name(r.0));
@@ -1575,6 +1649,7 @@ impl Kernel {
                 }
             }
         }
+        self.tr_bt_end();
     }
 
     // =====================================================================================
@@ -1711,8 +1786,12 @@ impl Kernel {
         }
         let mut local_neg = false;
         let negs = std::mem::take(&mut self.ebc.negated);
+        self.tr_bt_negated();
         for cc in negs {
             if self.ecnd_in_tc(&cc, tc) {
+                if self.tr_on(TR_BACKTRACE) {
+                    self.tr_bt_grounded(self.neg_text_ec(&cc));
+                }
                 let c = self.copy_cond(&cc, true, false);
                 lhs.push(c);
             } else {
@@ -2353,7 +2432,9 @@ impl Kernel {
         self.ebc.negated.clear();
         self.ebc.last_ground.clear();
         for p in self.ebc.results.clone() {
+            self.tr_bt_pref(p, false);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
         }
         self.ebc_trace_locals();
         let Some(mut lhs) = self.create_initial_chunk_condition_lists(mgl) else {

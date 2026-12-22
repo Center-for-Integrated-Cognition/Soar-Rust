@@ -110,6 +110,7 @@ impl TraceSet {
             (W::Consistency, TR_CONSIST),
             (W::GdsStateRemoval, TR_GDS),
             (W::ChunkWarnings, TR_CHUNKW),
+            (W::Backtracing, crate::kernel::bttrace::TR_BACKTRACE),
         ];
         for (w, t) in pairs {
             if self.has(w) {

@@ -25,6 +25,7 @@ pub mod ebc;
 pub use self::core::Kernel;
 pub mod smem;
 pub mod trace;
+pub mod bttrace;
 pub mod api;
 pub mod idgc;
 pub mod rl;
