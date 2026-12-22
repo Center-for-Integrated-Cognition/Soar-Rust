@@ -38,7 +38,7 @@ Soar-Rust adds:
   hierarchical RL and templates;
 - working-memory activation (`wma`), with decay and forgetting;
 - episodic memory (`epmem`), in memory or in a file database;
-- Soar 9.6.6's explanation-based chunking (`chunk`);
+- Soar 9.6.6's explanation-based chunking (`chunk`) and its explainer (`explain`, `chunk stats`);
 - SVS: scenes, SGEL, the scene graph, filters and commands; the `svs` inspection paths
   (`svs .`, `svs S1.scene.world.NODE`, `properties`, `draw`, `clear`, `filters`, `commands`,
   `help` and `dir`); `svs_query` (SML `Agent::SVSQuery`, and `SVSQuery` in Python); and the
@@ -179,6 +179,7 @@ To rerun the benchmarks: `tools/bench/agentscmp.py`. For the Soar-Lean task fami
 | Soar-Rust: working-memory activation | `FEAT=wma tools/runcmp.py` | 428/429; the other is an accepted `trace --wma` line order |
 | Soar-Rust: episodic memory | `FEAT=epmem,wma,smem-db-file tools/runcmp.py`, `tools/epdbcmp.py` | 1,418/1,419 (the WMA line order) and 25/25 |
 | Soar-Rust: chunking, trace and learned rules | `FEAT=chunk tools/runcmp.py` | 151/152; the other is a Soar harness artifact |
+| Soar-Rust: `explain` and `chunk stats` | `tools/explaincmp.py` | 121/134 programs the same (7,292 commands); 10 crash Soar 9.6.6 itself and are the same until then; 3 differ in a counter or in address-dependent order |
 | Soar-Rust: SVS | `FEAT=svs tools/runcmp.py`, `tools/svsenvcmp.py` | 127/131 and 7/8; the rest are ties SVS breaks by heap address |
 | Soar-Rust: SVS inspection, svs_query, viewer | `tools/svscli/svsclicmp.py` | `svs` command output, query replies and the viewer stream identical |
 

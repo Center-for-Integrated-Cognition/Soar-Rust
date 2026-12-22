@@ -72,6 +72,10 @@ as sets within each run of them (`tracenorm.py`, shared with `runcmp.py`).
   1280x1024x24 -ac` and swt.jar copied into `$SOAR966/../java`.
 - `sml/smlproxy.py LPORT RPORT LOG` logs the traffic between a client and a kernel.
 
+- `explaincmp.py [SET/NAME-REGEX]` compares `explain` (all subcommands) and `chunk stats` with
+  Soar 9.6.6 on the chunking test programs (a few seconds). `JUST=0` leaves justifications
+  unrecorded, `SETS=smem,epfuzz` picks other sets, `SHOW=N` limits the differences shown.
+
 Diagnosis: `FIRESET=1` (read by tools/tracenorm.py, so runcmp/clicmp) compares the firings and
 retractions of each elaboration as a set, each with the lines it printed. `PROG=REGEX` limits
 runcmp to matching program names.
