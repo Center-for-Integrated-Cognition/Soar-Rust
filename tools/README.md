@@ -39,6 +39,7 @@ The Rust CLI must accept soar-lean's options (`-d N`, `--settings`, `--trace-fil
     tools/build_py.sh                                    # builds python/soarlite/_soarlite.abi3.so
     python3 tools/py/pycmp.py tools/py/gridworld/gridworld.py SEED [SIZE] [MAX] [WATCH]
     NOCHUNK=1 python3 tools/py/pycmp.py tools/py/waterjug.py $SOAR966/../../Agents/water-jug-simple/water-jug.soar SEED
+    python3 tools/py/perceptcmp.py [SEED...]   # `save percepts` / `load percepts`, both ways
 
 `pycmp.py` runs a Python SML driver with KERNEL=soar (Soar 9.6.6's Python SML) and KERNEL=rust
 (`soarlite.sml`) and compares the transcripts; working-memory and preference lines are compared

@@ -3,13 +3,9 @@
 Audit of 2026-12-22: each command's options tried on Soar 9.6.6 and on Soar-Rust, and the list of
 RHS functions compared (all of 9.6.6's are present by name).
 
-Useful to people writing agents:
-- `visualize` (GraphViz pictures of working memory, smem, epmem, identity graphs and chunk formation)
-- `trace --backtracing`: accepted, prints nothing
-- `print --filename`, `print --varprint`, `print --gds`
-- `preferences --object`
-- `save percepts` / `load percepts` (recording and replaying input)
-- `epmem --backup`
+What agent writers use is now all here: `visualize`, `trace --backtracing`, `print --filename`,
+`--varprint` and `--gds`, `preferences --object`, `save percepts` / `load percepts` and
+`epmem --backup` were added on 2026-12-22.
 
 Tied to the C kernel:
 - `save rete-network` / `load rete-network`
@@ -22,7 +18,8 @@ Small differences:
 - rules that differ only in the order of tests inside a negated condition count as duplicates here,
   as different rules in 9.6.6
 - in a negated condition, an equality test on an already bound variable is printed last
-- `print -o` without a stack is an error in 9.6.6; `ls` of a missing folder; `alias` column width
+- `ls` of a missing folder, `source` of a file in a missing folder: other messages; `alias` column width
+- the parser's message for some malformed right-hand sides
 - a rule using `sum-ints` was handled differently in one probe; not analysed
 
 Explainer:
@@ -31,5 +28,14 @@ Explainer:
   the order of conditions of an smem retrieval likewise, which can change an identity number
 - 9.6.6 crashes on some deep justifications and when explaining a justification with learning off;
   Soar-Rust does not
+
+On purpose, where 9.6.6 has a slip:
+- `visualize`: 9.6.6 writes some files GraphViz can't draw (`<FONT COLOR` without `=`, unescaped
+  text, arrows to ports that don't exist, a preference mark outside its cell); here all of them draw
+- `load percepts --close` closes the stream; in 9.6.6 it stays open and warns in each input phase
+- `save chunks` to a file that can't be written is an error; 9.6.6 says it was written
+
+Files: episodic and semantic memory files (so also `epmem --backup` and `smem --backup`) are in
+Soar-Rust's own format, not SQLite. Percept files are 9.6.6's, and each program replays the other's.
 
 On purpose: product name and version lines, and the extra settings (`chunk merge-justifications` etc.).
