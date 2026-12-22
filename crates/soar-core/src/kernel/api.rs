@@ -270,6 +270,8 @@ impl Kernel {
         // (`reinitialize_agent`: the explainer's `re_init` clears its counters)
         self.stat_chunks_attempted = 0;
         self.stat_justifications = 0;
+        self.ebc.stat_chunks = 0;
+        self.explain.reinit();
         // (`Explanation_Based_Chunker::reinit`)
         self.justification_counter = 0;
         self.ebc_backtrace_number = 0;
@@ -356,6 +358,9 @@ impl Kernel {
             if p != NIL && !self.prods[p as usize].excised {
                 return true;
             }
+        }
+        if self.explain.name_in_use(n) {
+            return true;
         }
         let s = self.syms.find(&SSym::Str(crate::sym::IStr::from(n.to_string())));
         if s == NIL {

@@ -1,0 +1,1 @@
+sp {ex2 (state <s> ^superstate nil) --> (<s> ^a 1 ^b 3)}

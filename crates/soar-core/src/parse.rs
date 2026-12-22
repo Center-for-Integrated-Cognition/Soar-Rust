@@ -888,7 +888,8 @@ fn parse_cond_positive(p: &mut P) -> R<Vec<Cond>> {
 fn parse_rval(p: &mut P) -> R<RVal> {
     match p.next()? {
         Tok::Var(v) => Ok(RVal::Var(v.to_string())),
-        Tok::Sym(s) => Ok(RVal::Sym(const_of_i(&s))),
+        // (a lone `&` is not a symbol to Soar's lexer)
+        Tok::Sym(s) if &*s != "&" => Ok(RVal::Sym(const_of_i(&s))),
         Tok::Quoted(s) => Ok(RVal::Sym(Sym::Str(IStr::intern(&s)))),
         Tok::Lp => parse_call(p),
         Tok::Op(o) if o == "-" => {

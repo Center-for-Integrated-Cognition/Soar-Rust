@@ -104,6 +104,8 @@ pub struct Io {
     pub reinits: u64,
     /// SGEL sent since the last input phase.
     pub svs: Vec<String>,
+    /// The recording or replay of the input (`save percepts`, `load percepts`).
+    pub percepts: crate::percepts::Percepts,
 }
 
 impl Io {
@@ -116,6 +118,12 @@ impl Io {
     pub fn new_id(&mut self) -> Cid {
         self.next_new += 1;
         Cid::New(self.next_new)
+    }
+
+    /// The element of a handle, no longer the host's: the kernel's element and its timetag.
+    pub(crate) fn take_wme(&mut self, h: u64) -> Option<(u32, u64)> {
+        let tt = self.wmes.remove(&h)?;
+        Some((self.kwmes.remove(&h)?, tt))
     }
 
     pub fn resolve(&self, c: Cid) -> Option<u64> {
@@ -148,6 +156,7 @@ impl Io {
         self.output.clear();
         self.seen_out.clear();
         self.just_added.clear();
+        self.percepts.reset();
     }
 }
 
@@ -169,18 +178,23 @@ pub(crate) fn apply_input(k: &mut crate::kernel::core::Kernel, io: &IoCell, ops:
         return;
     }
     Io::apply_ops(k, io, ops);
+    if io.borrow().percepts.replaying() {
+        crate::percepts::replay(k, io);
+    }
 }
 
 impl Io {
     fn apply_ops(k: &mut crate::kernel::core::Kernel, io: &IoCell, ops: Vec<Op>) {
+        let record = io.borrow().percepts.capturing();
         for op in ops {
             match op {
-                Op::Add { h, id, attr, val } => {
-                    let Some(id) = io.borrow().resolve(id) else { continue };
+                Op::Add { h, id: cid, attr, val } => {
+                    let Some(id) = io.borrow().resolve(cid) else { continue };
                     let kid = k.gsym(id);
                     if kid == crate::kernel::list::NIL {
                         continue;
                     }
+                    let given = record.then(|| val.clone());
                     let v = match val {
                         Val::Str(s) => k.syms.intern(&Sym::Str(crate::sym::IStr::from(s))),
                         Val::Int(i) => k.syms.intern(&Sym::int(i as i128)),
@@ -190,9 +204,7 @@ impl Io {
                             match (known, c) {
                                 (Some(s), _) => s,
                                 (None, Cid::New(cn)) => {
-                                    let letter = attr.chars().next().filter(|c| c.is_ascii_alphabetic()).map(|c| c.to_ascii_uppercase()).unwrap_or('I');
-                                    let letter = if letter == 'S' { 'I' } else { letter };
-                                    let s = k.make_id(letter as u8, crate::kernel::core::TOP_GOAL_LEVEL);
+                                    let s = crate::percepts::new_input_id(k, &attr);
                                     let g = k.idd(s).gnum;
                                     let nm = k.gname(g);
                                     let mut b = io.borrow_mut();
@@ -204,6 +216,9 @@ impl Io {
                             }
                         }
                     };
+                    if let Some(val) = given {
+                        crate::percepts::record_add(k, &mut io.borrow_mut(), h, cid, &attr, &val);
+                    }
                     let a = k.syms.intern(&Sym::Str(crate::sym::IStr::from(attr)));
                     let w = k.add_input_wme(kid, a, v);
                     let tt = k.wmes.get(w).tt;
@@ -221,7 +236,9 @@ impl Io {
                         // remove_input_wme checks it is still one of the id's input elements
                         let w = kw.filter(|&w| (w as usize) < k.wmes.items.len() && k.wmes.get(w).tt == tt).or_else(|| k.wme_by_tt(tt));
                         if let Some(w) = w {
-                            k.remove_input_wme(w);
+                            if k.remove_input_wme(w) && record {
+                                crate::percepts::record_remove(k, &mut io.borrow_mut(), h);
+                            }
                         }
                     }
                 }
@@ -235,6 +252,18 @@ impl Cli {
     pub fn attach_io(&mut self, io: IoRef) {
         self.io = Some(io.clone());
         self.k.pre_input = Some(std::rc::Rc::new(move |k: &mut crate::kernel::core::Kernel, ops: bool| apply_input(k, &io, ops)));
+    }
+
+    /// Where a recording or replay of the input is kept: with the host's input, or with none.
+    pub(crate) fn percept_io(&mut self) -> IoRef {
+        if let Some(io) = self.io.as_ref().or(self.percept_io.as_ref()) {
+            return io.clone();
+        }
+        let io = IoCell::shared();
+        self.percept_io = Some(io.clone());
+        let hook = io.clone();
+        self.k.pre_input = Some(std::rc::Rc::new(move |k: &mut crate::kernel::core::Kernel, ops: bool| apply_input(k, &hook, ops)));
+        io
     }
 
     /// Before an input phase: the host's run event (`smlEVENT_BEFORE_INPUT_PHASE`). A stop

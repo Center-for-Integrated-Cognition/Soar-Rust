@@ -1,0 +1,1 @@
+sp {amp (state <s> ^superstate nil) --> (<s> ^made 1 &)}

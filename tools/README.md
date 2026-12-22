@@ -39,6 +39,7 @@ The Rust CLI must accept soar-lean's options (`-d N`, `--settings`, `--trace-fil
     tools/build_py.sh                                    # builds python/soarlite/_soarlite.abi3.so
     python3 tools/py/pycmp.py tools/py/gridworld/gridworld.py SEED [SIZE] [MAX] [WATCH]
     NOCHUNK=1 python3 tools/py/pycmp.py tools/py/waterjug.py $SOAR966/../../Agents/water-jug-simple/water-jug.soar SEED
+    python3 tools/py/perceptcmp.py [SEED...]   # `save percepts` / `load percepts`, both ways
 
 `pycmp.py` runs a Python SML driver with KERNEL=soar (Soar 9.6.6's Python SML) and KERNEL=rust
 (`soarlite.sml`) and compares the transcripts; working-memory and preference lines are compared
@@ -71,6 +72,11 @@ as sets within each run of them (`tracenorm.py`, shared with `runcmp.py`).
   screenshot; the two screenshots are compared pixel by pixel. Needs `Xvfb :99 -screen 0
   1280x1024x24 -ac` and swt.jar copied into `$SOAR966/../java`.
 - `sml/smlproxy.py LPORT RPORT LOG` logs the traffic between a client and a kernel.
+
+- `explaincmp.py [SET/NAME-REGEX]` compares `explain` (all subcommands), `chunk stats`
+  and `visualize`'s graphs (`VIZ=0` leaves them out) with
+  Soar 9.6.6 on the chunking test programs (a few seconds). `JUST=0` leaves justifications
+  unrecorded, `SETS=smem,epfuzz` picks other sets, `SHOW=N` sets the lines of context per difference.
 
 Diagnosis: `FIRESET=1` (read by tools/tracenorm.py, so runcmp/clicmp) compares the firings and
 retractions of each elaboration as a set, each with the lines it printed. `PROG=REGEX` limits

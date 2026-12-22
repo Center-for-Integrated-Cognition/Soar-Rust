@@ -34,7 +34,8 @@ pub fn process_options_with(argv: &[String], table: &[Opt], mut check: impl FnMu
                 break;
             }
             let exact = table.iter().find(|o| o.1 == long);
-            let poss: Vec<&Opt> = table.iter().filter(|o| o.1.starts_with(long)).collect();
+            // (each long name once)
+            let poss: Vec<&Opt> = table.iter().enumerate().filter(|(i, o)| o.1.starts_with(long) && !table[..*i].iter().any(|q| q.1 == o.1)).map(|(_, o)| o).collect();
             match exact {
                 Some(o) => *o,
                 None => {

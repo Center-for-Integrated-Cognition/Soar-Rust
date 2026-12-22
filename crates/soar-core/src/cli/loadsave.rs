@@ -42,38 +42,6 @@ fn rete_net(argv: &[String]) -> Result<String, String> {
     Err(format!("Warning: rete-network files are not supported in {} (its rule memory is not a Soar Rete).", crate::PRODUCT))
 }
 
-/// `load percepts` / `save percepts`: no stream is ever open; recording and replaying the
-/// input link come with the embedding interface.
-fn percepts(argv: &[String], save: bool) -> Result<String, String> {
-    let table: &[Opt] = if save { &[('c', "close", 0), ('f', "flush", 0), ('o', "open", 2), ('q', "query", 0)] } else { &[('c', "close", 0), ('o', "open", 2), ('q', "query", 0)] };
-    let (opts, _) = process_options(argv, table)?;
-    let mut mode = 'q';
-    let mut path = String::new();
-    for (c, a) in opts {
-        match c {
-            'c' | 'q' => mode = c,
-            'o' => {
-                mode = 'o';
-                path = a;
-            }
-            _ => {}
-        }
-    }
-    match mode {
-        'c' => Err("File is not open.".into()),
-        'o' => {
-            if path.is_empty() {
-                return Err(if save { "File name required." } else { "No filename given." }.into());
-            }
-            if !save && !std::path::Path::new(&path).is_file() {
-                return Err("Open file failed.".into());
-            }
-            Err(format!("Warning: recording and replaying percepts are not yet supported in {}.", crate::PRODUCT))
-        }
-        _ => Ok("closed\n".into()),
-    }
-}
-
 impl Agent {
     /// `load`.
     pub(crate) fn cmd_load(&mut self, argv: &[String]) -> Result<String, String> {
@@ -93,9 +61,58 @@ impl Agent {
                 Err(format!("Warning: shared-library extensions are not supported in {}.", crate::PRODUCT))
             }
             "rete-network" => rete_net(argv),
-            "percepts" => percepts(argv, false),
+            "percepts" => self.percepts(argv, false),
             "help" | "?" => Ok(format!("{}command failed (see return string for details)\n", LOAD_HELP)),
             _ => Err("Invalid load command.  Use 'load ?' to see a list of valid settings.".into()),
+        }
+    }
+
+    /// `load percepts` / `save percepts` (`ParseReplayInput`, `ParseCaptureInput`).
+    fn percepts(&mut self, argv: &[String], save: bool) -> Result<String, String> {
+        let table: &[Opt] = if save { &[('c', "close", 0), ('f', "flush", 0), ('o', "open", 2), ('q', "query", 0)] } else { &[('c', "close", 0), ('o', "open", 2), ('q', "query", 0)] };
+        let (opts, _) = process_options(argv, table)?;
+        let (mut mode, mut path, mut flush) = ('q', String::new(), false);
+        for (c, a) in opts {
+            match c {
+                'f' => flush = true,
+                'o' => (mode, path) = (c, a),
+                _ => mode = c,
+            }
+        }
+        let open = self.io.as_ref().or(self.percept_io.as_ref()).is_some_and(|io| {
+            let p = &io.borrow().percepts;
+            if save { p.capturing() } else { p.replaying() }
+        });
+        match mode {
+            'c' if !open => Err("File is not open.".into()),
+            'c' => {
+                let io = self.percept_io();
+                let p = &mut io.borrow_mut().percepts;
+                if !save {
+                    p.stop_replay();
+                } else if !p.stop_capture() {
+                    return Err("Error closing file.".into());
+                }
+                Ok(String::new())
+            }
+            'o' if open => Err("File is already open.".into()),
+            'o' if path.is_empty() => Err(if save { "File name required." } else { "No filename given." }.into()),
+            'o' if save => {
+                let seed = self.k.rstate.rng.rand_int();
+                if !self.percept_io().borrow_mut().percepts.start_capture(&path, flush, seed) {
+                    return Err("Error opening file.".into());
+                }
+                self.k.rstate.rng.reseed(seed);
+                Ok(format!("Capturing input with random seed: {}", seed))
+            }
+            'o' => {
+                let Some((seed, n)) = self.percept_io().borrow_mut().percepts.start_replay(&path) else {
+                    return Err("Open file failed.".into());
+                };
+                self.k.rstate.rng.reseed(seed);
+                Ok(format!("Loaded {} actions.", n))
+            }
+            _ => Ok(if open { "open" } else { "closed" }.into()),
         }
     }
 
@@ -114,15 +131,27 @@ impl Agent {
                 if argv.len() != 3 {
                     return Err("Syntax: save chunks <filename>".into());
                 }
-                // (Soar-Lite learns no chunks: `print --chunks --full` prints nothing)
-                std::fs::write(&argv[2], "\n").map_err(|_| "Error opening file.".to_string())?;
+                let text = self.printed("-cf") + "\n";
+                std::fs::write(&argv[2], text).map_err(|_| "Error opening file.".to_string())?;
                 Ok(format!("Chunks written to file {}.\n", argv[2]))
             }
             "rete-network" => rete_net(argv),
-            "percepts" => percepts(argv, true),
+            "percepts" => self.percepts(argv, true),
             "help" | "?" => Ok(format!("{}command failed (see return string for details)\n", SAVE_HELP)),
             _ => Err("Invalid save command.  Use 'save ?' to see a list of valid settings.".into()),
         }
+    }
+
+    /// What `print` prints with these options (rules, as `DoCommandToFile` writes them, end
+    /// with one more newline).
+    fn printed(&mut self, opts: &str) -> String {
+        let saved = std::mem::take(&mut self.out);
+        let r = self.cmd_print(&["print".to_string(), opts.to_string()]);
+        let mut t = std::mem::replace(&mut self.out, saved) + &r.unwrap_or_default();
+        if !t.is_empty() {
+            t.push('\n');
+        }
+        t
     }
 
     /// What `save agent` writes: the settings, the rules (`print -fcDrTu`) and semantic memory.
@@ -132,7 +161,13 @@ impl Agent {
         if smem_on {
             o.push_str("smem -e\n");
         }
-        o.push_str("chunk never\nchunk bottom-only off\nchunk add-osk on\nchunk allow-local-negations on\nchunk add-ltm-links off\nchunk max-chunks 50\nchunk max-dupes 3\n");
+        if cfg!(feature = "epmem") && self.k.ep.p.learning {
+            o.push_str("epmem -e\n");
+        }
+        o.push_str(&format!("chunk {}\n", self.chunk_param_value("learn")));
+        for p in ["bottom-only", "add-osk", "allow-local-negations", "add-ltm-links", "max-chunks", "max-dupes"] {
+            o.push_str(&format!("chunk {} {}\n", p, self.chunk_param_value(p)));
+        }
         o.push_str(&format!(
             "soar max-elaborations {}\nsoar max-goal-depth {}\nsoar wait-snc {}\n",
             self.k.max_elaborations,
@@ -140,16 +175,7 @@ impl Agent {
             if self.k.waitsnc { "on" } else { "off" }
         ));
         o.push_str("\n# Procedural Memory\n\n");
-        let argv: Vec<String> = ["print", "-fcDrTu"].iter().map(|s| s.to_string()).collect();
-        let saved = std::mem::take(&mut self.out);
-        let r = self.cmd_print(&argv);
-        let printed = std::mem::replace(&mut self.out, saved);
-        let printed = printed + &r.unwrap_or_default();
-        o.push_str(&printed);
-        // (the rules, as `DoCommandToFile` writes them, end with one more newline)
-        if !printed.is_empty() {
-            o.push('\n');
-        }
+        o.push_str(&self.printed("-fcDrTu"));
         o.push('\n');
         // (an enabled semantic memory is connected to be saved)
         if smem_on {

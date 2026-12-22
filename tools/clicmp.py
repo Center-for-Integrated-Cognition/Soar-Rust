@@ -3,7 +3,8 @@
 (tools/cli/soarrun.py, through SML) and in soar-lite (`--commands`), and compare what each
 command printed. Lines Soar fills with times and dates (stats timers, the stats banner) are
 left out of the comparison.
-Usage: CMCSOAR=... SOAR966=... SOAR_RUST=target/release/soar-lite tools/clicmp.py [SCRIPT...]"""
+Usage: CMCSOAR=... SOAR966=... SOAR_RUST=target/release/soar-lite tools/clicmp.py [SCRIPT...]
+With Soar-Rust also: tools/clicmp.py tools/cli/*.txt tools/cli/rust/*.txt"""
 import glob, os, re, subprocess, sys
 os.environ.setdefault('KJMERGE', '0')  # compare with Soar: Soar-Rust's merge-justifications off
 os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')  # compare with Soar: Soar-Rust's value-join reordering off (it changes firing order within a wave)

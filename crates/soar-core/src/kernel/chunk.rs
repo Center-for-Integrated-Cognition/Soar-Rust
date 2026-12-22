@@ -7,7 +7,9 @@
 //! not learn. With learning off (`chunk never`) the justification path of `ebc.rs` is used,
 //! which is what Soar does then.
 
+use super::bttrace::TR_BACKTRACE;
 use super::core::*;
+use super::explain::MapTy;
 use crate::agent::trace::TP;
 use crate::agent::Ev;
 use super::fx::FxMap;
@@ -77,6 +79,8 @@ thread_local! {
     /// The parser's placeholder variables of the rule being explained (`make_placeholder_var`
     /// then `substitute_for_placeholders`): per-letter counters that skip names in use.
     static PLACEHOLDERS: std::cell::RefCell<(std::collections::HashMap<char, u64>, std::collections::HashSet<String>)> = Default::default();
+    /// Soar's names for that rule's dot-path variables (`_pN` here).
+    static DOT_NAMES: std::cell::RefCell<std::collections::HashMap<String, Rc<str>>> = Default::default();
 }
 
 fn placeholders_reset(rcs: &[super::rete::RC]) {
@@ -100,6 +104,40 @@ fn placeholders_reset(rcs: &[super::rete::RC]) {
     let mut used = std::collections::HashSet::new();
     rcs.iter().for_each(|r| vars(r, &mut used));
     PLACEHOLDERS.with(|c| *c.borrow_mut() = (Default::default(), used));
+    DOT_NAMES.with(|m| m.borrow_mut().clear());
+}
+
+/// A variable's name in Soar: a dot path's is a placeholder of its field's letter.
+fn soar_var(v: &str, letter: impl FnOnce() -> char) -> Rc<str> {
+    if !v.starts_with("_p") {
+        return v.into();
+    }
+    if let Some(n) = DOT_NAMES.with(|m| m.borrow().get(v).cloned()) {
+        return n;
+    }
+    let n: Rc<str> = placeholder_name(letter()).into();
+    DOT_NAMES.with(|m| m.borrow_mut().insert(v.to_string(), n.clone()));
+    n
+}
+
+/// Start naming the placeholders of a rule (for the trace of a justification's analysis).
+pub(super) fn trace_names_start(rcs: &[super::rete::RC]) {
+    placeholders_reset(rcs);
+}
+
+/// Name a positive condition's placeholders, in turn.
+pub(super) fn trace_names_pos(p: &Pat) {
+    for (k, t) in [&p.id, &p.attr, &p.val].into_iter().enumerate() {
+        match t.iter().find(|x| matches!(x, STest::Var(_) | STest::Const(_))) {
+            Some(STest::Var(v)) => {
+                soar_var(v.as_str(), || placeholder_letter(p, k));
+            }
+            Some(_) => {}
+            None => {
+                placeholder_name(placeholder_letter(p, k));
+            }
+        }
+    }
 }
 
 /// The name of the placeholder variable for a field without an equality test.
@@ -153,6 +191,8 @@ fn eq_ix(f: &EField) -> usize {
 pub struct ECond {
     /// 0 positive, 1 negative, 2 conjunctive negation.
     pub kind: u8,
+    /// It tests for a state: only in a learned rule's own instantiation, for the explainer.
+    pub goal: bool,
     pub f: [EField; 3],
     pub acc: bool,
     pub w: u32,
@@ -288,7 +328,6 @@ pub struct Ebc {
     pub gc_next: usize,
     pub identity_counter: u64,
     pub inst_identity_counter: u64,
-    pub cinst_counter: u64,
     pub inst_map: FxMap<u64, u32>,
     /// `instantiation_identities` for symbols (deep copies): symbol to instantiation identity.
     pub sym_ids: FxMap<Sym, u64>,
@@ -316,7 +355,7 @@ pub struct Ebc {
     extra: Vec<u32>,
     grounds: Vec<(u32, usize)>,
     locals: Vec<(u32, usize)>,
-    negated: Vec<ECond>,
+    pub(super) negated: Vec<ECond>,
     constraints: Vec<Constraint>,
     last_ground: FxMap<u32, (u32, usize)>,
     tested_quiescence: bool,
@@ -341,7 +380,8 @@ impl Kernel {
     // identities (ebc_identity.cpp, ebc_identity_graph.cpp)
     // =====================================================================================
 
-    fn new_identity(&mut self) -> u32 {
+    fn new_identity(&mut self, goal: Sym) -> u32 {
+        self.explain.new_identity(goal);
         self.ebc.identity_counter += 1;
         let x = Ident { idset: self.ebc.identity_counter, joined: NIL, merged: vec![], lit: false, var: None, cinst: LIT, op_cond: NIL, op_field: 0, dirty: false };
         let i = match self.ebc.free_ids.pop() {
@@ -366,6 +406,10 @@ impl Kernel {
     fn ident_id(&self, i: u32) -> u64 {
         self.ebc.ids[self.jn(i) as usize].idset
     }
+    /// An identity's own number after its joined one (`get_identity`, `idset_id`).
+    pub(super) fn identity_ids(&self, i: u32) -> (u64, u64) {
+        (self.ident_id(i), self.ebc.ids[i as usize].idset)
+    }
     #[inline]
     fn literalized(&self, i: u32) -> bool {
         self.ebc.ids[self.jn(i) as usize].lit
@@ -388,8 +432,8 @@ impl Kernel {
         self.ebc.ids[self.jn(i) as usize].cinst
     }
     fn new_cinst(&mut self) -> u64 {
-        self.ebc.cinst_counter += 1;
-        self.ebc.cinst_counter
+        // (`get_new_inst_identity_id`: one counter for all)
+        self.new_inst_identity()
     }
     /// `store_variablization`.
     fn store_variablization(&mut self, i: u32, v: Rc<str>, matched: Sym) {
@@ -425,6 +469,7 @@ impl Kernel {
         if from == to {
             return;
         }
+        self.explain.n_identities_joined(1);
         self.touch(from);
         self.touch(to);
         if self.ebc.ids[from as usize].merged.len() > self.ebc.ids[to as usize].merged.len() {
@@ -516,6 +561,13 @@ impl Kernel {
                     mark_conds(&it.ec, &mut f);
                 }
             }
+            // (preferences the explainer keeps for live instantiations)
+            for e in self.explain.cached.values().flatten().filter_map(|p| p.ebc.as_ref()) {
+                e.ident.iter().for_each(|&i| f(i));
+                for r in e.funcs.iter().chain(e.cfuncs.iter()).flatten() {
+                    mark_rhs(r, &mut f);
+                }
+            }
             self.ebc.inst_map.values().for_each(|&i| f(i));
             self.ebc.dirty.iter().for_each(|&i| f(i));
         }
@@ -560,11 +612,19 @@ impl Kernel {
     }
 
     /// `get_or_add_identity`.
-    fn get_or_add_identity(&mut self, id: u64, ident: u32) -> u32 {
+    fn get_or_add_identity(&mut self, id: u64, ident: u32, goal: Sym) -> u32 {
         if let Some(&i) = self.ebc.inst_map.get(&id) {
+            if ident != NIL {
+                self.explain.stats.propagations_blocked += 1;
+            }
             return i;
         }
-        let i = if ident != NIL { ident } else { self.new_identity() };
+        let i = if ident != NIL {
+            ident
+        } else {
+            self.explain.stats.propagations += 1;
+            self.new_identity(goal)
+        };
         self.ebc.inst_map.insert(id, i);
         i
     }
@@ -611,6 +671,7 @@ impl Kernel {
                                 Some(v) => match b.get(v.as_str()) {
                                     Some(&(_, i)) => id = i,
                                     None => {
+                                        soar_var(v.as_str(), || placeholder_letter(p, k));
                                         id = self.new_inst_identity();
                                         b.insert(v.clone().to_string(), (s, id));
                                     }
@@ -653,6 +714,20 @@ impl Kernel {
         b
     }
 
+    /// The conditions of an instantiation that was not explained when it fired (one that
+    /// matched only the top state, or made while learning was off), for the analysis to
+    /// reach through selection knowledge: Soar gives such conditions no identities.
+    fn ebc_explain_plain(&mut self, inst: u32) {
+        fn plain(c: &mut ECond) {
+            c.f.iter_mut().flatten().for_each(|t| t.inst = LIT);
+            c.ncc.iter_mut().for_each(plain);
+        }
+        let n = self.ebc.inst_identity_counter;
+        self.ebc_explain_inst(inst);
+        self.ebc.inst_identity_counter = n;
+        self.insts.get_mut(inst).ec.iter_mut().for_each(plain);
+    }
+
     /// The relational, disjunction and LTI tests of a field (`add_explanation_to_condition`'s
     /// rete tests); equality tests against a variable bound elsewhere add nothing when they
     /// name the field's own symbol.
@@ -668,7 +743,7 @@ impl Kernel {
                     }
                     match b.get(v.as_str()) {
                         Some(&(s, i)) => ETest::new(TT::Eq, Rf::S(s), i),
-                        None => ETest::new(TT::Eq, Rf::V(v.as_str().into()), LIT),
+                        None => ETest::new(TT::Eq, Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                     }
                 }
                 STest::Const(c) => {
@@ -691,7 +766,7 @@ impl Kernel {
                     let mut nt = match r {
                         Term::Var(v) => match b.get(v.as_str()) {
                             Some(&(s, i)) => ETest::new(ty, Rf::S(s), i),
-                            None => ETest::new(ty, Rf::V(v.as_str().into()), LIT),
+                            None => ETest::new(ty, Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                         },
                         Term::Sym(c) => ETest::new(ty, Rf::S(self.syms.find(c)), LIT),
                     };
@@ -709,7 +784,7 @@ impl Kernel {
                 STest::LtiRel(yes, r) => match r {
                     Term::Var(v) => match b.get(v.as_str()) {
                         Some(&(s, i)) => ETest::new(TT::LtiRel(*yes), Rf::S(s), i),
-                        None => ETest::new(TT::LtiRel(*yes), Rf::V(v.as_str().into()), LIT),
+                        None => ETest::new(TT::LtiRel(*yes), Rf::V(soar_var(v.as_str(), || 'v')), LIT),
                     },
                     Term::Sym(c) => ETest::new(TT::LtiRel(*yes), Rf::S(self.syms.find(c)), LIT),
                 },
@@ -732,18 +807,22 @@ impl Kernel {
                 Some(STest::Const(c)) => ETest::new(TT::Eq, Rf::S(self.syms.find(c)), LIT),
                 Some(STest::Var(v)) => match b.get(v.as_str()) {
                     Some(&(s, i)) => ETest::new(TT::Eq, Rf::S(s), i),
-                    None => ETest::new(TT::Eq, Rf::V(v.as_str().into()), LIT),
+                    None => ETest::new(TT::Eq, Rf::V(soar_var(v.as_str(), || placeholder_letter(p, k))), LIT),
                 },
                 // (the parser's placeholder variable)
                 _ => ETest::new(TT::Eq, Rf::V(placeholder_name(placeholder_letter(p, k)).into()), LIT),
             };
             e.f[k].push(eq);
             self.ebc_other_tests(&mut e.f[k], t, b, false);
+            if kind == 1 {
+                // (not reordered: the conjunct list has them as written)
+                e.f[k][1..].reverse();
+            }
         }
         e
     }
 
-    fn ebc_ncc_cond(&self, rc: &super::rete::RC, b: &mut FxMap<String, (Sym, u64)>, inst: u32) -> ECond {
+    pub(super) fn ebc_ncc_cond(&self, rc: &super::rete::RC, b: &mut FxMap<String, (Sym, u64)>, inst: u32) -> ECond {
         match rc {
             super::rete::RC::Pos(p) => {
                 let e = self.ebc_neg_cond(p, 0, b, inst);
@@ -916,7 +995,8 @@ impl Kernel {
             }
             RhsV::Unbound(i, l) => {
                 let id = self.ebc_rhsv_inst(v, inst, unb);
-                ERhs::S { r: Rf::V(format!("{}*{}", *l as char, i).into()), inst: id, cv: LIT, ident: NIL, unbound: true }
+                let l = if *l == 0 { 'v' } else { *l as char };
+                ERhs::S { r: Rf::V(format!("{}*{}", l, i).into()), inst: id, cv: LIT, ident: NIL, unbound: true }
             }
         }
     }
@@ -938,7 +1018,7 @@ impl Kernel {
                     let id = ec[k].eq(f).inst;
                     if id != LIT {
                         let pi = if same { self.prefs.get(tr).ebc.as_ref().map(|x| x.ident[f]).unwrap_or(NIL) } else { NIL };
-                        let i = self.get_or_add_identity(id, pi);
+                        let i = self.get_or_add_identity(id, pi, mg);
                         ec[k].eq_mut(f).ident = i;
                     }
                 }
@@ -950,6 +1030,7 @@ impl Kernel {
                     let (a, c) = (ec[k].eq(0).inst, ec[k].eq(2).inst);
                     self.ebc.inst_map.insert(a, ss[0]);
                     self.ebc.inst_map.insert(c, ss[1]);
+                    self.explain.stats.propagations += 1;
                     ec[k].eq_mut(0).ident = ss[0];
                     ec[k].eq_mut(2).ident = ss[1];
                 }
@@ -958,7 +1039,7 @@ impl Kernel {
                 let t = ec[k].eq(f);
                 if t.ident == NIL && t.inst != LIT {
                     let id = t.inst;
-                    let i = self.get_or_add_identity(id, NIL);
+                    let i = self.get_or_add_identity(id, NIL, mg);
                     ec[k].eq_mut(f).ident = i;
                 }
             }
@@ -988,7 +1069,7 @@ impl Kernel {
             let Some(mut pe) = self.prefs.get_mut(p).ebc.take() else { continue };
             for f in 0..4 {
                 if pe.inst[f] != LIT {
-                    pe.ident[f] = self.get_or_add_identity(pe.inst[f], NIL);
+                    pe.ident[f] = self.get_or_add_identity(pe.inst[f], NIL, mg);
                 }
                 if let Some(fv) = pe.funcs[f].take() {
                     if self.dbg_ebc && is_chunk_inst {
@@ -1059,8 +1140,9 @@ impl Kernel {
             self.ebc.identity_counter = 0;
         }
         if level > TOP_GOAL_LEVEL {
-            let a = self.new_identity();
-            let b = self.new_identity();
+            let g = self.wmes.get(w).id;
+            let a = self.new_identity(g);
+            let b = self.new_identity(g);
             self.wmes.get_mut(w).ss_ident = [a, b];
         }
     }
@@ -1239,36 +1321,59 @@ impl Kernel {
 
     fn unify_lhs_rhs_connection(&mut self, lhs: &ECond, pref: u32) {
         let pe = self.prefs.get(pref).ebc.clone().unwrap_or_default();
+        let ii = self.map_inst(lhs.inst);
         for f in FIELDS {
             let l = lhs.eq(f).ident;
             let r = pe.ident[f];
             if r != NIL {
                 if l != NIL {
                     if self.jn(r) != self.jn(l) {
+                        self.explain_map(ii, MapTy::Join, r, l);
                         self.join_identities(r, l);
                     }
                 } else {
+                    self.explain_map(ii, MapTy::LhsLiteral, r, NIL);
                     self.literalize(r);
                 }
             } else {
                 if let Some(fv) = &pe.funcs[f] {
                     if rhs_literalizing(fv) {
-                        self.literalize_rhs_function_args(fv);
+                        self.literalize_rhs_function_args(fv, ii);
                     }
                 }
                 if l != NIL {
+                    self.explain_map(ii, if pe.funcs[f].is_some() { MapTy::FunctionCompare } else { MapTy::RhsLiteral }, l, NIL);
                     self.literalize(l);
                 }
             }
         }
         if let Some(fv) = &pe.funcs[3] {
             if rhs_literalizing(fv) {
-                self.literalize_rhs_function_args(fv);
+                self.literalize_rhs_function_args(fv, ii);
             }
         }
     }
 
-    fn literalize_rhs_function_args(&mut self, v: &ERhs) {
+    /// The instantiation an identity operation is recorded for (0 when nothing is recorded).
+    #[inline]
+    fn map_inst(&self, inst: u32) -> u64 {
+        if self.explain.recording() && inst != NIL {
+            self.insts.get(inst).i_id
+        } else {
+            0
+        }
+    }
+
+    /// `add_identity_set_mapping`, before the join or literalization it describes.
+    #[inline]
+    fn explain_map(&mut self, i_id: u64, ty: MapTy, from: u32, to: u32) {
+        if i_id != 0 {
+            let (a, b) = (self.ident_id(from), if to != NIL { self.ident_id(to) } else { 0 });
+            self.explain.map(i_id, ty, a, b);
+        }
+    }
+
+    fn literalize_rhs_function_args(&mut self, v: &ERhs, ii: u64) {
         if self.dbg_ebc {
             eprintln!("LITFN {:?}", v);
         }
@@ -1277,12 +1382,13 @@ impl Kernel {
             match a {
                 ERhs::Call(..) => {
                     if rhs_literalizing(a) {
-                        self.literalize_rhs_function_args(a);
+                        self.literalize_rhs_function_args(a, ii);
                     }
                 }
                 ERhs::S { r, ident, .. } => {
                     let sti = matches!(r, Rf::S(s) if self.is_id(*s));
                     if *ident != NIL && !sti {
+                        self.explain_map(ii, MapTy::FunctionArg, *ident, NIL);
                         self.literalize(*ident);
                     }
                 }
@@ -1294,13 +1400,17 @@ impl Kernel {
         let w = c.w;
         let cv = c.eq(2).ident;
         let lv = last.eq(2).ident;
+        let ii = self.map_inst(c.inst);
         if self.wme_is_a_singleton(w) {
             if cv != NIL || lv != NIL {
                 if cv == NIL {
+                    self.explain_map(ii, MapTy::Singleton, lv, NIL);
                     self.literalize(lv);
                 } else if lv == NIL {
+                    self.explain_map(ii, MapTy::Singleton, cv, NIL);
                     self.literalize(cv);
                 } else {
+                    self.explain_map(ii, MapTy::Singleton, cv, lv);
                     self.join_identities(cv, lv);
                 }
             }
@@ -1312,6 +1422,7 @@ impl Kernel {
                 if a != b {
                     // (Soar joins a null identity too: nothing to join here)
                     if cv != NIL && lv != NIL {
+                        self.explain_map(ii, MapTy::Singleton, cv, lv);
                         self.join_identities(cv, lv);
                     }
                 }
@@ -1324,8 +1435,10 @@ impl Kernel {
             let t = &c.f[f];
             if t.len() > 1 && t.iter().any(|x| x.ty == TT::CMatch && x.force_lit) {
                 let syms: Vec<Rf> = t.iter().filter(|x| x.ty == TT::CMatch && x.force_lit).map(|x| x.r.clone()).collect();
-                let ids: Vec<u32> = t.iter().filter(|x| x.ty == TT::Eq && x.ident != NIL && syms.contains(&x.r)).map(|x| x.ident).collect();
+                let ids: Vec<u32> = t.iter().rev().filter(|x| x.ty == TT::Eq && x.ident != NIL && syms.contains(&x.r)).map(|x| x.ident).collect();
+                let ii = self.map_inst(c.inst);
                 for i in ids {
+                    self.explain_map(ii, MapTy::ConstantMatch, i, NIL);
                     self.literalize(i);
                 }
             }
@@ -1387,6 +1500,7 @@ impl Kernel {
                             eprintln!("CACHE {} {:?} {}", rs(&eq.r), x.ty, rs(&x.r));
                         }
                         self.ebc.constraints.push(Constraint { eq: eq.clone(), c: x.clone() });
+                        self.explain.n_constraints_collected(1);
                     }
                 }
             }
@@ -1431,10 +1545,13 @@ impl Kernel {
         if inst == NIL || self.insts.get(inst).freed {
             return;
         }
+        self.tr_bt_inst(inst);
         if self.insts.get(inst).backtrace_number == self.ebc.backtrace_number {
+            self.tr_bt_already();
             return;
         }
         self.insts.get_mut(inst).backtrace_number = self.ebc.backtrace_number;
+        self.explain.backtraced(inst);
         {
             let x = self.insts.get(inst);
             if x.match_goal_level == TOP_GOAL_LEVEL {
@@ -1455,10 +1572,20 @@ impl Kernel {
             }
         }
         for p in self.insts.get(inst).osk_prefs.clone() {
+            self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
         }
         for p in self.insts.get(inst).osk_proposal_prefs.clone() {
+            self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
+        }
+        {
+            let x = self.insts.get(inst);
+            if x.ec.is_empty() && !x.conds.is_empty() && x.prod != NIL {
+                self.ebc_explain_plain(inst);
+            }
         }
         let n = self.insts.get(inst).ec.len();
         for k in 0..n {
@@ -1479,6 +1606,12 @@ impl Kernel {
                 self.add_negated(c);
             }
         }
+        if self.tr_on(TR_BACKTRACE) {
+            let ws = |v: &[(u32, usize)]| v.iter().map(|&(i, k)| self.insts.get(i).ec[k].w).collect::<Vec<_>>();
+            let negs: Vec<_> = self.insts.get(inst).ec.iter().filter(|c| c.kind != 0).map(|c| self.neg_text_ec(c)).collect();
+            let (g, l) = (ws(&self.ebc.grounds), ws(&self.ebc.locals));
+            self.tr_bt_lists(&g, &l, &negs);
+        }
     }
 
     /// `add_to_chunk_cond_set` (the negated set, without duplicates; pushed at its head).
@@ -1490,17 +1623,21 @@ impl Kernel {
     }
 
     fn ebc_trace_locals(&mut self) {
+        self.tr_bt_locals();
         while !self.ebc.locals.is_empty() {
             let r = self.ebc.locals.pop().unwrap();
             let c = self.ec_of(r);
+            self.tr_bt_local(c.w);
             let mut btp = NIL;
             if c.trace != NIL {
                 btp = if self.prefs.get(c.trace).level != self.ebc.results_mgl { self.find_clone_for_level(c.trace, self.ebc.results_mgl) } else { c.trace };
             }
             if btp != NIL {
                 self.ebc_backtrace_through_instantiation(btp, Some(&c));
+                self.tr_bt_end();
                 continue;
             }
+            self.tr_bt_no_trace();
             let x = self.wmes.get(c.w);
             if self.dbg_ebc && x.attr == self.pre.quiescence {
                 eprintln!("QLOCAL goal={} v_t={} acc={} inst={}", self.isa_goal(x.id), x.val == self.pre.t, c.acc, self.inst_name(r.0));
@@ -1513,6 +1650,7 @@ impl Kernel {
                 }
             }
         }
+        self.tr_bt_end();
     }
 
     // =====================================================================================
@@ -1649,8 +1787,12 @@ impl Kernel {
         }
         let mut local_neg = false;
         let negs = std::mem::take(&mut self.ebc.negated);
+        self.tr_bt_negated();
         for cc in negs {
             if self.ecnd_in_tc(&cc, tc) {
+                if self.tr_on(TR_BACKTRACE) {
+                    self.tr_bt_grounded(self.neg_text_ec(&cc));
+                }
                 let c = self.copy_cond(&cc, true, false);
                 lhs.push(c);
             } else {
@@ -1678,7 +1820,7 @@ impl Kernel {
             if opc != NIL && !self.literalized(eqi) {
                 let t = self.copy_field(&smallvec::smallvec![k.c.clone()], true, false).remove(0);
                 let f = self.ebc.ids[self.jn(eqi) as usize].op_field as usize;
-                attach_relational_test(&mut lhs[opc as usize].f[f], t);
+                self.attach_constraint(&mut lhs[opc as usize].f[f], t);
             } else if opcc != NIL && !self.literalized(ci) {
                 let mut e = self.copy_field(&smallvec::smallvec![k.eq.clone()], true, false).remove(0);
                 let mut t = self.copy_field(&smallvec::smallvec![k.c.clone()], true, false).remove(0);
@@ -1695,7 +1837,7 @@ impl Kernel {
                 };
                 t.ty = TT::Eq;
                 let f = self.ebc.ids[self.jn(ci) as usize].op_field as usize;
-                attach_relational_test(&mut lhs[opcc as usize].f[f], e);
+                self.attach_constraint(&mut lhs[opcc as usize].f[f], e);
                 let _ = t;
             }
         }
@@ -1704,6 +1846,13 @@ impl Kernel {
         } else {
             Some(lhs)
         }
+    }
+
+    /// The chunker's `attach_relational_test`.
+    fn attach_constraint(&mut self, f: &mut EField, t: ETest) {
+        let merged = attach_relational_test(f, t);
+        self.explain.n_constraints_attached(1);
+        self.explain.n_merged_disjunctions(merged as u64);
     }
 
     /// `generate_new_variable` for a prefix letter (lowercase), skipping names in use.
@@ -1867,20 +2016,22 @@ impl Kernel {
     }
 
     /// `merge_conditions`.
-    fn merge_conditions(&self, lhs: Vec<ECond>) -> Vec<ECond> {
+    fn merge_conditions(&mut self, lhs: Vec<ECond>) -> Vec<ECond> {
         let mut out: Vec<ECond> = Vec::with_capacity(lhs.len());
         let mut seen: FxMap<(Rf, Rf, Rf), usize> = FxMap::default();
+        let (mut merged, mut disj) = (0, 0);
         for c in lhs {
             if c.kind == 0 {
                 let key = (c.eq(0).r.clone(), c.eq(1).r.clone(), c.eq(2).r.clone());
                 if let Some(&i) = seen.get(&key) {
+                    merged += 1;
                     // `copy_non_identical_tests` of the attribute and value
                     for f in [1, 2] {
                         for t in &c.f[f] {
                             // (`copy_non_identical_test`: equality tests are not copied, a
                             // disjunction merges into one already there)
                             if t.ty != TT::Eq && !out[i].f[f].iter().any(|x| tests_identical(x, t)) {
-                                attach_relational_test(&mut out[i].f[f], t.clone());
+                                disj += attach_relational_test(&mut out[i].f[f], t.clone()) as u64;
                             }
                         }
                     }
@@ -1890,6 +2041,8 @@ impl Kernel {
             }
             out.push(c);
         }
+        self.explain.n_merged_conditions(merged);
+        self.explain.n_merged_disjunctions(disj);
         out
     }
 
@@ -2076,6 +2229,7 @@ impl Kernel {
     /// `convert_results_into_actions` (justifications): the results' symbols.
     fn convert_results_into_actions(&mut self, lhs: &[ECond]) -> Vec<(u8, [Option<ERhs>; 4])> {
         self.reset_var_gen(lhs);
+        let mg = self.insts.get(self.ebc_m_inst).match_goal;
         let mut out = vec![];
         for p in self.ebc.results.clone() {
             let ty = self.prefs.get(p).ty;
@@ -2085,7 +2239,7 @@ impl Kernel {
                 let mut pe = self.prefs.get_mut(p).ebc.take().unwrap_or_default();
                 if pe.inst[f] != LIT {
                     if pe.ident[f] == NIL {
-                        pe.ident[f] = self.get_or_add_identity(pe.inst[f], NIL);
+                        pe.ident[f] = self.get_or_add_identity(pe.inst[f], NIL, mg);
                     }
                     pe.cinst[f] = self.update_clone_id(pe.ident[f]);
                 } else {
@@ -2201,6 +2355,7 @@ impl Kernel {
             if self.trace_chunk_warnings() {
                 self.tr_push(crate::agent::trace::TR_CHUNKW, vec![TP::Fresh, TP::L("Warning: Maximum number of chunks reached.  Skipping opportunity to learn new rule.\n".into())]);
             }
+            self.explain.stats.max_chunks += 1;
             self.ebc_clean_up();
             return;
         }
@@ -2246,6 +2401,7 @@ impl Kernel {
                         ],
                     );
                 }
+                self.explain.stats.max_dupes += 1;
                 self.ebc_clean_up();
                 return;
             }
@@ -2253,6 +2409,9 @@ impl Kernel {
         self.ebc_m_inst = inst;
         self.instantiation_count += 1;
         let chunk_i_id = self.instantiation_count;
+        let watched = iprod != NIL && self.prods[iprod as usize].explain_chunks;
+        self.explain.start(watched);
+        self.stat_chunks_attempted += 1;
         // (bottom-up chunking: the goals above may not learn now)
         let mut g = self.idd(mg).higher_goal;
         while g != NIL && self.idd(g).allow_bottom_up_chunks {
@@ -2274,7 +2433,9 @@ impl Kernel {
         self.ebc.negated.clear();
         self.ebc.last_ground.clear();
         for p in self.ebc.results.clone() {
+            self.tr_bt_pref(p, false);
             self.ebc_backtrace_through_instantiation(p, None);
+            self.tr_bt_end();
         }
         self.ebc_trace_locals();
         let Some(mut lhs) = self.create_initial_chunk_condition_lists(mgl) else {
@@ -2286,6 +2447,7 @@ impl Kernel {
                 self.stop_soar = true;
                 self.reason_for_stopping = "Chunking issue detected:  Rule learned had no conditions.".into();
             }
+            self.explain.stats.no_grounds += 1;
             self.ebc_clean_up();
             return;
         };
@@ -2299,6 +2461,18 @@ impl Kernel {
         if chunk && self.ebc.correctness_issue {
             chunk = false;
         }
+        if !chunk && !self.explain.justifications {
+            self.explain.stop();
+        }
+        self.explain.tested(chunk, self.ebc.tested_local_negation, self.ebc.tested_ltm, self.ebc.tested_quiescence);
+        if self.explain.recording() {
+            for p in self.ebc.results.clone() {
+                let i = self.prefs.get(p).inst;
+                if i != inst {
+                    self.explain.result_inst(i);
+                }
+            }
+        }
         // `set_up_rule_name`
         if chunk {
             self.ebc.chunks_this_d_cycle += 1;
@@ -2307,21 +2481,7 @@ impl Kernel {
         }
         let naming_depth = if iprod != NIL { self.insts.get(inst).naming_depth + 1 } else { 0 };
         let mut name = self.generate_name_for_new_rule(chunk, inst);
-        if self.tr_on(crate::kernel::trace::TR_LEARN_NAMES) {
-            // (`set_up_rule_name`)
-            // (`start_fresh_line` also looks at a global column that is rarely at the start)
-            self.events.push(Ev::Tr(vec![
-                TP::L("\n".into()),
-                TP::L("\nLearning new rule ".into()),
-                TP::Prod(name.clone()),
-                TP::L("\n".into()),
-                TP::XB("learning"),
-                TP::XB("production"),
-                TP::XP("name", name.clone()),
-                TP::XE,
-                TP::XE,
-            ]));
-        }
+        self.tr_learning(&name);
         let mut acts;
         if chunk {
             let snap = lhs.clone();
@@ -2371,22 +2531,10 @@ impl Kernel {
                 }
             }
         }
-        let _ = reverted;
-        // (a justification is ordered the same way; kept for `trace --learning fullprint`)
-        let mut jorder: Option<(Production, Vec<(Option<usize>, Cond)>)> = None;
-        if !chunk {
-            if let Some((p, o)) = self.ebc_chunk_production(&name, &lhs, &acts, false) {
-                if self.tr_on(crate::kernel::trace::TR_LEARN_FULL) {
-                    self.just_print.push(p.clone());
-                }
-                jorder = Some((p, o));
-            }
-        }
         // (the chunk's instantiation keeps its conditions in the rule's Rete order, which
         // refraction compares against the match's token; the order's index counts positive
         // conditions only, a negation is found by its condition)
         // (a justification is not reordered: `make_production` keeps the built order)
-        let _ = &jorder;
         if let Some((p, o)) = built.as_ref() {
             // (`simplify_condition_list` before the reorder, in the merged order)
             let mut saved = simplify_econds(&mut lhs);
@@ -2412,10 +2560,17 @@ impl Kernel {
             }
             lhs = re;
             // (`restore_and_deallocate_saved_tests` in the rule's order)
-            restore_saved_econds(&mut lhs, &mut saved);
+            let (n, merged) = restore_saved_econds(&mut lhs, &mut saved);
+            // (the goal tests too, but for a state that another condition leads to)
+            let var = |t: &Test| t.iter().find_map(|x| if let STest::Var(v) = x { Some(v.clone()) } else { None });
+            let pos: Vec<&Pat> = p.conds.iter().filter_map(|c| if let Cond::Pos(q) = c { Some(q) } else { None }).collect();
+            let vals: Vec<_> = pos.iter().filter_map(|q| var(&q.val)).collect();
+            let goals = pos.iter().filter(|q| q.goal && var(&q.id).is_none_or(|v| !vals.contains(&v))).count() as u64;
+            self.explain.n_operational_constraints(n + goals);
+            self.explain.n_merged_disjunctions(merged);
         }
         // the chunk's instantiation: the conditions with their matched symbols back
-        let chunk_ec: Vec<ECond> = lhs.iter().map(|c| self.reinstantiate_cond(c, chunk)).collect();
+        let chunk_ec: Vec<ECond> = lhs.iter().map(|c| self.reinstantiate_cond(c, chunk || reverted)).collect();
         if self.dbg_ebc {
             eprintln!("CHUNKEC {}\n{}", name, self.dbg_lhs(&chunk_ec));
         }
@@ -2433,10 +2588,13 @@ impl Kernel {
         };
         // the instantiation
         self.prods[prod_index as usize].naming_depth = naming_depth;
+        self.prods[prod_index as usize].explain_chunks = watched;
+        // (the instantiation each condition came from, for the explainer)
+        let mine: Vec<Option<u64>> =
+            if self.explain.recording() { chunk_ec.iter().map(|c| (c.inst != NIL).then(|| self.insts.get(c.inst).i_id)).collect() } else { vec![] };
         let ci = self.new_inst(prod_index, NIL, NIL);
         self.instantiation_count -= 1;
         self.insts.get_mut(ci).i_id = chunk_i_id;
-        self.stat_chunks_attempted += 1;
         {
             let (tq, tl) = (self.ebc.tested_quiescence, self.ebc.tested_local_negation);
             let (ltm, dc) = (self.ebc.tested_ltm, self.ebc.tested_deep_copy);
@@ -2515,6 +2673,12 @@ impl Kernel {
         self.calculate_support(ci, inst);
         let ok = self.ebc_add_to_rete(prod_index, ci, chunk, inst);
         if ok {
+            if self.explain.any_enabled() {
+                self.explain_goal_tests(ci, &lhs);
+            }
+            if self.explain.recording() {
+                self.explain_record(&name, chunk, &lhs, ci, inst, &mine);
+            }
             if let Some(p) = chunk_src {
                 self.chunks_new.push(p);
             }
@@ -2547,6 +2711,135 @@ impl Kernel {
         }
     }
 
+    /// `set_up_rule_name`'s trace.
+    pub(super) fn tr_learning(&mut self, name: &str) {
+        if self.tr_on(crate::kernel::trace::TR_LEARN_NAMES) {
+            // (`start_fresh_line` also looks at a global column that is rarely at the start)
+            self.events.push(Ev::Tr(vec![
+                TP::L("\n".into()),
+                TP::L("\nLearning new rule ".into()),
+                TP::Prod(name.to_string()),
+                TP::L("\n".into()),
+                TP::XB("learning"),
+                TP::XB("production"),
+                TP::XP("name", name.to_string()),
+                TP::XE,
+                TP::XE,
+            ]));
+        }
+    }
+
+    /// `trace --learning fullprint`: the learned rule.
+    pub(super) fn tr_learned(&mut self, prod: u32) {
+        if self.tr_on(crate::kernel::trace::TR_LEARN_FULL) {
+            if self.prods[prod as usize].ty == ProdType::Justification {
+                // (it may be gone by the time its text is printed)
+                let p = self.justification_production(prod);
+                self.just_print.push(p);
+            }
+            let n = self.prods[prod as usize].name.clone();
+            self.events.push(Ev::Tr(vec![TP::L("\n".into()), TP::XB("learning"), TP::FullProd(n), TP::XE]));
+        }
+    }
+
+    /// A justification as a production, from what its Rete was built from: ground conditions
+    /// in the order they were built, the first one on each state testing that it is one.
+    pub fn justification_production(&self, prod: u32) -> Production {
+        use super::rete::RC;
+        let p = &self.prods[prod as usize];
+        let mut seen: Vec<u64> = vec![];
+        let conds = p
+            .rcs
+            .get_cached(&self.rc_cache)
+            .iter()
+            .map(|r| match r {
+                RC::Pos(q) => {
+                    let mut q = q.clone();
+                    q.goal = match q.id.iter().find_map(|t| if let STest::Const(SSym::Id(g)) = t { Some(*g) } else { None }) {
+                        Some(g) if !seen.contains(&g) && self.gsym(g) != NIL && self.isa_goal(self.gsym(g)) => {
+                            seen.push(g);
+                            true
+                        }
+                        _ => false,
+                    };
+                    Cond::Pos(q)
+                }
+                RC::Neg(q) => Cond::Neg(vec![q.clone()]),
+                RC::Ncc(v) => {
+                    fn nodes(v: &[RC], d: usize, out: &mut NegNodes) {
+                        out.push((d, v.iter().filter_map(|x| if let RC::Pos(q) = x { Some(q.clone()) } else { None }).collect()));
+                        for x in v {
+                            match x {
+                                RC::Pos(_) => {}
+                                RC::Neg(q) => out.push((d + 1, vec![q.clone()])),
+                                RC::Ncc(v) => nodes(v, d + 1, out),
+                            }
+                        }
+                    }
+                    let mut ns: NegNodes = vec![];
+                    nodes(v, 0, &mut ns);
+                    if ns.len() == 1 {
+                        Cond::Neg(ns.remove(0).1)
+                    } else {
+                        Cond::Nccg(ns)
+                    }
+                }
+            })
+            .collect();
+        let mut acts = vec![];
+        for a in &p.actions {
+            let RAction::Make { id, attr, value, ty, referent, .. } = a else { continue };
+            let id = match id {
+                RhsV::Sym(s) if self.is_id(*s) => format!("\u{1}{}", self.sym_str(*s)),
+                _ => continue,
+            };
+            let (at, v, r) = (self.rhsv_rval(attr), self.rhsv_rval(value), referent.as_ref().map(|x| self.rhsv_rval(x)));
+            acts.extend(self.rule_action(id, at, v, r, *ty));
+        }
+        Production { name: p.name.clone(), conds, acts, lits: vec![], support: None, template: false, chunk: false, src: Default::default() }
+    }
+
+    fn rhsv_rval(&self, v: &RhsV) -> RVal {
+        match v {
+            RhsV::Sym(s) if *s != NIL => RVal::Sym(self.syms.sym(*s).clone()),
+            RhsV::Call(f, a) => RVal::Call(f.clone(), a.iter().map(|x| self.rhsv_rval(x)).collect()),
+            _ => RVal::Var("v*".into()),
+        }
+    }
+
+    /// A preference of a learned rule as an action (None: a preference it cannot have).
+    fn rule_action(&self, id: String, attr: RVal, val: RVal, r: Option<RVal>, ty: u8) -> Option<Action> {
+        if attr == RVal::Sym(SSym::Str("operator".into())) && ty != REJECT || (ty != ACCEPTABLE && ty != REJECT) {
+            let k = match ty {
+                ACCEPTABLE => PrefKind::Acceptable,
+                REJECT => PrefKind::Reject,
+                REQUIRE => PrefKind::Require,
+                PROHIBIT => PrefKind::Prohibit,
+                BEST => PrefKind::Best,
+                WORST => PrefKind::Worst,
+                BETTER => PrefKind::Better,
+                WORSE => PrefKind::Worse,
+                UNARY_INDIFFERENT => PrefKind::UnaryIndiff,
+                NUMERIC_INDIFFERENT => PrefKind::NumericIndiff,
+                _ => PrefKind::BinaryIndiff,
+            };
+            if attr != RVal::Sym(SSym::Str("operator".into())) {
+                if self.dbg_ebc {
+                    eprintln!("CHUNK-NONE pref {:?} {:?}", attr, k);
+                }
+                return None;
+            }
+            Some(match (k, r) {
+                (PrefKind::NumericIndiff, Some(RVal::Sym(n))) => Action::Pref(id, val, PrefKind::NumericIndiff, None, Some(n)),
+                (k, r) => Action::Pref(id, val, k, r, None),
+            })
+        } else if ty == REJECT {
+            Some(Action::Remove(id, attr, val))
+        } else {
+            Some(Action::Make(id, attr, val))
+        }
+    }
+
     fn trace_chunk_warnings(&self) -> bool {
         self.tr_on(crate::agent::trace::TR_CHUNKW)
     }
@@ -2559,6 +2852,7 @@ impl Kernel {
 
     /// `clean_up`.
     fn ebc_clean_up(&mut self) {
+        self.explain.stop();
         self.ebc.goal_test_limit = None;
         self.ebc.results.clear();
         self.ebc.extra.clear();
@@ -2783,36 +3077,7 @@ impl Kernel {
             let attr = self.erhs_rval(a[1].as_ref().unwrap());
             let val = self.erhs_rval(a[2].as_ref().unwrap());
             let r = a[3].as_ref().map(|v| self.erhs_rval(v));
-            let act = if attr == RVal::Sym(SSym::Str("operator".into())) && *ty != REJECT || (*ty != ACCEPTABLE && *ty != REJECT) {
-                let k = match *ty {
-                    ACCEPTABLE => PrefKind::Acceptable,
-                    REJECT => PrefKind::Reject,
-                    REQUIRE => PrefKind::Require,
-                    PROHIBIT => PrefKind::Prohibit,
-                    BEST => PrefKind::Best,
-                    WORST => PrefKind::Worst,
-                    BETTER => PrefKind::Better,
-                    WORSE => PrefKind::Worse,
-                    UNARY_INDIFFERENT => PrefKind::UnaryIndiff,
-                    NUMERIC_INDIFFERENT => PrefKind::NumericIndiff,
-                    _ => PrefKind::BinaryIndiff,
-                };
-                if attr != RVal::Sym(SSym::Str("operator".into())) {
-                    if self.dbg_ebc {
-                        eprintln!("CHUNK-NONE pref {:?} {:?}", attr, k);
-                    }
-                    return None;
-                }
-                match (k, r) {
-                    (PrefKind::NumericIndiff, Some(RVal::Sym(n))) => Action::Pref(id, val, PrefKind::NumericIndiff, None, Some(n)),
-                    (k, r) => Action::Pref(id, val, k, r, None),
-                }
-            } else if *ty == REJECT {
-                Action::Remove(id, attr, val)
-            } else {
-                Action::Make(id, attr, val)
-            };
-            out_acts.push(act);
+            out_acts.push(self.rule_action(id, attr, val, r, *ty)?);
         }
         if self.ebc.s.add_ltm_links {
             for (v, s) in self.ebc.linked_stis.clone() {
@@ -2899,9 +3164,8 @@ impl Kernel {
             eprintln!("ADDING {} conds={} chunk={}", self.prods[prod as usize].name, self.prods[prod as usize].rcs.len(), chunk);
         }
         let r = self.add_learned_to_rete(prod, inst, chunk, warn);
-        if r != 0 && self.tr_on(crate::kernel::trace::TR_LEARN_FULL) {
-            let n = self.prods[prod as usize].name.clone();
-            self.events.push(Ev::Tr(vec![TP::L("\n".into()), TP::XB("learning"), TP::FullProd(n), TP::XE]));
+        if r != 0 {
+            self.tr_learned(prod);
         }
         if self.dbg_ebc {
             eprintln!("ADD-LEARNED {} -> {}", self.prods[prod as usize].name, r);
@@ -2909,6 +3173,8 @@ impl Kernel {
         match r {
             0 => {
                 // a duplicate
+                let of = std::mem::take(&mut self.duplicate_of);
+                self.explain.duplicate(&of);
                 let ip = self.insts.get(orig).prod;
                 if ip != NIL {
                     let dc = self.d_cycle_count;
@@ -2923,9 +3189,14 @@ impl Kernel {
                 false
             }
             1 => {
-                if self.ebc.s.interrupt {
+                // (a justification interrupts only while the explainer records them)
+                if self.ebc.s.interrupt && (chunk || self.explain.justifications) {
                     self.stop_soar = true;
                     self.reason_for_stopping = if chunk { "Soar learned a new rule." } else { "Soar learned a new justification." }.into();
+                }
+                if self.ebc.s.interrupt_watched && chunk && self.explain.recording() {
+                    self.stop_soar = true;
+                    self.reason_for_stopping = "Soar learned a new rule from a watched production.".into();
                 }
                 true
             }
@@ -2958,15 +3229,16 @@ fn rhs_literalizing(v: &ERhs) -> bool {
 }
 
 /// `attach_relational_test` (`add_test` merging disjunctions: a second disjunction keeps only
-/// the values both allow, in the first one's order).
-fn attach_relational_test(f: &mut EField, t: ETest) {
+/// the values both allow, in the first one's order: true then).
+fn attach_relational_test(f: &mut EField, t: ETest) -> bool {
     if t.ty == TT::Disj {
         if let Some(d) = f.iter_mut().find(|x| x.ty == TT::Disj) {
             d.disj.retain(|s| t.disj.contains(s));
-            return;
+            return true;
         }
     }
     f.push(t);
+    false
 }
 
 /// A test the reorderer took off its condition (`saved_test`).
@@ -3008,7 +3280,9 @@ fn simplify_econds(lhs: &mut [ECond]) -> Vec<SavedTest> {
 /// `restore_and_deallocate_saved_tests`: each saved test goes back on the first field (in the
 /// rule's order) whose equality is its variable or (reversed) its referent, once the other
 /// side is bound; a test that never fits is dropped.
-fn restore_saved_econds(lhs: &mut [ECond], sts: &mut Vec<SavedTest>) {
+/// Gives the number of tests put back, and of disjunctions merged.
+fn restore_saved_econds(lhs: &mut [ECond], sts: &mut Vec<SavedTest>) -> (u64, u64) {
+    let mut n = (0, 0);
     let mut bound: std::collections::HashSet<Rc<str>> = std::collections::HashSet::new();
     let is_bound = |b: &std::collections::HashSet<Rc<str>>, r: &Rf| match r {
         Rf::V(v) => b.contains(v),
@@ -3053,7 +3327,8 @@ fn restore_saved_econds(lhs: &mut [ECond], sts: &mut Vec<SavedTest>) {
                 if let Some(t) = add {
                     // (`add_test_if_not_already_there`)
                     if !c.f[f].iter().any(|x| tests_identical(x, &t)) {
-                        attach_relational_test(&mut c.f[f], t);
+                        n.1 += attach_relational_test(&mut c.f[f], t) as u64;
+                        n.0 += 1;
                     }
                     sts.remove(k);
                 } else {
@@ -3069,6 +3344,7 @@ fn restore_saved_econds(lhs: &mut [ECond], sts: &mut Vec<SavedTest>) {
             }
         }
     }
+    n
 }
 
 fn test_can_be_transitive_constraint(t: &ETest) -> bool {
@@ -3357,6 +3633,11 @@ impl Kernel {
             self.reason_for_stopping = msg.into();
         }
         if r == Reord::Rhs || r == Reord::Unconnected {
+            if r == Reord::Rhs && self.explain.any_enabled() {
+                // (the conditions were reordered already, their tests taken off and put back)
+                let n = self.tests_to_restore(lhs);
+                self.explain.n_operational_constraints(n);
+            }
             if warn {
                 self.events.push(Ev::Tr(vec![TP::L("Attempting to repair rule.\n".into())]));
             }
@@ -3367,6 +3648,7 @@ impl Kernel {
             }
             let mut d2 = vec![];
             if self.ebc_validate(name, lhs, acts, &mut d2, false) == Reord::Ok {
+                self.explain.repaired();
                 if warn {
                     self.events.push(Ev::Tr(vec![TP::L("...repair succeeded.\n".into())]));
                     self.ebc_print_built_rule("Repaired rule:", name, lhs, acts, true);
@@ -3378,6 +3660,26 @@ impl Kernel {
             self.events.push(Ev::Tr(vec![TP::L("...repair failed.\n".into())]));
         }
         false
+    }
+
+    /// How many tests the reorderer puts back on a rule's conditions: those beside the
+    /// equality tests, and a goal test for each state no other condition leads to.
+    fn tests_to_restore(&self, lhs: &[ECond]) -> u64 {
+        let var = |r: &Rf| if let Rf::V(v) = r { Some(v.clone()) } else { None };
+        let pos: Vec<&ECond> = lhs.iter().filter(|c| c.kind == 0).collect();
+        let vals: Vec<_> = pos.iter().filter_map(|c| var(&c.eq(2).r)).collect();
+        let mut n = 0;
+        let mut goals: Vec<Rc<str>> = vec![];
+        for c in pos {
+            n += c.f.iter().flatten().filter(|t| t.ty != TT::Eq && !matches!(t.ty, TT::Lti(_))).count() as u64;
+            if let Some(v) = var(&c.eq(0).r) {
+                let s = self.ebc.var_sym.get(&v).copied().unwrap_or(NIL);
+                if s != NIL && self.is_id(s) && self.isa_goal(s) && !vals.contains(&v) && !goals.contains(&v) {
+                    goals.push(v);
+                }
+            }
+        }
+        n + goals.len() as u64
     }
 
     /// `Repair_Manager::repair_rule`.
@@ -3479,6 +3781,7 @@ impl Kernel {
             let inst = if pref != NIL { self.prefs.get(pref).inst } else { NIL };
             lhs.push(ECond {
                 kind: 0,
+                goal: false,
                 f: [smallvec::smallvec![ti], smallvec::smallvec![ETest::new(TT::Eq, Rf::S(attr), LIT)], smallvec::smallvec![tv]],
                 acc,
                 w,

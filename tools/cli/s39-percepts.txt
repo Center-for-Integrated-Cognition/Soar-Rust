@@ -1,0 +1,16 @@
+source $CLIPROGS/loadfile1.soar
+print
+save percepts
+load percepts
+save percepts --close
+load percepts --close
+save percepts --open /no/such/dir/x
+load percepts --open /no/such/dir/x
+srand 7
+save percepts --open $SAVEDIR/percepts
+save percepts
+save percepts --open $SAVEDIR/percepts2
+load percepts --open $SAVEDIR/percepts
+run 3
+save percepts --close
+save percepts

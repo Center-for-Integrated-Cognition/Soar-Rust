@@ -1,0 +1,40 @@
+source $CLIPROGS/../progs/gds1.soar
+print -F sub1
+decide indifferent-selection --first
+run 2
+print -g
+run 1
+print -g
+run 1
+print -g
+run 1
+gds_print
+print -v s1 -d 3
+print -v s2 -d 1
+print -v -i s3
+preferences -o s2
+preferences -o -t s3
+preferences s1 nosuch
+preferences s1 io
+preferences y1 nosuch
+preferences y1 z
+preferences o1
+preferences --n s2
+preferences -nw s2
+preferences -o -3 y1
+print -e -t s1
+print -t
+print -d 2
+print -T -F
+print -r -F
+print -j -F
+print -j -F -f
+print -c -F
+print -cF -f
+excise sub1
+print -g
+init-soar
+print -g
+source $CLIPROGS/ampersand.soar
+sp {amq (state <s> ^superstate nil) --> (<s> ^made 1 &)}
+sp {amr (state <s> ^superstate nil) --> (write + 3)}

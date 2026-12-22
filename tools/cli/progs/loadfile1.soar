@@ -1,0 +1,5 @@
+sp {ex4 (state <s> ^superstate nil) --> (<s> ^a 1 ^b 4)}
+load file loadfile2.soar
+save percepts
+sp {ex5 (state <s> ^superstate nil) --> (<s> ^a 1 ^b 5)}
+save percepts

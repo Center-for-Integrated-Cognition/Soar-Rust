@@ -633,6 +633,7 @@ impl Kernel {
             let x = self.insts.get_mut(inst);
             x.match_goal = state;
             x.match_goal_level = gl;
+            x.tested_ltm = true;
         }
         let mut conds = vec![];
         let sw = self.idd(state).smem_w;

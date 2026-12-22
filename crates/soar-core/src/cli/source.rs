@@ -8,6 +8,7 @@
 //! does); this walks the file again only for what it prints, applying the commands that
 //! belong to the command line (trace level, aliases, echo).
 
+use crate::kernel::fx::FxMap;
 use super::Agent;
 use crate::loader;
 use crate::parse;
@@ -96,13 +97,21 @@ pub fn commands(text: &str) -> Vec<(usize, String)> {
 fn soar_parse_error(e: &str) -> String {
     if e == parse::BAD_NAME {
         format!("{}\n", e)
-    } else if e.contains("found Soar.Parse.Tok.dot") {
+    } else if e.contains("found Soar.Parse.Tok.dot") || e.contains("expected a right-hand-side value") {
         "Illegal value for RHS value\n".into()
     } else if e.contains("attribute-value test after the state/impasse test") {
         "Error: Expected attribute-value test after state/impasse test. Did you forget to add \"^type state\" or \"^superstate nil\"?\n".into()
     } else {
         format!("Error: {}\n", e)
     }
+}
+
+/// A key for a rule's name.
+fn name_key(n: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = crate::kernel::fx::FxHasher::default();
+    n.hash(&mut h);
+    h.finish()
 }
 
 fn full_path(path: &str) -> String {
@@ -162,11 +171,35 @@ impl Agent {
         self.index_bodies(&cur);
         let dir = loader::path_parent(path).unwrap_or_else(|| ".".into());
         let mut dirs = (dir, vec![]);
-        let ok = self.source_file(path, &mut dirs, &mut cur, out, tot, seg);
+        let mut files = Default::default();
+        let ok = self.source_file(path, &mut dirs, &mut cur, out, tot, seg, &mut files);
+        if !files.is_empty() {
+            for q in &mut self.pm {
+                if let Some(f) = files.get(&name_key(&q.name)) {
+                    q.file = *f;
+                }
+            }
+        }
         // (the duplicate index serves only this pass)
         self.src_body_ix = Default::default();
         self.src_names = Default::default();
         ok
+    }
+
+    /// A sourced file's place in `src_files`.
+    fn src_file_index(&mut self, path: &str) -> u32 {
+        let full = full_path(path);
+        // (Soar's is the directory it moved to, then the file name)
+        #[cfg(not(windows))]
+        let full = match full.rsplit_once('/').map(|(d, f)| (std::fs::canonicalize(if d.is_empty() { "/" } else { d }), f)) {
+            Some((Ok(d), f)) => format!("{}/{}", d.display().to_string().trim_end_matches('/'), f),
+            _ => full,
+        };
+        let i = self.src_files.iter().position(|f| **f == *full).unwrap_or_else(|| {
+            self.src_files.push(full.into());
+            self.src_files.len() - 1
+        });
+        i as u32 + 1
     }
 
     /// The end of a sourced file: a newline if rules were sourced since a file last ended.
@@ -231,8 +264,10 @@ impl Agent {
         }
     }
 
-    /// Returns false when an error stopped the sourcing.
-    fn source_file(&mut self, path: &str, dirs: &mut (String, Vec<String>), cur: &mut Vec<SrcInfo>, out: &mut String, tot: &mut SrcCounts, seg: bool) -> bool {
+    /// Returns false when an error stopped the sourcing; notes in `files` which file each rule
+    /// is from.
+    #[allow(clippy::too_many_arguments)]
+    fn source_file(&mut self, path: &str, dirs: &mut (String, Vec<String>), cur: &mut Vec<SrcInfo>, out: &mut String, tot: &mut SrcCounts, seg: bool, files: &mut FxMap<u64, u32>) -> bool {
         let Ok(text) = loader::read_source(path) else {
             out.push_str(&format!("Failed to open file for reading: {}\n", path));
             return false;
@@ -244,6 +279,7 @@ impl Agent {
         let saved_dir = dirs.0.clone();
         dirs.0 = loader::path_parent(path).unwrap_or_else(|| dirs.0.clone());
         let mut here = SrcCounts::default();
+        let mut file = None;
         let mut last = String::new();
         for (line, c) in commands(&text) {
             let w = first_word(&c).to_string();
@@ -275,7 +311,10 @@ impl Agent {
                         }
                     };
                     for p in prods {
-                        self.add_sourced(p, cur, out, &mut here);
+                        let key = name_key(&p.name);
+                        if self.add_sourced(p, cur, out, &mut here).1 {
+                            files.insert(key, *file.get_or_insert_with(|| self.src_file_index(path)));
+                        }
                     }
                 }
                 "source" => {
@@ -312,7 +351,7 @@ impl Agent {
                         tot.sourced += std::mem::take(&mut here.sourced);
                         tot.ignored += std::mem::take(&mut here.ignored);
                         let mut sub = SrcCounts::default();
-                        let r = self.source_file(&f, dirs, cur, out, &mut sub, false);
+                        let r = self.source_file(&f, dirs, cur, out, &mut sub, false, files);
                         tot.sourced += sub.sourced;
                         tot.ignored += sub.ignored;
                         tot.excised.extend(sub.excised);
@@ -421,6 +460,7 @@ impl Agent {
             // (the listing, and Soar-Lite's `--whole-file` switch, which acts where it stands)
             ("production", Some("optimize-attribute")) if argv.len() == 2 || argv.get(2).is_some_and(|a| a == "--whole-file" || a == "-w") => true,
             ("wm", Some("add" | "remove")) => true,
+            ("visualize" | "load" | "save", _) => true,
             ("smem", Some("--print" | "-p" | "--history" | "--stats" | "-S")) => true,
             // (a log file, or a command whose output goes to a file, takes what is printed
             // from here on)
@@ -666,6 +706,7 @@ impl Agent {
                 return Err("Production addition failed.".into());
             }
         };
+        self.ord.note_constants(&crate::config::symbol_order(&text));
         let mut cur: Vec<SrcInfo> = self.pm.iter().map(|q| q.info()).collect();
         self.index_bodies(&cur);
         let mut out = String::new();

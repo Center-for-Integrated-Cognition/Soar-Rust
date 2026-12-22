@@ -1,0 +1,5 @@
+chunk always
+sp {top (state <s> ^superstate nil) --> (<s> ^a 1 ^b 2)}
+sp {sub (state <s> ^superstate <ss>) (<ss> ^superstate nil ^a <a> ^b <b>) --> (<ss> ^c <b>)}
+sp {def3 
+ :default (state <s> ^superstate nil ^c <x>) --> (<s> ^d <x>)}

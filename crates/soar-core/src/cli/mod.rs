@@ -10,12 +10,15 @@ pub mod trace;
 pub mod opts;
 pub mod loadsave;
 pub mod excluded;
+pub mod explaincmd;
 pub mod rlcmd;
 pub mod wmacmd;
 pub mod epmemcmd;
 pub mod chunkcmd;
 pub mod svscmd;
-pub mod debugviz;
+pub mod debug;
+pub mod visualize;
+mod vizcolors;
 pub mod wm;
 pub mod production;
 pub mod pfind;
@@ -101,6 +104,13 @@ pub struct Agent {
     /// The column of the print stream (Soar wraps printed augmentations at 80 columns, counting
     /// from where the previous output ended).
     pub col: usize,
+    /// Column stops of the explainer's and chunker's output (`m_column_indent`: a command
+    /// keeps the ones it does not set).
+    pub(crate) stops: [usize; 10],
+    /// The files rules were sourced from (`PmRule::file`).
+    pub(crate) src_files: Vec<std::sync::Arc<str>>,
+    /// `visualize`'s settings.
+    pub(crate) viz: visualize::Viz,
     /// `preferences`' source detail for this call (`print_preference_and_source`).
     pub pref_src: Option<u8>,
     /// `timers_kernel` and `timers_cpu` (seconds, wall clock): the kernel's phases, and the
@@ -177,6 +187,8 @@ pub struct Agent {
     pub cli_wmes: Vec<Wme>,
     /// The host's shared state when the agent is embedded (`crate::embed`).
     pub io: Option<crate::embed::IoRef>,
+    /// The state of `load percepts` in an agent with no host.
+    pub(crate) percept_io: Option<crate::embed::IoRef>,
     /// The host's handler for the update event (after every output phase).
     pub update_hook: Option<Box<dyn FnMut()>>,
     pub input_hook: Option<Box<dyn FnMut()>>,
@@ -351,6 +363,9 @@ impl Agent {
             // (a new Soar 9.6.6 agent's print column is 18, counting from 1; measured through
             // SML, as the first wrapped print of a fresh agent shows)
             col: 17,
+            stops: [0; 10],
+            viz: Default::default(),
+            src_files: vec![],
             pref_src: None,
             timer_kernel: 0.0,
             timer_total: 0.0,
@@ -393,6 +408,7 @@ impl Agent {
             cli_adds: 0,
             cli_wmes: vec![],
             io: None,
+            percept_io: None,
             update_hook: None,
             input_hook: None,
             reinit_hook: None,
@@ -625,6 +641,7 @@ impl Agent {
             "rl" if cfg!(feature = "rl") => self.cmd_rl(argv),
             "epmem" if cfg!(feature = "epmem") => self.cmd_epmem(argv),
             "chunk" if cfg!(feature = "chunking") => self.cmd_chunk(argv),
+            "explain" if cfg!(feature = "chunking") => self.cmd_explain(argv),
             "learn" if cfg!(feature = "chunking") => self.cmd_learn(argv),
             "svs" if cfg!(feature = "svs") => self.cmd_svs(argv),
             "chunk" | "learn" | "rl" | "epmem" | "svs" | "explain" => self.cmd_excluded(cmd, argv),
@@ -814,6 +831,8 @@ impl Agent {
             // (soar-lean's whole-file model: the file's settings apply to the agent)
             self.ord = b.st.clone();
             self.configure_kernel(&b.st);
+        } else {
+            self.ord.note_constants(&b.st.sym_rank);
         }
         for n in &added {
             self.prod_loaded(n, true);
@@ -1203,6 +1222,9 @@ fn heap_mb() -> usize {
                 // (the trace of the new top state goes out through the print and XML events,
                 // not in the command's result)
                 self.emit_events();
+                if let Some(io) = &self.percept_io {
+                    io.borrow_mut().reinit();
+                }
                 if let Some(io) = self.io.clone() {
                     io.borrow_mut().reinit();
                     // (a host sees the new top state's trace through the print event)
@@ -1540,6 +1562,8 @@ pub struct PmRule {
     pub body: u128,
     /// A Soar-RL rule: one numeric-indifferent preference action.
     pub rl: bool,
+    /// The file it was sourced from (`Agent::src_files`, counted from 1; 0: none).
+    pub file: u32,
 }
 
 impl PmRule {
@@ -1557,7 +1581,7 @@ impl PmRule {
             p.lits = Vec::new();
         }
         let name = std::mem::take(&mut p.name);
-        PmRule { name, template: p.template, chunk: p.chunk, head: p, lazy, body, rl }
+        PmRule { name, template: p.template, chunk: p.chunk, head: p, lazy, body, rl, file: 0 }
     }
     /// What the duplicate check of sourcing needs of it.
     pub fn info(&self) -> crate::parse::SrcInfo {

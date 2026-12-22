@@ -62,7 +62,7 @@ impl Agent {
         s.learning_on = m != 1;
     }
 
-    fn chunk_param_value(&self, name: &str) -> String {
+    pub(super) fn chunk_param_value(&self, name: &str) -> String {
         let s = &self.k.ebc.s;
         match name {
             "learn" => MODES[s.mode as usize].into(),
@@ -223,6 +223,7 @@ impl Agent {
             return Err("Wrong number of arguments for the chunk command.".into());
         }
         if args.is_empty() {
+            self.set_stops(true, &[55]);
             let s = self.chunk_summary();
             return Ok(s);
         }
@@ -235,16 +236,8 @@ impl Agent {
             if m.len() == 1 {
                 a1 = m[0];
             } else if m.len() > 1 {
-                // (`print_ambiguous_commands`, names in the container's map order)
-                m.sort();
-                amb.push_str("%?  Did you mean");
-                for (i, n) in m.iter().enumerate() {
-                    if i + 1 == m.len() {
-                        amb.push_str(&format!(", or {}?\n", n));
-                    } else {
-                        amb.push_str(&format!(" {}", n));
-                    }
-                }
+                // (names in the container's map order)
+                amb = super::explaincmd::ambiguous(&mut m);
             }
         }
         if !PARAMS.contains(&a1) {
@@ -255,7 +248,10 @@ impl Agent {
             return Err(format!("{}Invalid chunking command.  Use 'chunk ?' to see a list of valid settings.", amb));
         }
         match a1 {
-            "stats" => Ok(String::new()),
+            "stats" => {
+                self.chunk_stats();
+                Ok(String::new())
+            }
             "always" | "never" | "only" | "except" => {
                 let m = mode_of(a1).unwrap();
                 self.chunk_set_mode(m);
@@ -280,7 +276,10 @@ impl Agent {
                 }
                 Ok(format!("{}\n", r))
             }
-            "help" | "?" => Ok(self.chunk_settings()),
+            "help" | "?" => {
+                self.set_stops(true, &[40, 55]);
+                Ok(self.chunk_settings())
+            }
             name => {
                 if args.len() < 2 {
                     return Ok(format!("{} is {}\n", name, self.chunk_param_value(name)));

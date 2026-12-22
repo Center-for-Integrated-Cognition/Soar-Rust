@@ -35,8 +35,8 @@ There are these ways in, plus the command line:
    with "+". Everything that works over SML works: the trace, run controls, working
    memory, rules, timeline and breakpoints, Fast Execution, smem/epmem/RL views, the
    datamap check, and (from 0.0.7, with debugger 0.2.0) stepping back: the kernel keeps
-   snapshots of each agent with the "snapshot" command. Chunk explanations are not
-   available (Soar-Rust does not explain chunks yet).
+   snapshots of each agent with the "snapshot" command. Chunk explanations work from the
+   version after 0.0.8 on.
    Easier: the debugger's "Start Soar-Rust" button (debugger 0.2.0 and later) finds the
    newest soar-sml installed on the computer, starts it and attaches, with stepping back
    and checkpoints. It looks in the folder named by SOAR_RUST_HOME, on the PATH, and in

@@ -1,0 +1,52 @@
+source $CLIPROGS/printopts1.soar
+sp {rc1 (state <s> ^type state) --> (<s> ^type2 state)}
+print -F
+print -F ra1
+print -F -n ra1
+print -F rb1
+print -F rc1
+print -n -F rc1
+print -F -f
+print -F S1
+print -F nosuch
+print -g
+run 4
+print -g
+print -g S1
+print -g ra1
+print -g -n
+print --gds -F -u
+print -v S1
+print -v S1 -d 2
+print -v -i S1
+print -v S1 -t
+print -v ra1
+print -v -i ra1
+print -v 3
+print -v
+print -v (* ^x *)
+print -v @
+varprint S1
+gds_print
+print -s -v
+print -s -F
+print -o
+print -S
+preferences -o
+preferences -o S1
+preferences --object S1 x
+preferences -o -n S1
+preferences -o -w S2
+preferences -o S3 operator
+preferences -o Y1
+preferences -o I1
+preferences -o I2
+preferences -o <s>
+preferences --objec S1
+preferences -o Z9
+preferences -x
+preferences --names --object
+preferences S1 a b
+run 1
+print -F -u -n
+print -F ra1

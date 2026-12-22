@@ -1,6 +1,7 @@
 //! `print` (Soar 9.6.6 `cli_print.cpp`): identifiers to a depth, timetags, the goal stack.
 
 use super::Agent;
+use crate::kernel::list::NIL;
 use crate::sym::{Sym, Wme};
 use std::collections::HashMap;
 
@@ -22,7 +23,9 @@ struct PrintOpts {
     all: bool,
     rl: bool,
     exact: bool,
-    other: Vec<String>,
+    filename: bool,
+    gds: bool,
+    varprint: bool,
 }
 
 /// `PrintCommand::Parse`'s options, through `cli::Options::ProcessOptions`.
@@ -74,13 +77,44 @@ fn parse_opts(argv: &[String]) -> Result<(PrintOpts, Vec<String>), String> {
             't' => o.tree = true,
             'T' => o.templates = true,
             'u' => o.user = true,
-            x => {
-                let name = OPTS.iter().find(|p| p.0 == x).map(|p| p.1).unwrap_or("");
-                o.other.push(name.to_string());
-            }
+            'F' => o.filename = true,
+            'g' => o.gds = true,
+            _ => o.varprint = true,
         }
     }
+    if (o.states || o.operators) && !o.stack {
+        return Err("Options --operators (-o) and --states (-S) are only valid when printing the stack.".into());
+    }
+    if args.is_empty() && (o.tree || o.depth.is_some()) {
+        return Err("Syntax: print [options] [production_name]\nprint [options] identifier|timetag|pattern".into());
+    }
+    if !args.is_empty() && (o.all || o.chunks || o.defaults || o.gds || o.justifications || o.rl || o.templates || o.user || o.stack) {
+        return Err("No argument allowed when printing all/chunks/defaults/GDS/justifications/rl/template/user/stack.".into());
+    }
+    if o.exact && (o.tree || o.depth.is_some()) {
+        return Err("No depth/tree flags allowed when printing exact.".into());
+    }
     Ok((o, args))
+}
+
+/// `print --varprint`: angle brackets around what looks like an identifier (`[A-Z][0-9]+`),
+/// wherever it stands.
+fn varprint(t: &str) -> String {
+    let b = t.as_bytes();
+    let mut o = String::with_capacity(t.len() + t.len() / 4);
+    let (mut i, mut done) = (0, 0);
+    while i < b.len() {
+        let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if b[i].is_ascii_uppercase() && n > 0 {
+            o.push_str(&t[done..i]);
+            done = i + 1 + n;
+            o.push_str(&format!("<{}>", &t[i..done]));
+            i = done;
+        } else {
+            i += 1;
+        }
+    }
+    o + &t[done..]
 }
 
 /// `rl_valid_rule`.
@@ -134,9 +168,23 @@ impl Agent {
             self.print_stack(s, ops);
             return Ok(String::new());
         }
-        if !o.other.is_empty() {
-            return Err(format!("Warning: print option '{}' is not yet implemented in {}.\n", o.other.join(", "), crate::PRODUCT));
+        if o.gds {
+            self.print_gds();
         }
+        if o.varprint && !args.is_empty() {
+            let at = self.out.len();
+            self.print_with(o, args);
+            let t = varprint(&self.out[at..]);
+            self.out.truncate(at);
+            self.out.push_str(&t);
+        } else {
+            self.print_with(o, args);
+        }
+        Ok(String::new())
+    }
+
+    /// The rest of `DoPrint`.
+    fn print_with(&mut self, o: PrintOpts, args: Vec<String>) {
         let depth = o.depth.unwrap_or(self.print_depth);
         let Some(arg) = args.first() else {
             // productions by type (default, user, template), each list newest first
@@ -160,7 +208,7 @@ impl Agent {
                 }
                 let ps: Vec<crate::syntax::Production> = self.pm.iter().rev().filter(|p| ty(p) == k).map(|p| p.full()).collect();
                 for p in ps {
-                    self.print_one_production(&p, full, o.internal);
+                    self.print_one_production(&p, full, o.internal, o.filename);
                 }
             }
             if o.rl {
@@ -171,8 +219,11 @@ impl Agent {
                     let ps: Vec<crate::syntax::Production> = self.pm.iter().rev().filter(|p| ty(p) == k && rl_valid_rule(p)).map(|p| p.full()).collect();
                     for p in ps {
                         if full || o.internal {
-                            self.print_one_production(&p, full, o.internal);
+                            self.print_one_production(&p, full, o.internal, o.filename);
                         } else {
+                            if o.filename {
+                                self.print_file_of(&p.name, false);
+                            }
                             let t = format!("{} {}\n", crate::sym::Sym::Str(crate::sym::IStr::from(p.name.clone())).to_soar(), self.rl_rule_info(&p));
                             self.print(&t);
                         }
@@ -182,6 +233,9 @@ impl Agent {
             if o.all || none || o.justifications {
                 for n in self.k.live_justifications() {
                     let t = if full { self.justification_text(&n) } else { String::new() };
+                    if o.filename {
+                        self.print_file_of(&n, !t.is_empty());
+                    }
                     if t.is_empty() {
                         self.print(&format!("{} \n", crate::sym::Sym::Str(crate::sym::IStr::from(n)).to_soar()));
                     } else {
@@ -193,16 +247,16 @@ impl Agent {
             if c {
                 let ps: Vec<crate::syntax::Production> = self.pm.iter().rev().filter(|p| ty(p) == 3).map(|p| p.full()).collect();
                 for p in ps {
-                    self.print_one_production(&p, full, o.internal);
+                    self.print_one_production(&p, full, o.internal, o.filename);
                 }
             }
-            return Ok(String::new());
+            return;
         };
         // (`DoPrint` gets the arguments joined by spaces)
         let joined = args.join(" ");
         if joined.starts_with('(') {
             self.print_pattern(&joined, depth, o.internal, o.tree, o.exact);
-            return Ok(String::new());
+            return;
         }
         if let Ok(t) = arg.parse::<u64>() {
             let wm = self.k.wm_view();
@@ -218,24 +272,22 @@ impl Agent {
                 }
                 None => self.print(&format!("No wme {} in working memory.", t)),
             }
-            return Ok(String::new());
+            return;
         }
         if arg.starts_with('<') && arg.ends_with('>') && arg.len() > 2 {
             match self.read_context_id(arg) {
                 Ok(n) => self.print_id(n, depth, o.internal, o.tree),
                 Err(m) => self.print(&m),
             }
-            return Ok(String::new());
+            return;
         }
         match self.k.find_id_name(arg) {
             Some(n) => {
                 self.print_id(n, depth, o.internal, o.tree);
-                Ok(String::new())
             }
             // (`read_identifier_or_context_variable`)
             None if is_id_token(arg) => {
                 self.print(&format!("There is no identifier {}.\n", arg.to_uppercase()));
-                Ok(String::new())
             }
             None => {
                 if let Some(t) = arg.strip_prefix('@') {
@@ -248,7 +300,7 @@ impl Agent {
                         let n = if k != 0 { Some(k).filter(|k| d.ltis.contains(k)) } else { d.cli_lti(&crate::parse::CliVal::Alias(t.to_string())) };
                         if n.is_none() {
                             self.print(&format!("LTI {} not found in semantic memory.", arg));
-                            return Ok(String::new());
+                            return;
                         }
                         n
                     };
@@ -258,19 +310,69 @@ impl Agent {
                         Some(n) => self.k.smem().print_object(n, depth.max(0) as u64),
                     };
                     self.print(&s);
-                    return Ok(String::new());
+                    return;
                 }
                 match self.pm.iter().find(|p| p.name == *arg).map(|p| p.full()) {
-                    Some(p) => self.print_one_production(&p, !o.name, o.internal),
+                    Some(p) => self.print_one_production(&p, !o.name, o.internal, o.filename),
                     None => self.print(&format!("No production named {}\n", arg)),
                 }
-                Ok(String::new())
             }
         }
     }
 
+    /// `print --filename`: the file a rule was sourced from.
+    fn print_file_of(&mut self, name: &str, full: bool) {
+        let f = self.pm.iter().find(|p| p.name == name).map_or(0, |p| p.file);
+        let f = if f == 0 { "_unknown_" } else { &self.src_files[f as usize - 1] };
+        let t = if full { format!("# source file: {}\n", f) } else { format!("{}: ", f) };
+        self.print(&t);
+    }
+
+    /// `print_gds`: the elements in a goal dependency set, then each goal's set.
+    fn print_gds(&mut self) {
+        const RULE: &str = "************************************************************\n";
+        let k = &self.k;
+        let mut o = String::from("********************* Current GDS **************************\nstepping thru all wmes in rete, looking for any that are in a gds...\n");
+        for (w, _, h) in k.wm_view() {
+            let g = k.wmes.get(h).gds;
+            if g != NIL {
+                match k.gdss.get(g).goal {
+                    NIL => o.push_str("  Old GDS value "),
+                    s => o.push_str(&format!("  For Goal  {}  ", k.sname(&k.ssym(s)))),
+                }
+                o.push_str(&self.wme_plain(&w));
+                o.push('\n');
+            }
+        }
+        o.push_str(RULE);
+        for g in k.goal_stack() {
+            o.push_str(&format!("  For Goal  {}  ", k.sname(&k.ssym(g))));
+            match k.idd(g).gds {
+                NIL => o.push_str(": No GDS for this goal.\n"),
+                d => {
+                    o.push('\n');
+                    let mut w = k.gdss.get(d).wmes.first;
+                    while w != NIL {
+                        o.push_str(&format!("                {}\n", self.wme_plain(&k.view_wme(w))));
+                        w = k.wmes.get(w).glink.next;
+                    }
+                }
+            }
+        }
+        o.push_str(RULE);
+        self.print(&o);
+    }
+
+    /// An element with its timetag.
+    fn wme_plain(&self, w: &Wme) -> String {
+        format!("({}: {} ^{} {}{})", self.disp_tt(w), self.k.gname(w.id), self.k.sname(&w.attr), self.k.sname(&w.val), if w.acc { " +" } else { "" })
+    }
+
     /// `do_print_for_production`.
-    fn print_one_production(&mut self, p: &crate::syntax::Production, full: bool, internal: bool) {
+    fn print_one_production(&mut self, p: &crate::syntax::Production, full: bool, internal: bool, file: bool) {
+        if file {
+            self.print_file_of(&p.name, full || internal);
+        }
         let p = &self.rl_view(p);
         if full || internal {
             let t = self.production_text(p, internal);
@@ -457,7 +559,7 @@ impl Agent {
         }
     }
 
-    fn wme_internal(&self, w: &Wme) -> String {
+    pub(super) fn wme_internal(&self, w: &Wme) -> String {
         let tt = self.disp_tt(w);
         format!(
             "({}: {} ^{} {}{}{})",
@@ -473,7 +575,7 @@ impl Agent {
     /// An identifier's augmentations as Soar lists them: each list (impasse and input
     /// elements, a slot's elements, its acceptable-preference elements) holds the newest first,
     /// and the list is sorted stably by the printed attribute (`compare_attr`).
-    fn augs_sorted(&self, wm: &WmIx, n: u64) -> Vec<Wme> {
+    pub(super) fn augs_sorted(&self, wm: &WmIx, n: u64) -> Vec<Wme> {
         let mut res: Vec<Wme> = wm.get(&n).cloned().unwrap_or_default();
         // (attribute name, acceptable flag, newest timetag first; stable)
         res.sort_by_cached_key(|w| (self.k.sname(&w.attr), w.acc, std::cmp::Reverse(self.disp_tt(w))));
@@ -497,7 +599,7 @@ impl Agent {
     /// on any path to it (`depth` less its shortest distance). Soar's recursive walk revisits an
     /// identifier each time it finds a shorter path; a breadth-first walk over the index visits
     /// each once, which keeps `print` fast when identifiers link to each other.
-    fn mark_depths(&self, wm: &WmIx, n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
+    pub(super) fn mark_depths(&self, wm: &WmIx, n: u64, depth: i64, marks: &mut HashMap<u64, i64>) {
         let mut q = std::collections::VecDeque::new();
         marks.insert(n, depth);
         q.push_back((n, depth));
@@ -625,7 +727,7 @@ impl Agent {
 }
 
 /// Working memory by identifier.
-type WmIx = HashMap<u64, Vec<Wme>>;
+pub(super) type WmIx = HashMap<u64, Vec<Wme>>;
 
 fn is_id_token(t: &str) -> bool {
     let mut cs = t.chars();

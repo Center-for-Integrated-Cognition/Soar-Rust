@@ -1,0 +1,8 @@
+chunk always
+source $CLIPROGS/chunk1.soar
+run 3
+print -F
+print -F -f
+print -cF -f
+print -jF
+print -v -f chunk-0

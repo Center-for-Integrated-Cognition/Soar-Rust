@@ -254,6 +254,14 @@ impl EpDB {
         (ids, cs)
     }
 
+    /// The same with the constant edges' numbers (edge, parent, attribute, value).
+    #[allow(clippy::type_complexity)]
+    pub fn episode_edges_seq(&self, t: u64) -> (Vec<(u64, u32, u64, u64)>, Vec<(usize, u64, u32, u32)>) {
+        let (ids, cs) = self.episode_edges(t);
+        let at = self.wcs.iter().enumerate().filter(|(_, e)| e.at(t)).map(|(k, _)| k + 1);
+        (ids, at.zip(cs).map(|(k, (p, a, v))| (k, p, a, v)).collect())
+    }
+
     /// Rebuild the time and parent indexes from the stored intervals (after reading a file).
     pub fn rebuild_index(&mut self) {
         self.touched.clear();

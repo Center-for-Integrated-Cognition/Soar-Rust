@@ -29,7 +29,21 @@ pub fn read_source(path: &str) -> std::io::Result<String> {
         Ok(t) => t,
         Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
     };
-    Ok(if t.contains("sp \"") || t.contains("gp \"") { unquote_productions(&t) } else { t })
+    let t = if t.contains("sp \"") || t.contains("gp \"") { unquote_productions(&t) } else { t };
+    Ok(if t.contains("load") { load_file_as_source(t) } else { t })
+}
+
+/// `source` is Soar's alias of `load file`: such lines are given as `source` lines.
+fn load_file_as_source(t: String) -> String {
+    let file = |l: &str| -> Option<String> {
+        let r = l.trim_start().strip_prefix("load")?;
+        let r = r.strip_prefix([' ', '\t'])?.trim_start().strip_prefix("file")?;
+        r.starts_with([' ', '\t']).then(|| format!("source{}", r))
+    };
+    if !t.lines().any(|l| file(l).is_some()) {
+        return t;
+    }
+    t.split('\n').map(|l| file(l).unwrap_or_else(|| l.to_string())).collect::<Vec<_>>().join("\n")
 }
 
 /// Soar's tokenizer also groups a command's argument with double quotes (`sp "name ... "`):

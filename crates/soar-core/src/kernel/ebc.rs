@@ -4,6 +4,7 @@
 //! the results at the superstate's level hang off it, so that they keep their support after
 //! the substate goes away.
 
+use super::bttrace::TR_BACKTRACE;
 use super::core::*;
 use crate::agent::trace::TP;
 use crate::agent::Ev;
@@ -221,33 +222,53 @@ impl Kernel {
     // ---- backtracing ----
 
     #[allow(clippy::too_many_arguments)]
-    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 2]) {
+    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 3]) {
         let inst = self.prefs.get(pref).inst;
         if inst == NIL || self.insts.get(inst).freed {
             return;
         }
+        self.tr_bt_inst(inst);
         if self.insts.get(inst).backtrace_number == bt {
+            self.tr_bt_already();
             return;
         }
         self.insts.get_mut(inst).backtrace_number = bt;
+        self.explain.stats.backtraced += 1;
         if self.insts.get(inst).tested_quiescence {
             flags[0] = true;
         }
         if self.insts.get(inst).tested_local_negation {
             flags[1] = true;
         }
+        if self.insts.get(inst).tested_ltm {
+            flags[2] = true;
+        }
         // (`backtrace_through_OSK`: the selection knowledge first, then the conditions)
         let ok = self.insts.get(inst).osk_prefs.clone();
         for p in ok {
+            self.tr_bt_pref(p, true);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, grounds, locals, negs, flags);
+            self.tr_bt_end();
         }
         let ok = self.insts.get(inst).osk_proposal_prefs.clone();
         for p in ok {
+            self.tr_bt_pref(p, true);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, grounds, locals, negs, flags);
+            self.tr_bt_end();
         }
         let n = self.insts.get(inst).conds.len();
         let mut b: Option<HashMap<String, Sym>> = None;
+        let bt_trace = self.tr_on(TR_BACKTRACE);
+        let mut neg_texts = vec![];
+        let prod = self.insts.get(inst).prod;
+        let traced_rcs = (bt_trace && prod != NIL).then(|| self.prods[prod as usize].rcs.get_cached(&self.rc_cache));
+        if let Some(rcs) = &traced_rcs {
+            super::chunk::trace_names_start(rcs);
+        }
         for k in 0..n {
+            if let Some(RC::Pos(p)) = traced_rcs.as_ref().and_then(|r| r.get(k)) {
+                super::chunk::trace_names_pos(p);
+            }
             let c = &self.insts.get(inst).conds[k];
             if c.kind == 0 {
                 let w = c.w;
@@ -265,10 +286,24 @@ impl Kernel {
                     b = Some(self.inst_bindings(inst));
                 }
                 let rc = self.negated_cond(inst, k, b.as_ref().unwrap());
-                if !negs.contains(&rc) {
+                let new = !negs.contains(&rc);
+                if bt_trace {
+                    let c = self.ebc_ncc_cond(&rc, &mut Default::default(), NIL);
+                    neg_texts.push(self.neg_text_ec(&c));
+                    if new {
+                        // (kept beside `negs`, for the trace)
+                        self.ebc.negated.push(c);
+                    }
+                }
+                if new {
                     negs.push(rc);
                 }
             }
+        }
+        if bt_trace {
+            let ws = |v: &[CRef]| v.iter().map(|&(i, k)| self.insts.get(i).conds[k].w).collect::<Vec<_>>();
+            let (g, l) = (ws(grounds), ws(locals));
+            self.tr_bt_lists(&g, &l, &neg_texts);
         }
     }
 
@@ -308,9 +343,17 @@ impl Kernel {
         if iprod != NIL {
             let p = &self.prods[iprod as usize];
             if self.d_cycle_count == p.last_duplicate_dc && p.duplicate_chunks_this_cycle >= self.max_dupes {
+                self.explain.stats.max_dupes += 1;
                 return;
             }
         }
+        // (the rule's instantiation takes its number before the analysis; the explainer
+        // numbers the rule but keeps no record: 9.6.6 crashes recording one here)
+        self.instantiation_count += 1;
+        let rule_i_id = self.instantiation_count;
+        self.stat_chunks_attempted += 1;
+        self.explain.start(iprod != NIL && self.prods[iprod as usize].explain_chunks);
+        self.explain.stop();
         // dependency analysis
         self.ebc_backtrace_number += 1;
         let bt = self.ebc_backtrace_number;
@@ -319,20 +362,26 @@ impl Kernel {
         let mut grounds: Vec<CRef> = vec![];
         let mut locals: Vec<CRef> = vec![];
         let mut negs: Vec<RC> = vec![];
-        let mut flags = [false; 2];
+        let mut flags = [false; 3];
         for &p in &res {
+            self.tr_bt_pref(p, false);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
+            self.tr_bt_end();
         }
+        self.tr_bt_locals();
         while let Some((li, lk)) = locals.pop() {
             let c = self.insts.get(li).conds[lk].clone();
+            self.tr_bt_local(c.w);
             let mut btp = NIL;
             if c.trace != NIL {
                 btp = if self.prefs.get(c.trace).level != mgl { self.find_clone_for_level(c.trace, mgl) } else { c.trace };
             }
             if btp != NIL {
                 self.backtrace_through_instantiation(btp, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
+                self.tr_bt_end();
                 continue;
             }
+            self.tr_bt_no_trace();
             let w = self.wmes.get(c.w);
             if self.isa_goal(w.id) {
                 let (a, v, acc) = (w.attr, w.val, w.acc);
@@ -342,6 +391,7 @@ impl Kernel {
                 }
             }
         }
+        self.tr_bt_end();
         // the condition lists: grounds (from the most recent), then the negations whose
         // identifiers the grounds reach
         let ctc = self.new_tc();
@@ -369,8 +419,14 @@ impl Kernel {
             }
         }
         let mut local_neg = false;
+        self.tr_bt_negated();
+        let mut traced = std::mem::take(&mut self.ebc.negated);
         for rc in negs.into_iter().rev() {
+            let c = traced.pop();
             if self.rc_in_tc(&rc, ctc, &mut no_vars) {
+                if let Some(c) = c {
+                    self.tr_bt_grounded(self.neg_text_ec(&c));
+                }
                 let kind = if matches!(rc, RC::Neg(_)) { 1 } else { 2 };
                 lhs.push(rc);
                 lconds.push(ICond { kind, w: NIL, trace: NIL, id: NIL, attr: NIL, val: NIL, acc: false, level: 0 });
@@ -384,6 +440,11 @@ impl Kernel {
         if lconds.iter().all(|c| c.kind != 0) {
             // (Soar warns about a rule with no conditions)
             self.tr_no_conditions(inst);
+            self.explain.stats.no_grounds += 1;
+            if self.ebc.s.interrupt_warning {
+                self.stop_soar = true;
+                self.reason_for_stopping = "Chunking issue detected:  Rule learned had no conditions.".into();
+            }
             return;
         }
         // goal tests on the states' first conditions
@@ -408,6 +469,8 @@ impl Kernel {
                 break n;
             }
         };
+        self.explain.tested(false, flags[1], flags[2], flags[0]);
+        self.tr_learning(&name);
         let actions: Vec<RAction> = res
             .iter()
             .map(|&p| {
@@ -440,7 +503,9 @@ impl Kernel {
         };
         // the instantiation
         let ci = self.new_inst(pi, NIL, NIL);
-        self.stat_chunks_attempted += 1;
+        self.instantiation_count -= 1;
+        self.insts.get_mut(ci).i_id = rule_i_id;
+        self.prods[pi as usize].explain_chunks = iprod != NIL && self.prods[iprod as usize].explain_chunks;
         {
             let (tq, tl) = (self.insts.get(inst).tested_quiescence, self.insts.get(inst).tested_local_negation);
             let x = self.insts.get_mut(ci);
@@ -449,6 +514,7 @@ impl Kernel {
             x.in_newly_created = false;
             x.tested_quiescence = tq || flags[0];
             x.tested_local_negation = tl || flags[1];
+            x.tested_ltm = flags[2];
         }
         self.find_match_goal(ci);
         // clones of the results
@@ -602,7 +668,10 @@ impl Kernel {
     /// `add_production_to_rete` for a justification with its instantiation refracted. False
     /// when it duplicates a rule (never for justifications: the old one is excised).
     fn add_justification_to_rete(&mut self, prod: u32, inst: u32) -> bool {
-        self.add_learned_to_rete(prod, inst, false, false) != 0
+        let warn = self.tr_on(super::trace::TR_LEARN_NAMES);
+        let r = self.add_learned_to_rete(prod, inst, false, warn);
+        self.tr_learned(prod);
+        r != 0
     }
 
     /// `add_production_to_rete` for a learned rule with its instantiation refracted: 0 when a
@@ -624,6 +693,7 @@ impl Kernel {
                 }
             }
             if dup != NIL && chunk {
+                self.duplicate_of = self.prods[dup as usize].name.clone();
                 if warn {
                     let (a, b) = (name.clone(), self.prods[dup as usize].name.clone());
                     self.events.push(Ev::Tr(vec![TP::XB("warning"), TP::XT("message", vec![TP::L("\nIgnoring ".into()), TP::Prod(a.clone()), TP::L(" because it is a duplicate of ".into()), TP::Prod(b.clone()), TP::L(" ".into())]), TP::XE, TP::L("\nIgnoring ".into()), TP::Prod(a), TP::L(" because it is a duplicate of ".into()), TP::Prod(b), TP::L(" ".into())]));
@@ -744,6 +814,11 @@ impl Kernel {
         v.sort_by(|a, b| b.seq.cmp(&a.seq));
         v.into_iter().map(|p| p.name.clone()).collect()
     }
+    /// The live justification of a name.
+    pub fn live_justification(&self, name: &str) -> Option<u32> {
+        let i = self.prods.iter().position(|p| p.ty == ProdType::Justification && !p.excised && p.p_node != NIL && p.name == name)?;
+        Some(i as u32)
+    }
     pub fn excise_production(&mut self, prod: u32) {
         if self.prods[prod as usize].excised {
             return;
@@ -791,6 +866,7 @@ impl Prod {
             insts: Default::default(),
             firing_count: 0,
             trace_firings: false,
+            explain_chunks: false,
             interrupt: 0,
             already_fired: false,
             which_list: 0,

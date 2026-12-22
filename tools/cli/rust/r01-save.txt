@@ -1,0 +1,27 @@
+source $CLIPROGS/chunk1.soar
+run 3
+print -c
+save chunks $SAVEDIR/ch.out
+save agent $SAVEDIR/ag.out
+chunk only
+chunk bottom-only on
+chunk add-osk on
+chunk allow-local-negations off
+chunk add-ltm-links on
+chunk max-chunks 77
+chunk max-dupes 5
+smem --set database memory
+smem -e
+epmem -e
+soar wait-snc on
+smem --add {(<a> ^x 1)}
+save agent $SAVEDIR/ag2.out
+chunk except
+save agent $SAVEDIR/ag3.out
+chunk never
+save agent $SAVEDIR/ag4.out
+excise --all
+print
+excise --all
+print
+epmem --close

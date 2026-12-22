@@ -1,0 +1,3 @@
+sp {rb1 (state <s> ^superstate nil) --> (<s> ^v 1 ^operator <o> + ) (<o> ^name bar)}
+sp {rb2 (state <s> ^superstate <ss>) (<ss> ^y <y> ^x) (<y> ^w) --> (<s> ^q <y>)}
+sp {rb3 (state <s> ^superstate <ss> ^q <y> ^x) (<ss> ^y.w <w>) --> (<s> ^operator <o> +) (<o> ^nn <y>)}
