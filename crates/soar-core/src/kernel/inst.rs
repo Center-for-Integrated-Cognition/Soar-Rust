@@ -143,7 +143,7 @@ impl Kernel {
     /// `add_production_to_rete` for a sourced rule: the name of the rule it duplicates (and
     /// nothing added) when one with the same conditions and actions is there.
     pub fn add_production_rhs_checked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> Result<u32, String> {
-        self.add_production_inner(p, conds, ty, Dup::SameRhs, true).map_err(|q| self.prods[q as usize].name.clone())
+        self.add_production_inner(p, conds, ty, Dup::SameRhs, true).map_err(|q| self.prods[q as usize].name.to_string())
     }
 
     /// A learned rule's production, its Rete nodes not yet made (`make_production`).
@@ -264,22 +264,21 @@ impl Kernel {
             }
         }
         let sname = self.syms.intern(&SSym::Str(crate::sym::IStr::from(p.name.clone())));
-        actions.shrink_to_fit();
         let declared_support = match p.support {
             Some(true) => 1,
             Some(false) => 2,
             None => 0,
         };
+        let name = self.syms.str_of(sname, &p.name);
         let pi = self.prods.len() as u32;
         super::list::room(&mut self.prods);
         self.prods.push(Prod {
-            name: p.name.clone(),
+            name,
             sname,
             ty,
             seq: 0,
-            naming_depth: 0,
             declared_support,
-            actions,
+            actions: actions.into(),
             n_unbound: unbound.len() as u32,
             p_node: NIL,
             insts: Head::default(),
@@ -293,17 +292,12 @@ impl Kernel {
             tentative_retractions: Head::default(),
             excised: false,
             rcs: Default::default(),
-            last_duplicate_dc: 0,
-            duplicate_chunks_this_cycle: 0,
+            learned: Default::default(),
             rl: Default::default(),
-            original_name: None,
-            depths: vec![],
         });
-        let depths: Vec<Option<usize>> = conds.iter().map(|c| c.0).collect();
         let rcs: Vec<super::rete::RC> = conds.into_iter().map(|c| super::rete::into_rc(c.1)).collect();
         if !link {
             self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
-            self.prods[pi as usize].depths = depths;
             return Ok(pi);
         }
         let (bottom, existing) = self.build_for_rcs(&rcs);
@@ -324,12 +318,13 @@ impl Kernel {
                 }
             }
         }
-        self.link_p_node(&p.name, bottom, depths, pi);
+        self.link_p_node(&p.name, bottom, vec![], pi);
         self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
         // (a rule's conditions are read again only to explain its instantiations: kept packed)
         static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if !*FULL.get_or_init(|| std::env::var_os("KRCFULL").is_some()) {
             self.prods[pi as usize].rcs.pack();
+            self.prods[pi as usize].actions.pack();
         }
         // (`make_production`: Soar-RL rule data, the template counter)
         self.mark_rl_rule(p, pi, ty);
@@ -751,7 +746,7 @@ impl Kernel {
             osk_proposal_prefs: vec![],
             osk_proposal_slot: NIL,
             ec: vec![],
-            naming_depth: if prod != NIL { self.prods[prod as usize].naming_depth } else { 0 },
+            naming_depth: if prod != NIL { self.prods[prod as usize].learned.naming_depth } else { 0 },
             tested_ltm: false,
             creates_deep_copy: false,
         })
@@ -783,7 +778,8 @@ impl Kernel {
         self.on_firing(inst);
         self.tr_firing_start(inst);
         let mut binds = vec![NIL; self.prods[prod as usize].n_unbound as usize];
-        let actions = std::mem::take(&mut self.prods[prod as usize].actions);
+        let mut actions = std::mem::take(&mut self.prods[prod as usize].actions);
+        actions.open();
         self.reserve_deep_copy_gnums(&actions, tok, w);
         let is_template = self.prods[prod as usize].ty == ProdType::Template;
         // (chunking: the conditions' explanation, for an instantiation in a substate)

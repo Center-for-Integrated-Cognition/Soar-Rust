@@ -149,7 +149,7 @@ Soar-Lite, measured on the 36 agents in Soar 9.6.6's `Agents` folder, up to 5,00
   towers-of-hanoi-recursive 1.12x.
 - Loading (2026-12-22, one-pass loader): blocks-world RL's 5,131 rules take about 0.14 s of CPU
   time against Soar's 0.15 s, 958 rules of a mixed file 0.03 s against 0.04 s, and 4,736 rules
-  of Teach-Soar-90 0.21 s against 0.16 s.
+  of Teach-Soar-90 0.23 s against 0.17 s.
 
 Soar-Rust, measured on the 124 Soar-Lean task family runs with chunking always on
 (merge-justifications on, 2 episodes each):
@@ -159,8 +159,8 @@ Soar-Rust, measured on the 124 Soar-Lean task family runs with chunking always o
   one-pass loader cut what the world-lean versions' 876-rule library costs.
 
 Memory: after `run 5000` the release agents use about as much memory as Soar or less. Loading
-large rule sets costs a little more: blocks-world RL (5,131 rules) peaks at 23 MB against
-Soar's 20 MB, and Teach-Soar-90's 4,736 rules add 35 MB against 22 MB. Setting `MIMALLOC_PURGE_DELAY=0` returns freed memory to the system at once, saving
+large rule sets costs about the same: blocks-world RL (5,131 rules) adds 9 MB to an empty
+agent against Soar's 11 MB, and Teach-Soar-90's 4,736 rules 23 MB against 22 MB. Setting `MIMALLOC_PURGE_DELAY=0` returns freed memory to the system at once, saving
 1–4 MB at a 10–15% time cost.
 
 To rerun the benchmarks: `tools/bench/agentscmp.py`. For the Soar-Lean task families:

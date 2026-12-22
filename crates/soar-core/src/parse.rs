@@ -416,7 +416,7 @@ impl<'a> P<'a> {
     pub fn new(toks: &'a mut [Tok]) -> P<'a> {
         P { toks, pos: 0, fresh: 0, lits: Vec::new() }
     }
-    fn peek(&self) -> Option<&Tok> {
+    pub(crate) fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
     }
     fn peek_is(&self, t: &Tok) -> bool {

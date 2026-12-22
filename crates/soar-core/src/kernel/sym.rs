@@ -42,6 +42,13 @@ impl SymTab {
     pub fn new() -> Self {
         SymTab { syms: vec![], ix: fx::map(), free_ids: vec![], base: 0 }
     }
+    /// The text of a string constant (`name` if it is none), for a record that keeps it too.
+    pub fn str_of(&self, s: Sym, name: &str) -> crate::sym::IStr {
+        match &self.syms[s as usize].s {
+            SSym::Str(t) => t.clone(),
+            _ => name.into(),
+        }
+    }
     /// The handle of a symbol, made on first use.
     pub fn intern(&mut self, s: &SSym) -> Sym {
         if let Some(i) = self.ix.get(s) {
@@ -54,6 +61,7 @@ impl SymTab {
             return i;
         }
         let i = self.syms.len() as Sym;
+        super::list::room(&mut self.syms);
         self.syms.push(d);
         self.ix.insert(s.clone(), i);
         i

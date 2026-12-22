@@ -271,7 +271,7 @@ impl Agent {
         });
         match r {
             Ok(mut p) => {
-                let text = text.or_else(|| p.src.0.take().map(RuleText::Sp));
+                let text = text.or_else(|| p.src.0.take().map(|t| RuleText::Sp(crate::kernel::rccodec::press_text(&t))));
                 if let Some(d) = self.add_rule_live(p, text, file, out) {
                     out.push_str(&format!("\nIgnoring {} because it is a duplicate of {} ", name, d));
                     self.src_since.ignored += 1;

@@ -2315,9 +2315,9 @@ impl Kernel {
 
     fn original_rule_name(&self, prod: u32) -> String {
         let p = &self.prods[prod as usize];
-        match &p.original_name {
+        match &p.learned.original_name {
             Some(n) => n.clone(),
-            None => p.name.clone(),
+            None => p.name.to_string(),
         }
     }
 
@@ -2388,9 +2388,9 @@ impl Kernel {
         let iprod = self.insts.get(inst).prod;
         if iprod != NIL {
             let p = &self.prods[iprod as usize];
-            if self.d_cycle_count == p.last_duplicate_dc && p.duplicate_chunks_this_cycle >= self.max_dupes {
+            if self.d_cycle_count == p.learned.last_duplicate_dc && p.learned.duplicate_chunks_this_cycle >= self.max_dupes {
                 if self.trace_chunk_warnings() {
-                    let n = self.prods[iprod as usize].name.clone();
+                    let n = self.prods[iprod as usize].name.to_string();
                     self.tr_push(
                         crate::agent::trace::TR_CHUNKW,
                         vec![
@@ -2588,7 +2588,7 @@ impl Kernel {
             self.ebc_add_justification_production(&name, &chunk_ec, &acts, iprod)
         };
         // the instantiation
-        self.prods[prod_index as usize].naming_depth = naming_depth;
+        self.prods[prod_index as usize].learned.naming_depth = naming_depth;
         self.prods[prod_index as usize].explain_chunks = watched;
         // (the instantiation each condition came from, for the explainer)
         let mine: Vec<Option<u64>> =
@@ -2738,7 +2738,7 @@ impl Kernel {
                 let p = self.justification_production(prod);
                 self.just_print.push(p);
             }
-            let n = self.prods[prod as usize].name.clone();
+            let n = self.prods[prod as usize].name.to_string();
             self.events.push(Ev::Tr(vec![TP::L("\n".into()), TP::XB("learning"), TP::FullProd(n), TP::XE]));
         }
     }
@@ -2788,7 +2788,7 @@ impl Kernel {
             })
             .collect();
         let mut acts = vec![];
-        for a in &p.actions {
+        for a in p.actions.iter() {
             let RAction::Make { id, attr, value, ty, referent, .. } = a else { continue };
             let id = match id {
                 RhsV::Sym(s) if self.is_id(*s) => format!("\u{1}{}", self.sym_str(*s)),
@@ -2797,7 +2797,7 @@ impl Kernel {
             let (at, v, r) = (self.rhsv_rval(attr), self.rhsv_rval(value), referent.as_ref().map(|x| self.rhsv_rval(x)));
             acts.extend(self.rule_action(id, at, v, r, *ty));
         }
-        Production { name: p.name.clone(), conds, acts, lits: vec![], support: None, template: false, chunk: false, src: Default::default() }
+        Production { name: p.name.to_string(), conds, acts, lits: vec![], support: None, template: false, chunk: false, src: Default::default() }
     }
 
     fn rhsv_rval(&self, v: &RhsV) -> RVal {
@@ -3093,7 +3093,7 @@ impl Kernel {
         let pi = self.add_production_unlinked(p, o, ProdType::Chunk);
         self.mark_rl_rule(p, pi, ProdType::Chunk);
         let orig = if iprod != NIL { self.original_rule_name(iprod) } else { "Architecture".into() };
-        self.prods[pi as usize].original_name = Some(orig);
+        self.prods[pi as usize].learned.original_name = Some(orig);
         pi
     }
 
@@ -3119,12 +3119,12 @@ impl Kernel {
             let referent = if pref_is_binary(*ty) { Some(rv(self, &a[3])) } else { None };
             actions.push(RAction::Make { id, attr, value, ty: *ty, referent, support: 0 });
         }
-        let mut pr = Prod::new(name.to_string(), NIL, ProdType::Justification);
+        let mut pr = Prod::new(name.into(), NIL, ProdType::Justification);
         self.prod_seq += 1;
         pr.seq = self.prod_seq;
-        pr.actions = actions;
+        pr.actions = actions.into();
         pr.rcs = super::rccodec::Rcs::new(rcs);
-        pr.original_name = Some(if iprod != NIL { self.original_rule_name(iprod) } else { "Architecture".into() });
+        pr.learned.original_name = Some(if iprod != NIL { self.original_rule_name(iprod) } else { "Architecture".into() });
         match self.free_prods.pop() {
             Some(i) => {
                 self.prods[i as usize] = pr;
@@ -3180,11 +3180,11 @@ impl Kernel {
                 if ip != NIL {
                     let dc = self.d_cycle_count;
                     let p = &mut self.prods[ip as usize];
-                    if dc == p.last_duplicate_dc {
-                        p.duplicate_chunks_this_cycle += 1;
+                    if dc == p.learned.last_duplicate_dc {
+                        p.learned.duplicate_chunks_this_cycle += 1;
                     } else {
-                        p.duplicate_chunks_this_cycle = 1;
-                        p.last_duplicate_dc = dc;
+                        p.learned.duplicate_chunks_this_cycle = 1;
+                        p.learned.last_duplicate_dc = dc;
                     }
                 }
                 false

@@ -997,7 +997,7 @@ impl Kernel {
                     let (wi, wa, wv) = (self.wmes.get(w).id, self.wmes.get(w).attr, self.wmes.get(w).val);
                     let inst = self.prefs.get(ap).inst;
                     let pname = if inst != NIL && self.insts.get(inst).prod != NIL {
-                        Some(self.prods[self.insts.get(inst).prod as usize].name.clone())
+                        Some(self.prods[self.insts.get(inst).prod as usize].name.to_string())
                     } else {
                         None
                     };
@@ -1552,7 +1552,7 @@ impl Kernel {
             return true;
         }
         let mut bad = NIL;
-        for a in &self.prods[prod as usize].actions {
+        for a in self.prods[prod as usize].actions.iter() {
             let RAction::Make { id, .. } = a else { continue };
             let sym = match id {
                 RhsV::Unbound(..) => continue,

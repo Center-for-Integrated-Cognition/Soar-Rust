@@ -477,7 +477,7 @@ impl Kernel {
             *kinds.entry(format!("{:?}", n.kind)).or_default() += 1;
         }
         s += &format!("{:?}\n", kinds);
-        let leaves = self.nodes.iter().filter(|n| !matches!(n.kind, super::rete::Kind::Dead | super::rete::Kind::P | super::rete::Kind::Cnp | super::rete::Kind::Dummy) && n.children.is_empty()).count();
+        let leaves = self.nodes.iter().filter(|n| !matches!(n.kind, super::rete::Kind::Dead | super::rete::Kind::P | super::rete::Kind::Cnp | super::rete::Kind::Dummy) && n.first_child == super::list::NIL).count();
         s += &format!("childless non-P nodes {}\n", leaves);
         s
     }

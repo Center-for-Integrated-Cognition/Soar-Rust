@@ -275,7 +275,8 @@ impl<'a, T> IntoIterator for &'a UVec<T> {
 }
 
 /// Make room for one more item in a table with large items, growing it by half when full
-/// (`push` doubles it, which leaves up to half of it unused after a large load).
+/// (`push` doubles it, which leaves up to half of it unused after a large load; smaller
+/// steps leave more outgrown copies with the allocator).
 pub fn room<T>(v: &mut Vec<T>) {
     if v.len() == v.capacity() {
         v.reserve_exact((v.len() / 2).max(16));

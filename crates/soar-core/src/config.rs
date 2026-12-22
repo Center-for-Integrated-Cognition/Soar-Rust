@@ -81,6 +81,66 @@ fn store_open(cfg: &SMemConfig) -> bool {
     cfg.ops.iter().any(|o| matches!(o, SMemOp::Add(_) | SMemOp::Remove(..) | SMemOp::Query(_)))
 }
 
+fn parse_add(toks: &mut Vec<parse::Tok>) -> Result<Vec<parse::AddClause>, String> {
+    add_clauses(&mut P::new(toks)).map_err(|e| format!("in smem --add: {}", e))
+}
+
+/// Where a clause that begins at or after `from` ends, once `least` bytes have gone by (or the
+/// end of the text).
+fn clauses_end(b: &[u8], from: usize, least: usize) -> usize {
+    let mut depth = 0i64;
+    let mut i = from;
+    while i < b.len() {
+        let c = b[i];
+        i += 1;
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 && i - from >= least {
+                    return i;
+                }
+            }
+            b'|' | b'"' => {
+                // (inside `<...>` they are part of a variable's name)
+                let word = b[from..i - 1].iter().rev().take_while(|c| !c.is_ascii_whitespace() && !matches!(c, b'(' | b')' | b'>'));
+                if word.into_iter().any(|c| *c == b'<') {
+                    return b.len();
+                }
+                while i < b.len() && b[i] != c {
+                    i += 1 + (c == b'|' && b[i] == b'\\') as usize;
+                }
+                i += 1;
+            }
+            _ => {}
+        }
+    }
+    b.len()
+}
+
+/// The clauses of one `smem --add {body}` (they can be a large file's worth).
+pub fn smem_add_body(body: &str) -> Result<Vec<parse::AddClause>, String> {
+    if !body.is_ascii() {
+        return parse_add(&mut tokenize(&brace_scan(&body.chars().collect::<Vec<char>>(), 0).0));
+    }
+    let b = brace_scan(body.as_bytes(), 0).0;
+    // (many clauses at a time: their tokens take more room than their text)
+    let mut all = vec![];
+    let mut from = 0;
+    while from < b.len() {
+        let to = clauses_end(&b, from, 1 << 14);
+        let mut toks = parse::tokenize_of(&b[from..to]);
+        let mut p = P::new(&mut toks);
+        all.extend(add_clauses(&mut p).map_err(|e| format!("in smem --add: {}", e))?);
+        // (what follows a word that begins no clause is not read)
+        if p.peek().is_some() {
+            break;
+        }
+        from = to;
+    }
+    Ok(all)
+}
+
 /// `smemConfig`.
 pub fn smem_config(src: &str) -> Result<SMemConfig, String> {
     let mut cfg = SMemConfig::default();
@@ -210,12 +270,7 @@ pub fn smem_config(src: &str) -> Result<SMemConfig, String> {
             }
             ["smem", "--add", ..] | ["smem", "-a", ..] => {
                 let (body, after) = block(&lines, idx);
-                let mut toks = tokenize(&body);
-                let mut p = P::new(&mut toks);
-                match add_clauses(&mut p) {
-                    Ok(cls) => cfg.ops.push(SMemOp::Add(cls)),
-                    Err(e) => return Err(format!("in smem --add: {}", e)),
-                }
+                cfg.ops.push(SMemOp::Add(parse_add(&mut tokenize(&body))?));
                 lines = after.split('\n').map(|s| s.to_string()).collect();
                 idx = 0;
             }
@@ -687,3 +742,20 @@ pub fn tok_const(t: &parse::Tok, push: &mut dyn FnMut(Sym)) {
     }
 }
 
+#[cfg(test)]
+mod add_tests {
+    use super::*;
+
+    #[test]
+    fn pieces_of_a_large_add() {
+        let mut t = String::new();
+        for k in 0..3000 {
+            t.push_str(&format!("(@{} ^name |a) \\| (b{}| ^x <v{}> ^y 1.5)\n", k + 1, k, k));
+        }
+        let a = smem_add_body(&t).unwrap();
+        let b = parse_add(&mut parse::tokenize_of(t.as_bytes())).unwrap();
+        assert_eq!(a.len(), 3000);
+        assert_eq!(format!("{:?}", a), format!("{:?}", b));
+        assert!(smem_add_body(&(t + "(@9 ^x (")).is_err());
+    }
+}

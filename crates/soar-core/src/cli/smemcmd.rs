@@ -286,14 +286,10 @@ impl Agent {
             'a' => {
                 nargs(1, 1)?;
                 self.smem_params.connected = true;
-                match crate::config::smem_config(&format!("smem --add {{{}}}", rest[0])) {
-                    Ok(cfg) => {
-                        for o in &cfg.ops {
-                            if let SMemOp::Add(cls) = o {
-                                self.print(&crate::parse::add_marks(cls));
-                                self.k.smem_mut().add_clauses(cls);
-                            }
-                        }
+                match crate::config::smem_add_body(rest[0]) {
+                    Ok(cls) => {
+                        self.print(&crate::parse::add_marks(&cls));
+                        self.k.smem_mut().add_clauses(&cls);
                         Ok(String::new())
                     }
                     Err(_) => Err("Error parsing clause #0".into()),

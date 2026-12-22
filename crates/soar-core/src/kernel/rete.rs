@@ -55,12 +55,13 @@ pub enum KRef {
 pub enum KTest {
     Eq(u8, KRef),
     Rel(u8, RelOp, KRef),
-    Disj(u8, Vec<Sym>),
+    /// (boxed twice: rare, and it keeps every test small)
+    Disj(u8, Box<Box<[Sym]>>),
     Goal,
     Lti(u8, bool),
     LtiRel(u8, bool, KRef),
     /// `@ c` / `!@ c` with an integer constant (the long-term identifier number).
-    LtiNum(u8, bool, u64),
+    LtiNum(u8, bool, Box<u64>),
     /// `@ c` / `!@ c` with a non-integer constant: never the same long-term identifier.
     LtiNone(bool),
 }
@@ -86,8 +87,8 @@ pub enum Kind {
 pub struct Node {
     pub kind: Kind,
     pub parent: u32,
-    /// `first_child` / `next_sibling`, head first.
-    pub children: Vec<u32>,
+    pub first_child: u32,
+    pub next_sibling: u32,
     /// A memory node's `first_linked_child` list (left unlinking).
     pub linked: Head,
     pub llink: Link,
@@ -95,7 +96,7 @@ pub struct Node {
     pub am: u32,
     pub amlink: Link,
     pub in_am: bool,
-    pub tests: Vec<KTest>,
+    pub tests: Box<[KTest]>,
     /// The referent hashed on: (levels up, field).
     pub hash: Option<(u32, u8)>,
     /// The field of the joined element that the referent is compared with: 0, the identifier
@@ -114,14 +115,15 @@ impl Node {
         Node {
             kind,
             parent,
-            children: vec![],
+            first_child: NIL,
+            next_sibling: NIL,
             linked: Head::default(),
             llink: Link::default(),
             in_linked: false,
             am: NIL,
             amlink: Link::default(),
             in_am: false,
-            tests: vec![],
+            tests: Box::new([]),
             hash: None,
             hf: 0,
             nearest: NIL,
@@ -203,8 +205,8 @@ pub fn depths_of(v: Vec<Option<usize>>) -> Box<[u32]> {
 
 #[derive(Clone, Debug)]
 pub struct PInfo {
-    pub name: String,
-    /// Each condition's position (u32::MAX for none): read by the matcher checks only.
+    pub name: crate::sym::IStr,
+    /// Each condition's position (u32::MAX for none): the matcher checks' (empty otherwise).
     pub depths: Box<[u32]>,
     pub node: u32,
     /// The kernel's production (`Kernel::prods`), NIL in the matcher checks.
@@ -417,7 +419,7 @@ impl Kernel {
             KTest::Lti(f, pos) => (self.lti(w.field(*f)) != 0) == *pos,
             KTest::LtiNum(f, pos, c) => {
                 let a = self.lti(w.field(*f));
-                (a != 0 && a == *c) == *pos
+                (a != 0 && a == **c) == *pos
             }
             KTest::LtiNone(pos) => !*pos,
             KTest::LtiRel(f, pos, r) => {
@@ -480,7 +482,7 @@ impl Kernel {
         while d != NIL && self.nodes[d as usize].kind != Kind::P && g < 1000 {
             g += 1;
             let x = &self.nodes[d as usize];
-            d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].children.first().copied().unwrap_or(NIL) } else { x.children.first().copied().unwrap_or(NIL) };
+            d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].first_child } else { x.first_child };
         }
         let nm = if d != NIL { self.prods[self.nodes[d as usize].prod as usize].name.as_str() } else { "?" };
         let mut pos = 0;
@@ -512,7 +514,7 @@ impl Kernel {
         while d != NIL && self.nodes[d as usize].kind != Kind::P && g < 1000 {
             g += 1;
             let x = &self.nodes[d as usize];
-            d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].children.first().copied().unwrap_or(NIL) } else { x.children.first().copied().unwrap_or(NIL) };
+            d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].first_child } else { x.first_child };
         }
         let nm = if d != NIL { self.prods[self.nodes[d as usize].prod as usize].name.as_str() } else { "?" };
         let x = &self.nodes[node as usize];
@@ -655,10 +657,11 @@ impl Kernel {
 
     #[inline]
     fn children_add(&mut self, node: u32, tok: u32, w: u32) {
-        let n = self.nodes[node as usize].children.len();
-        for k in 0..n {
-            let c = self.nodes[node as usize].children[k];
+        let mut c = self.nodes[node as usize].first_child;
+        while c != NIL {
+            let next = self.nodes[c as usize].next_sibling;
             self.left_add(c, tok, w);
+            c = next;
         }
     }
 
@@ -1104,7 +1107,7 @@ impl Kernel {
                     while d != NIL && self.nodes[d as usize].kind != Kind::P && g < 1000 {
                         g += 1;
                         let x = &self.nodes[d as usize];
-                        d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].children.first().copied().unwrap_or(NIL) } else { x.children.first().copied().unwrap_or(NIL) };
+                        d = if x.kind == Kind::Cnp { self.nodes[x.partner as usize].first_child } else { x.first_child };
                     }
                     let nm = if d != NIL { self.prods[self.nodes[d as usize].prod as usize].name.clone() } else { "?".into() };
                     eprintln!("AM-VISIT tt {} am ({},{}) {:?} node {} prod {}", self.dbg_am_tt, ka, kv, self.nodes[nd as usize].kind, nd, nm);
@@ -1247,7 +1250,8 @@ impl Kernel {
                     return;
                 }
                 let am = par.am;
-                let saved = std::mem::replace(&mut self.nodes[parent as usize].children, vec![child]);
+                let saved = std::mem::replace(&mut self.nodes[parent as usize].first_child, child);
+                let saved_next = std::mem::replace(&mut self.nodes[child as usize].next_sibling, NIL);
                 let mut ws = vec![];
                 let mut rm = self.ams[am as usize].right_mems.first;
                 while rm != NIL {
@@ -1257,7 +1261,8 @@ impl Kernel {
                 for w in ws {
                     self.right_add(parent, w);
                 }
-                self.nodes[parent as usize].children = saved;
+                self.nodes[parent as usize].first_child = saved;
+                self.nodes[child as usize].next_sibling = saved_next;
             }
             _ => {
                 for t in self.tokens_vec(parent) {
@@ -1291,8 +1296,8 @@ impl Kernel {
     fn free_node(&mut self, node: u32) {
         let n = &mut self.nodes[node as usize];
         n.kind = Kind::Dead;
-        n.children = vec![];
-        n.tests = vec![];
+        n.first_child = NIL;
+        n.tests = Box::new([]);
         let am = std::mem::replace(&mut n.am, NIL);
         self.free_nodes.push(node);
         if am != NIL {
@@ -1336,10 +1341,46 @@ impl Kernel {
         self.free_ams.push(a);
     }
 
+    fn push_child(&mut self, parent: u32, c: u32) {
+        self.nodes[c as usize].next_sibling = self.nodes[parent as usize].first_child;
+        self.nodes[parent as usize].first_child = c;
+    }
+
+    /// `remove_node_from_parents_list_of_children`.
+    fn remove_child(&mut self, parent: u32, c: u32) {
+        let next = self.nodes[c as usize].next_sibling;
+        let mut x = self.nodes[parent as usize].first_child;
+        if x == c {
+            self.nodes[parent as usize].first_child = next;
+            return;
+        }
+        while x != NIL {
+            let y = self.nodes[x as usize].next_sibling;
+            if y == c {
+                self.nodes[x as usize].next_sibling = next;
+                return;
+            }
+            x = y;
+        }
+    }
+
+    /// A node's children, head first.
+    fn kids(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
+        let mut c = self.nodes[node as usize].first_child;
+        std::iter::from_fn(move || {
+            let x = c;
+            if x == NIL {
+                return None;
+            }
+            c = self.nodes[x as usize].next_sibling;
+            Some(x)
+        })
+    }
+
     fn add_node(&mut self, x: Node) -> u32 {
         let p = x.parent;
         let i = self.alloc_node(x);
-        self.nodes[p as usize].children.insert(0, i);
+        self.push_child(p, i);
         i
     }
 
@@ -1366,7 +1407,7 @@ impl Kernel {
         let mut n = Node::new(Kind::Pos, mem);
         n.am = am;
         n.hf = hf;
-        n.tests = ts;
+        n.tests = ts.into_boxed_slice();
         let i = self.add_node(n);
         self.relink_left(i);
         let na = self.nearest_same_am(i, am);
@@ -1410,7 +1451,7 @@ impl Kernel {
     fn merge_mp(&mut self, mem: u32) -> u32 {
         let (parent, hash, pos) = {
             let x = &self.nodes[mem as usize];
-            (x.parent, x.hash, x.children[0])
+            (x.parent, x.hash, x.first_child)
         };
         let pn_l_unl = self.nodes[pos as usize].l_unl;
         // `pos` sits on the memory's linked list; the memory goes away.
@@ -1425,13 +1466,8 @@ impl Kernel {
             y.in_linked = false;
             y.llink = Link::default();
         }
-        {
-            let p = &mut self.nodes[parent as usize].children;
-            if let Some(k) = p.iter().position(|x| *x == mem) {
-                p.remove(k);
-            }
-            p.insert(0, pos);
-        }
+        self.push_child(parent, pos);
+        self.remove_child(parent, mem);
         self.free_node(mem);
         pos
     }
@@ -1441,15 +1477,11 @@ impl Kernel {
             let x = &self.nodes[mp as usize];
             (x.parent, x.hash, x.l_unl)
         };
-        {
-            let p = &mut self.nodes[parent as usize].children;
-            if let Some(k) = p.iter().position(|x| *x == mp) {
-                p.remove(k);
-            }
-        }
+        self.remove_child(parent, mp);
+        self.nodes[mp as usize].next_sibling = NIL;
         let mut m = Node::new(Kind::Mem, parent);
         m.hash = hash;
-        m.children = vec![mp];
+        m.first_child = mp;
         let mem = self.add_node(m);
         self.move_toks(mp, mem);
         {
@@ -1467,23 +1499,23 @@ impl Kernel {
 
     fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
         let fits = |y: &Node, k: Kind| y.kind == k && y.hash == hash;
-        let mem_n = self.nodes[parent as usize].children.iter().copied().find(|c| fits(&self.nodes[*c as usize], Kind::Mem));
+        let mem_n = self.kids(parent).find(|c| fits(&self.nodes[*c as usize], Kind::Mem));
         match mem_n {
             Some(m) => {
-                for &c in &self.nodes[m as usize].children {
+                for c in self.kids(m) {
                     let y = &self.nodes[c as usize];
-                    if y.kind == Kind::Pos && y.am == am && y.hf == hf && y.tests == ts {
+                    if y.kind == Kind::Pos && y.am == am && y.hf == hf && *y.tests == ts[..] {
                         return c;
                     }
                 }
                 self.new_pos(m, am, ts, hf)
             }
             None => {
-                let mp_n = self.nodes[parent as usize].children.iter().copied().find(|c| fits(&self.nodes[*c as usize], Kind::Mp));
+                let mp_n = self.kids(parent).find(|c| fits(&self.nodes[*c as usize], Kind::Mp));
                 match mp_n {
                     Some(mp) => {
                         let y = &self.nodes[mp as usize];
-                        if y.am == am && y.hf == hf && y.tests == ts {
+                        if y.am == am && y.hf == hf && *y.tests == ts[..] {
                             return mp;
                         }
                         let m = self.split_mp(mp);
@@ -1496,15 +1528,15 @@ impl Kernel {
     }
 
     fn neg_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
-        for &c in &self.nodes[parent as usize].children {
+        for c in self.kids(parent) {
             let y = &self.nodes[c as usize];
-            if y.kind == Kind::Neg && y.am == am && y.hash == hash && y.hf == hf && y.tests == ts {
+            if y.kind == Kind::Neg && y.am == am && y.hash == hash && y.hf == hf && *y.tests == ts[..] {
                 return c;
             }
         }
         let mut n = Node::new(Kind::Neg, parent);
         n.am = am;
-        n.tests = ts;
+        n.tests = ts.into_boxed_slice();
         n.hash = hash;
         n.hf = hf;
         let i = self.add_node(n);
@@ -1527,15 +1559,10 @@ impl Kernel {
         let cnp = self.alloc_node(Node::new(Kind::Cnp, bottom));
         self.nodes[cn as usize].partner = cnp;
         self.nodes[cnp as usize].partner = cn;
-        {
-            let ch = &mut self.nodes[parent as usize].children;
-            if let Some(k) = ch.iter().position(|x| *x == sub_top) {
-                ch.remove(k);
-            }
-            ch.insert(0, cn);
-            ch.insert(0, sub_top);
-        }
-        self.nodes[bottom as usize].children.insert(0, cnp);
+        self.remove_child(parent, sub_top);
+        self.push_child(parent, cn);
+        self.push_child(parent, sub_top);
+        self.push_child(bottom, cnp);
         self.update_from_above(cnp);
         self.update_from_above(cn);
         cn
@@ -1599,12 +1626,12 @@ impl Kernel {
                     }
                     STest::Disj(cs) => {
                         let cs = cs.iter().map(|c| self.syms.intern(c)).collect();
-                        tests.push(KTest::Disj(f, cs))
+                        tests.push(KTest::Disj(f, Box::new(cs)))
                     }
                     STest::Lti(pos) => tests.push(KTest::Lti(f, *pos)),
                     STest::LtiRel(pos, Term::Var(y)) => tests.push(KTest::LtiRel(f, *pos, loc(y))),
                     STest::LtiRel(pos, Term::Sym(SSym::Int(c))) => {
-                        tests.push(KTest::LtiNum(f, *pos, if c.get() < 0 { 0 } else { c.get() as u64 }))
+                        tests.push(KTest::LtiNum(f, *pos, Box::new(if c.get() < 0 { 0 } else { c.get() as u64 })))
                     }
                     STest::LtiRel(pos, Term::Sym(_)) => tests.push(KTest::LtiNone(*pos)),
                 }
@@ -1648,7 +1675,7 @@ impl Kernel {
             RC::Ncc(sub) => {
                 let bottom = self.build(vars.clone(), d, parent, sub);
                 let mut found = NIL;
-                for &ch in &self.nodes[parent as usize].children {
+                for ch in self.kids(parent) {
                     let y = &self.nodes[ch as usize];
                     if y.kind == Kind::Cn && self.nodes[y.partner as usize].parent == bottom {
                         found = ch;
@@ -1682,7 +1709,9 @@ impl Kernel {
     pub fn link_p_node(&mut self, name: &str, bottom: u32, depths: Vec<Option<usize>>, prod: u32) -> u32 {
         let p = self.make_p_node(name, bottom, prod);
         let pi = self.nodes[p as usize].prod;
-        self.pinfo[pi as usize].depths = depths_of(depths);
+        if prod == NIL {
+            self.pinfo[pi as usize].depths = depths_of(depths);
+        }
         self.update_from_above(p);
         pi
     }
@@ -1691,13 +1720,15 @@ impl Kernel {
     /// already under it (`build_network_for_condition_list`).
     pub fn build_for_rcs(&mut self, rcs: &[RC]) -> (u32, Vec<u32>) {
         let bottom = self.build(vec![], 1, 0, rcs);
-        let ps = self.nodes[bottom as usize].children.iter().copied().filter(|&c| self.nodes[c as usize].kind == Kind::P).collect();
+        let ps = self.kids(bottom).filter(|&c| self.nodes[c as usize].kind == Kind::P).collect();
         (bottom, ps)
     }
 
     /// `make_new_production_node` (not yet filled from above).
     pub fn make_p_node(&mut self, name: &str, bottom: u32, prod: u32) -> u32 {
-        let info = PInfo { name: name.to_string(), depths: Box::new([]), node: NIL, prod };
+        // (one text for the kernel's records of the rule)
+        let name = if prod != NIL { self.prods[prod as usize].name.clone() } else { name.into() };
+        let info = PInfo { name: name.clone(), depths: Box::new([]), node: NIL, prod };
         let pi = match self.free_pinfo.pop() {
             Some(i) => {
                 self.pinfo[i as usize] = info;
@@ -1708,7 +1739,7 @@ impl Kernel {
                 (self.pinfo.len() - 1) as u32
             }
         };
-        self.prod_ix.insert(name.to_string(), pi);
+        self.prod_ix.insert(name, pi);
         let mut n = Node::new(Kind::P, bottom);
         n.prod = pi;
         let p = self.add_node(n);
@@ -1732,9 +1763,9 @@ impl Kernel {
             self.remove_tree(t);
         }
         let parent = self.nodes[p as usize].parent;
-        self.nodes[parent as usize].children.retain(|&c| c != p);
+        self.remove_child(parent, p);
         self.free_node(p);
-        if self.nodes[parent as usize].children.is_empty() {
+        if self.nodes[parent as usize].first_child == NIL {
             self.deallocate_node(parent);
         }
     }
@@ -1760,17 +1791,17 @@ impl Kernel {
         if matches!(kind, Kind::Pos | Kind::Mp | Kind::Neg) && !self.nodes[node as usize].r_unl {
             self.unlink_right(node);
         }
-        self.nodes[parent as usize].children.retain(|&c| c != node);
+        self.remove_child(parent, node);
         if split_bottom && !self.nodes[node as usize].l_unl {
             self.unlink_left(node);
         }
         self.free_node(node);
         // (a memory node left with one join: they are one node again)
-        if split_bottom && self.nodes[parent as usize].children.len() == 1 {
+        if split_bottom && self.kids(parent).take(2).count() == 1 {
             self.merge_mp(parent);
             return;
         }
-        if self.nodes[parent as usize].children.is_empty() {
+        if self.nodes[parent as usize].first_child == NIL {
             self.deallocate_node(parent);
         }
     }

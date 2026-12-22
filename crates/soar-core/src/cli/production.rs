@@ -238,7 +238,7 @@ impl Agent {
                 qs.sort_by(|a, b| num(&b.name).cmp(&num(&a.name)));
             }
             for q in qs {
-                out.push(PInfo { name: q.name.clone(), ty, fired: q.firing_count, rl: q.ty != ProdType::Justification && by_name.get(q.name.as_str()).map_or(false, |p| rl(p)) });
+                out.push(PInfo { name: q.name.to_string(), ty, fired: q.firing_count, rl: q.ty != ProdType::Justification && by_name.get(q.name.as_str()).map_or(false, |p| rl(p)) });
             }
         }
         out
@@ -714,7 +714,7 @@ impl Agent {
                     .into_iter()
                     .map(|m| {
                         let x = k.mscs.get(m);
-                        (k.prods[x.prod as usize].name.clone(), x.goal, x.tok, x.w)
+                        (k.prods[x.prod as usize].name.to_string(), x.goal, x.tok, x.w)
                     })
                     .collect();
                 let mut x = crate::xml::XEl::new(tag);
@@ -745,7 +745,7 @@ impl Agent {
                 .iter()
                 .filter_map(|&(i, g)| {
                     let p = k.insts.get(i).prod;
-                    (p != crate::kernel::list::NIL).then(|| (k.prods[p as usize].name.clone(), g))
+                    (p != crate::kernel::list::NIL).then(|| (k.prods[p as usize].name.to_string(), g))
                 })
                 .collect();
             let mut x = crate::xml::XEl::new("retractions");
@@ -777,7 +777,7 @@ impl Agent {
         let k = &self.k;
         let x = k.insts.get(i);
         let mut o = String::new();
-        let name = if x.prod != crate::kernel::list::NIL { k.prods[x.prod as usize].name.clone() } else { "Memory System Recall".into() };
+        let name = if x.prod != crate::kernel::list::NIL { k.prods[x.prod as usize].name.to_string() } else { "Memory System Recall".into() };
         o.push_str(&crate::sym::Sym::Str(crate::sym::IStr::from(name)).to_soar());
         o.push('\n');
         if wtt == 0 {

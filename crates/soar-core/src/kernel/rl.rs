@@ -122,9 +122,14 @@ pub struct RlProd {
     pub documentation: Option<String>,
 }
 
+impl super::core::Blank for RlProd {
+    const BLANK: &'static RlProd =
+        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None };
+}
+
 impl Default for RlProd {
     fn default() -> Self {
-        RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None }
+        <RlProd as super::core::Blank>::BLANK.clone()
     }
 }
 
@@ -393,7 +398,7 @@ impl Kernel {
         let v = self.prods[p as usize].rl.ecr + self.prods[p as usize].rl.efr;
         let f = self.syms.intern(&SSym::of_float(v));
         self.prods[p as usize].rl.value = Some(v);
-        if let Some(RAction::Make { referent, .. }) = self.prods[p as usize].actions.first_mut() {
+        if let Some(RAction::Make { referent, .. }) = self.prods[p as usize].actions.open().first_mut() {
             *referent = Some(RhsV::Sym(f));
         }
         let mut i = self.prods[p as usize].insts.first;

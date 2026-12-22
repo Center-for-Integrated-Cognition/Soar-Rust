@@ -224,7 +224,7 @@ Things to be aware of
   Loading large rule sets takes about as long as in 9.6.6 (5,000 rules in 0.14 s against
   0.15 s; at worst about 1.3x in our tests).
 - Memory. While running, memory is about the same as 9.6.6 or less. Loading large rule sets
-  peaks a little higher: about 23 MB against 20 MB for a 5,000-rule agent. Setting the environment
+  peaks at about the same as well (within 1.5 MB on two 5,000-rule agents). Setting the environment
   variable MIMALLOC_PURGE_DELAY=0 returns freed memory to the system at once (1-4 MB less,
   10-15% slower).
 - "version" and "stats" name Soar-Rust and its version, not Soar 9.6.6.

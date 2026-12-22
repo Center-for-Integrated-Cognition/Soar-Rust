@@ -303,7 +303,11 @@ impl Agent {
                 }
                 m
             }
-            _ => return self.exec_in_source(c),
+            _ => {
+                drop(a);
+                drop(argv);
+                return self.exec_in_source(c);
+            }
         })
     }
 

@@ -261,11 +261,18 @@ pub fn cmd_value(k: &Kernel, c: &str) -> String {
 /// Split a command line into words (Soar's `soar::tokenizer`: whitespace separates words;
 /// `"…"` and `{…}` group, `|…|` stays one word with its bars; `#` starts a comment).
 pub fn tokenize(line: &str) -> Vec<String> {
-    let cs: Vec<char> = line.chars().collect();
+    if line.is_ascii() {
+        words_of(line.as_bytes())
+    } else {
+        words_of(&line.chars().collect::<Vec<char>>())
+    }
+}
+
+fn words_of<T: crate::parse::Ch>(cs: &[T]) -> Vec<String> {
     let mut out = vec![];
     let mut i = 0;
     while i < cs.len() {
-        let c = cs[i];
+        let c = cs[i].ch();
         if c.is_whitespace() {
             i += 1;
             continue;
@@ -277,11 +284,11 @@ pub fn tokenize(line: &str) -> Vec<String> {
         let mut w = String::new();
         if c == '"' {
             i += 1;
-            while i < cs.len() && cs[i] != '"' {
-                if cs[i] == '\\' && i + 1 < cs.len() {
+            while i < cs.len() && cs[i].ch() != '"' {
+                if cs[i].ch() == '\\' && i + 1 < cs.len() {
                     i += 1;
                 }
-                w.push(cs[i]);
+                w.push(cs[i].ch());
                 i += 1;
             }
             i += 1;
@@ -292,15 +299,15 @@ pub fn tokenize(line: &str) -> Vec<String> {
             let mut depth = 0;
             i += 1;
             while i < cs.len() {
-                if cs[i] == '{' {
+                if cs[i].ch() == '{' {
                     depth += 1;
-                } else if cs[i] == '}' {
+                } else if cs[i].ch() == '}' {
                     if depth == 0 {
                         break;
                     }
                     depth -= 1;
                 }
-                w.push(cs[i]);
+                w.push(cs[i].ch());
                 i += 1;
             }
             i += 1;
@@ -308,18 +315,18 @@ pub fn tokenize(line: &str) -> Vec<String> {
             continue;
         }
         let mut bar = false;
-        while i < cs.len() && (bar || !cs[i].is_whitespace()) {
+        while i < cs.len() && (bar || !cs[i].ch().is_whitespace()) {
             // (`read_normal_word`: `#` ends the word and the line)
-            if cs[i] == '#' && !bar {
+            if cs[i].ch() == '#' && !bar {
                 if !w.is_empty() {
                     out.push(w);
                 }
                 return out;
             }
-            if cs[i] == '|' {
+            if cs[i].ch() == '|' {
                 bar = !bar;
             }
-            w.push(cs[i]);
+            w.push(cs[i].ch());
             i += 1;
         }
         out.push(w);
@@ -831,7 +838,7 @@ fn heap_mb() -> usize {
 
     /// Give a kernel rule its command-line flags (`production watch`, `:interrupt`/`break`).
     pub(crate) fn sync_prod_flags(&mut self, i: u32) {
-        let name = self.k.prods[i as usize].name.clone();
+        let name = self.k.prods[i as usize].name.to_string();
         let q = &mut self.k.prods[i as usize];
         q.trace_firings = self.ord.pwatch.contains(&name);
         let on = self.ord.int_prods.contains_key(&name);
@@ -1280,7 +1287,7 @@ impl PmRule {
         let read = |t: &str| crate::parse::reparse(t).expect("a loaded rule parses");
         match &self.text {
             RuleText::None(p) => (**p).clone(),
-            RuleText::Sp(t) => read(t),
+            RuleText::Sp(t) => read(&String::from_utf8_lossy(&t.get())),
             RuleText::Gp(g, k) => read(&g.block(*k as usize)),
         }
     }
@@ -1292,7 +1299,7 @@ pub enum RuleText {
     /// None: the rule itself.
     None(Box<Production>),
     /// Its `sp` block's body.
-    Sp(std::sync::Arc<str>),
+    Sp(crate::kernel::press::Pressed),
     /// The `gp` command it is from, and its number among that command's rules.
     Gp(std::sync::Arc<crate::parse::GpRule>, u32),
 }

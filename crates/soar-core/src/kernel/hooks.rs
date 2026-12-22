@@ -51,7 +51,7 @@ impl Kernel {
         if p.name.is_empty() {
             return;
         }
-        *p = Prod::new(String::new(), NIL, ProdType::Justification);
+        *p = Prod::new(Default::default(), NIL, ProdType::Justification);
         p.excised = true;
         self.free_prods.push(prod);
     }

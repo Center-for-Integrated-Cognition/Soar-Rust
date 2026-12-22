@@ -1823,7 +1823,7 @@ pub mod shapes {
     type Key = SmallVec<[u32; 192]>;
 
     /// (a file whose rules keep taking new orders gains nothing from more)
-    const MOST: usize = 4096;
+    const MOST: usize = 1024;
 
     /// The orders of one shape. What an order takes from the constants' ranks is a series of
     /// comparisons, each settled by those before it: they form a tree, walked from its root.

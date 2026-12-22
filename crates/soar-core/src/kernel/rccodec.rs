@@ -3,27 +3,41 @@
 //! instantiation of it is explained (justifications, chunks) or it is an RL template, so the
 //! kernel keeps them packed and unpacks them on use (memory: about a tenth of the tree).
 
+use super::press::{put, take, Press, Pressed};
 use super::rete::RC;
 use crate::sym::{IStr, Sym, I128};
 use crate::syntax::{Pat, RelOp, STest, Term, Test};
 use std::borrow::Cow;
 
 /// `Prod::rcs`: the conditions, unpacked or packed.
-#[derive(Clone, Debug, Default)]
-pub struct Rcs {
-    open: Vec<RC>,
-    packed: Option<Packed>,
+#[derive(Clone, Debug)]
+pub enum Rcs {
+    Open(Vec<RC>),
+    Packed(Packed),
 }
 
+impl Default for Rcs {
+    fn default() -> Rcs {
+        Rcs::Open(vec![])
+    }
+}
+
+/// For a rule read from a file, its strings' places in `DICT`; then the conditions.
 #[derive(Clone, Debug)]
-struct Packed {
-    // (shared by the rules of a file that are alike: `with_sharing`)
-    bytes: std::sync::Arc<[u8]>,
-    strs: std::sync::Arc<[IStr]>,
+pub struct Packed {
+    b: Pressed,
+    /// How many conditions.
     n: u32,
+    /// The distinct strings of a rule that is not from a file (they go with it).
+    own: Option<std::sync::Arc<[IStr]>>,
     /// A number no other packing gets (the key of `RcCache`).
     key: u64,
 }
+
+/// The strings of the rules read from files: kept for good, as reading a file again finds
+/// them here.
+static DICT: std::sync::RwLock<Vec<IStr>> = std::sync::RwLock::new(Vec::new());
+static DICT_IX: std::sync::Mutex<Option<std::collections::HashMap<IStr, u32>>> = std::sync::Mutex::new(None);
 
 /// Recently unpacked conditions by packing key: the rules whose instantiations are being
 /// explained are unpacked once (bounded: cleared past `CACHE_MAX` rules).
@@ -48,20 +62,20 @@ impl std::ops::Deref for RcsRef<'_> {
 
 impl Rcs {
     pub fn new(v: Vec<RC>) -> Rcs {
-        Rcs { open: v, packed: None }
+        Rcs::Open(v)
     }
     /// The conditions (unpacked for the caller when packed).
     pub fn get(&self) -> Cow<'_, [RC]> {
-        match &self.packed {
-            None => Cow::Borrowed(&self.open),
-            Some(p) => Cow::Owned(unpack(p)),
+        match self {
+            Rcs::Open(v) => Cow::Borrowed(v),
+            Rcs::Packed(p) => Cow::Owned(unpack(p)),
         }
     }
     /// The conditions, unpacked through `cache`.
     pub fn get_cached(&self, cache: &RcCache) -> RcsRef<'_> {
-        match &self.packed {
-            None => RcsRef::B(&self.open),
-            Some(p) => {
+        match self {
+            Rcs::Open(v) => RcsRef::B(v),
+            Rcs::Packed(p) => {
                 let mut c = cache.borrow_mut();
                 if let Some(a) = c.get(&p.key) {
                     return RcsRef::A(a.clone());
@@ -76,9 +90,9 @@ impl Rcs {
         }
     }
     pub fn len(&self) -> usize {
-        match &self.packed {
-            None => self.open.len(),
-            Some(p) => p.n as usize,
+        match self {
+            Rcs::Open(v) => v.len(),
+            Rcs::Packed(p) => p.n as usize,
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -86,15 +100,12 @@ impl Rcs {
     }
     /// Pack the conditions.
     pub fn pack(&mut self) {
-        if self.packed.is_some() {
-            return;
-        }
-        let v = std::mem::take(&mut self.open);
-        let p = pack(&v);
+        let Rcs::Open(v) = self else { return };
+        let p = pack(v);
         if std::env::var_os("KRCCHK").is_some() {
-            assert!(unpack(&p) == v, "rccodec round trip");
+            assert!(unpack(&p) == *v, "rccodec round trip");
         }
-        self.packed = Some(p);
+        *self = Rcs::Packed(p);
     }
 }
 
@@ -254,19 +265,35 @@ fn op_of(c: u8) -> RelOp {
     }
 }
 
-/// The parts of the rules packed while a file loads: each part is kept once.
+/// What packing the rules of a file keeps while it loads.
 #[derive(Default)]
 struct Shared {
-    bytes: crate::kernel::fx::FxSet<std::sync::Arc<[u8]>>,
-    /// (by the addresses of the strings: the parser keeps one copy of each)
-    strs: crate::kernel::fx::FxMap<Box<[usize]>, std::sync::Arc<[IStr]>>,
+    conds: Press,
+    acts: Press,
+    text: Press,
+    /// Places in `DICT` by the strings' addresses (the parser keeps one copy of each, held
+    /// here so that its address stays its own).
+    dict: crate::kernel::fx::FxMap<usize, (u32, IStr)>,
 }
 
 thread_local! {
     static SHARED: std::cell::RefCell<Option<Shared>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Run `f` with the parts of packed rules shared.
+/// Press a rule's actions, if a file is loading.
+pub fn press_acts(b: &[u8]) -> Option<Pressed> {
+    SHARED.with(|t| t.borrow_mut().as_mut().map(|t| t.acts.press(b)))
+}
+
+/// Press a rule's text.
+pub fn press_text(b: &str) -> Pressed {
+    SHARED.with(|t| match t.borrow_mut().as_mut() {
+        Some(t) => t.text.press(b.as_bytes()),
+        None => Pressed::plain(b.as_bytes()),
+    })
+}
+
+/// Run `f` with the records of the rules it reads pressed.
 pub fn with_sharing<T>(f: impl FnOnce() -> T) -> T {
     let was = SHARED.with(|t| t.borrow().is_some());
     if !was {
@@ -279,6 +306,27 @@ pub fn with_sharing<T>(f: impl FnOnce() -> T) -> T {
     r
 }
 
+/// A string's place in `DICT` (added when it is new).
+fn dict_place(near: &mut crate::kernel::fx::FxMap<usize, (u32, IStr)>, s: &IStr) -> u32 {
+    let at = s.as_str().as_ptr() as usize;
+    if let Some(x) = near.get(&at) {
+        return x.0;
+    }
+    let mut ix = DICT_IX.lock().unwrap_or_else(|e| e.into_inner());
+    let ix = ix.get_or_insert_with(Default::default);
+    let i = match ix.get(s) {
+        Some(i) => *i,
+        None => {
+            let mut d = DICT.write().unwrap_or_else(|e| e.into_inner());
+            d.push(s.clone());
+            ix.insert(s.clone(), d.len() as u32 - 1);
+            d.len() as u32 - 1
+        }
+    };
+    near.insert(at, (i, s.clone()));
+    i
+}
+
 fn pack(v: &[RC]) -> Packed {
     let mut e = Enc { b: Vec::with_capacity(v.len() * 24), strs: Vec::with_capacity(32) };
     for r in v {
@@ -286,29 +334,21 @@ fn pack(v: &[RC]) -> Packed {
     }
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let key = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let (bytes, strs) = SHARED.with(|t| {
+    let mut b = Vec::with_capacity(e.b.len() + 2 * e.strs.len() + 2);
+    let n = v.len() as u32;
+    SHARED.with(|t| {
         let mut t = t.borrow_mut();
-        let Some(t) = t.as_mut() else { return (e.b.as_slice().into(), e.strs.as_slice().into()) };
-        let bytes = match t.bytes.get(e.b.as_slice()) {
-            Some(b) => b.clone(),
-            None => {
-                let b: std::sync::Arc<[u8]> = e.b.as_slice().into();
-                t.bytes.insert(b.clone());
-                b
-            }
+        let Some(t) = t.as_mut() else {
+            b.extend_from_slice(&e.b);
+            return Packed { b: Pressed::plain(&b), n, own: Some(e.strs.into()), key };
         };
-        let at: smallvec::SmallVec<[usize; 48]> = e.strs.iter().map(|s| s.as_str().as_ptr() as usize).collect();
-        let strs = match t.strs.get(&at[..]) {
-            Some(s) => s.clone(),
-            None => {
-                let s: std::sync::Arc<[IStr]> = e.strs.as_slice().into();
-                t.strs.insert(at.into_boxed_slice(), s.clone());
-                s
-            }
-        };
-        (bytes, strs)
-    });
-    Packed { bytes, strs, n: v.len() as u32, key }
+        put(&mut b, e.strs.len());
+        for s in &e.strs {
+            put(&mut b, dict_place(&mut t.dict, s) as usize);
+        }
+        b.extend_from_slice(&e.b);
+        Packed { b: t.conds.press(&b), n, own: None, key }
+    })
 }
 
 // ---- decoding ----
@@ -410,6 +450,17 @@ impl Dec<'_> {
 }
 
 fn unpack(p: &Packed) -> Vec<RC> {
-    let mut d = Dec { b: &p.bytes, i: 0, strs: &p.strs };
+    let b = p.b.get();
+    let mut i = 0;
+    let v;
+    let strs = match &p.own {
+        Some(s) => &s[..],
+        None => {
+            let d = DICT.read().unwrap_or_else(|e| e.into_inner());
+            v = (0..take(&b, &mut i)).map(|_| d[take(&b, &mut i)].clone()).collect::<Vec<_>>();
+            &v[..]
+        }
+    };
+    let mut d = Dec { b: &b, i, strs };
     (0..p.n).map(|_| d.rc()).collect()
 }
