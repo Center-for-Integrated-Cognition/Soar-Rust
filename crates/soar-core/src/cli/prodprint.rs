@@ -254,10 +254,20 @@ thread_local! {
 
 /// A test as the rete gives it back: the other tests in order, then the equality test.
 fn test_str(t: &Test) -> String {
+    test_text(t, false)
+}
+
+/// The same for a negative condition's field, which the reorderer leaves as written
+/// (`neg_pat` has put the equality test in its place).
+fn neg_test_str(t: &Test) -> String {
+    test_text(t, true)
+}
+
+fn test_text(t: &Test, neg: bool) -> String {
     let eq: Vec<&STest> = t.iter().filter(|s| matches!(s, STest::Var(_) | STest::Const(_))).collect();
     // the reorderer gives the saved tests back last first
     // (a justification is not reordered: its tests come back as built)
-    let rest: Vec<&STest> = if AS_BUILT.with(|a| *a.borrow()) {
+    let rest: Vec<&STest> = if neg || AS_BUILT.with(|a| *a.borrow()) {
         t.iter().filter(|s| !matches!(s, STest::Var(_) | STest::Const(_))).collect()
     } else {
         t.iter().rev().filter(|s| !matches!(s, STest::Var(_) | STest::Const(_))).collect()
@@ -296,7 +306,7 @@ fn test_str(t: &Test) -> String {
         }
     }
     let parts: Vec<String> =
-        if eq_first { eq.iter().chain(rest.iter()).map(|s| s.to_soar()).collect() } else { rest.iter().chain(eq.iter()).map(|s| s.to_soar()).collect() };
+        if neg && !eq_first { t.iter().map(|s| s.to_soar()).collect() } else if eq_first { eq.iter().chain(rest.iter()).map(|s| s.to_soar()).collect() } else { rest.iter().chain(eq.iter()).map(|s| s.to_soar()).collect() };
     if parts.len() == 1 {
         parts[0].clone()
     } else {
@@ -313,6 +323,18 @@ thread_local! {
 pub(crate) enum PC {
     Pat(Pat, bool),
     Ncc(Vec<PC>),
+}
+
+/// An action of `rule_lines`: a function call on its own, or a preference (its id,
+/// attribute, value and referent, and its character).
+pub(crate) enum RuleAct {
+    Call(String),
+    Make([Option<String>; 4], char),
+}
+
+fn clear_gensyms() {
+    GENSYM_FIRST.with(|g| g.borrow_mut().clear());
+    GENSYM_SELF.with(|g| g.borrow_mut().clear());
 }
 
 fn id_key(q: &Pat) -> Option<Term> {
@@ -352,9 +374,10 @@ fn print_conds(w: &mut W, cs: &[PC], indent: usize, internal: bool) {
                     w.put("state ");
                 }
                 let ids: Test = q.id.clone();
-                w.put(&test_str(&ids));
+                w.put(&if matches!(group[0], PC::Pat(_, true)) { neg_test_str(&ids) } else { test_str(&ids) });
                 for g in group {
                     if let PC::Pat(q, neg) = g {
+                        let test_str = if *neg { neg_test_str } else { test_str };
                         let mut t = String::from(" ");
                         if *neg {
                             t.push('-');
@@ -542,6 +565,21 @@ impl Agent {
         if meta.interrupt {
             w.put("    :interrupt\n");
         }
+        let (pcs, acts) = self.rule_sides(p);
+        w.put("   ");
+        print_conds(&mut w, &pcs, 3, internal);
+        clear_gensyms();
+        w.put("\n    -->\n  ");
+        w.put("  ");
+        print_actions(&mut w, &acts, 4, internal);
+        w.put("\n}\n");
+        w.s
+    }
+
+    /// The conditions and actions as Soar's Rete gives them back, with the variables it names.
+    /// (The chunk's gensyms stay noted for `test_str` until `clear_gensyms`.)
+    fn rule_sides(&self, p: &Production) -> (Vec<PC>, Vec<Action>) {
+        let meta = prod_meta(&p.name);
         let mut q = with_soar_vars(p);
         let is_call = |a: &Action| matches!(a, Action::Halt | Action::Write(_) | Action::Cmd(_));
         // (a chunk's actions are printed from the Rete with its renamed variables)
@@ -570,15 +608,60 @@ impl Agent {
             GENSYM_FIRST.with(|g| *g.borrow_mut() = first);
             GENSYM_SELF.with(|g| *g.borrow_mut() = selfs);
         }
-        w.put("   ");
-        print_conds(&mut w, &pcs, 3, internal);
-        GENSYM_FIRST.with(|g| g.borrow_mut().clear());
-        GENSYM_SELF.with(|g| g.borrow_mut().clear());
-        w.put("\n    -->\n  ");
-        w.put("  ");
-        print_actions(&mut w, &acts, 4, internal);
-        w.put("\n}\n");
-        w.s
+        (pcs, acts)
+    }
+
+    /// A rule's conditions and actions one by one, as the explainer prints them: a member of
+    /// a conjunctive negation is a condition of its own.
+    pub(crate) fn rule_lines(&self, p: &Production) -> (Vec<[String; 3]>, Vec<RuleAct>) {
+        let (pcs, acts) = self.rule_sides(p);
+        fn walk(cs: &[PC], chunk: bool, out: &mut Vec<[String; 3]>) {
+            for c in cs {
+                match c {
+                    PC::Ncc(v) => walk(v, chunk, out),
+                    PC::Pat(q, neg) => {
+                        let test_str = if *neg { neg_test_str } else { test_str };
+                        let mut id = test_str(&q.id);
+                        if q.goal {
+                            let inner = id.strip_prefix("{ ").and_then(|t| t.strip_suffix(" }")).unwrap_or(&id);
+                            // (a chunk's variable is named after its other tests are back)
+                            id = if chunk {
+                                let (v, rest) = inner.split_once(' ').map_or((inner, ""), |(v, r)| (v, &inner[inner.len() - r.len() - 1..]));
+                                format!("{{ {} state{} }}", v, rest)
+                            } else { format!("{{ state {} }}", inner) };
+                        }
+                        out.push([id, test_str(&q.attr), test_str(&q.val)]);
+                    }
+                }
+            }
+        }
+        let mut conds = vec![];
+        walk(&pcs, p.chunk, &mut conds);
+        clear_gensyms();
+        let acts = acts
+            .iter()
+            .map(|a| {
+                let Some(id) = action_id(a) else {
+                    let mut w = W { s: String::new(), col0: 0 };
+                    print_actions(&mut w, std::slice::from_ref(a), 0, true);
+                    return RuleAct::Call(w.s);
+                };
+                let id = match id.strip_prefix('\u{1}') {
+                    Some(n) => n.to_string(),
+                    None => format!("<{}>", id),
+                };
+                let (at, v, k, r) = match a {
+                    Action::Make(_, at, v) => (rval_str(at), rval_str(v), '+', None),
+                    Action::Remove(_, at, v) => (rval_str(at), rval_str(v), '-', None),
+                    Action::Pref(_, o, k, r, n) => {
+                        ("operator".into(), rval_str(o), pref_char(*k), r.as_ref().map(rval_str).or_else(|| n.as_ref().map(|n| n.to_soar())))
+                    }
+                    _ => unreachable!(),
+                };
+                RuleAct::Make([Some(id), Some(at), Some(v), r], k)
+            })
+            .collect();
+        (conds, acts)
     }
 
     /// The conditions as Soar's Rete gives them back (`p_node_to_conditions_and_rhs`), with
@@ -605,7 +688,7 @@ impl Agent {
                     }
                 }
                 PC::Ncc(inner) => *inner = self.order_level(std::mem::take(inner), &bound, self.ord.multi_of(&p.name)),
-                _ => {}
+                PC::Pat(q, true) => neg_pat(q),
             }
             pcs.push(pc);
         }
@@ -627,6 +710,17 @@ impl Agent {
 
     fn order_level(&self, pcs: Vec<PC>, outer: &[IStr], multi: &[(String, u64)]) -> Vec<PC> {
         OrdView { ord: &self.ord }.order_level(pcs, outer, multi)
+    }
+}
+
+/// A negative condition's tests in the order its Rete node gives them back: as written, the
+/// equality test last. (One that names a variable bound before is a test among the others in
+/// Soar, so it prints where it was written; the parser does not keep where that was.)
+fn neg_pat(q: &mut Pat) {
+    for t in [&mut q.id, &mut q.attr, &mut q.val] {
+        if let Some(i) = t.iter().position(|s| matches!(s, STest::Var(_) | STest::Const(_))) {
+            t[i..].rotate_left(1);
+        }
     }
 }
 
@@ -917,7 +1011,11 @@ impl<'a> OrdView<'a> {
                 }
                 Item::Neg(_, idx) => match &pcs[idx] {
                     PC::Ncc(inner) => out.push(PC::Ncc(self.order_level(clone_pcs(inner), &bound, multi))),
-                    PC::Pat(q, n) => out.push(PC::Pat(q.clone(), *n)),
+                    PC::Pat(q, n) => {
+                        let mut q = q.clone();
+                        neg_pat(&mut q);
+                        out.push(PC::Pat(q, *n))
+                    }
                 },
             }
         }

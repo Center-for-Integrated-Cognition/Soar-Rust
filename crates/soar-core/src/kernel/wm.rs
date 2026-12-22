@@ -370,6 +370,9 @@ impl Kernel {
             self.idm(g).prefs_from_goal = h;
         }
         if inst != NIL {
+            if cfg!(feature = "chunking") && self.explain.any_enabled() {
+                self.explain_cache_pref(p);
+            }
             let mut h = self.insts.get(inst).prefs;
             dl::remove::<Pref, PrefI>(&mut self.prefs.items, &mut h, p);
             self.insts.get_mut(inst).prefs = h;

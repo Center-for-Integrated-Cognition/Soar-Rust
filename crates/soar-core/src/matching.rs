@@ -1505,6 +1505,20 @@ pub mod reorder {
     }
 
     /// `placeField`.
+    /// `add_test_if_not_already_there`: a disjunction is merged into the one already there.
+    fn add_restored(t: &mut Test, x: STest) {
+        if t.contains(&x) {
+            return;
+        }
+        if let STest::Disj(new) = &x {
+            if let Some(STest::Disj(old)) = t.iter_mut().find(|y| matches!(y, STest::Disj(_))) {
+                old.retain(|s| new.contains(s));
+                return;
+            }
+        }
+        t.push(x)
+    }
+
     pub fn place_field(bound: &[IStr], saved: &[(Term, STest)], t: &Test) -> (Test, Vec<(Term, STest)>) {
         let e = match eq_term(t) {
             None => return (t.clone(), saved.to_vec()),
@@ -1512,11 +1526,7 @@ pub mod reorder {
         };
         let mut t = t.clone();
         let mut keep = Vec::new();
-        let add = |t: &mut Test, x: STest| {
-            if !t.contains(&x) {
-                t.push(x)
-            }
-        };
+        let add = add_restored;
         for (sv, st) in saved {
             match st {
                 STest::Rel(r, rf) => {
@@ -1569,11 +1579,7 @@ pub mod reorder {
         };
         let ek = term_key(&e);
         let mut t = t;
-        let add = |t: &mut Test, x: STest| {
-            if !t.contains(&x) {
-                t.push(x)
-            }
-        };
+        let add = add_restored;
         // 0 keep, 1 add as is, 2 add with the referent swapped (inverted relation)
         let mut i = 0;
         while i < saved.len() {

@@ -221,7 +221,7 @@ impl Kernel {
     // ---- backtracing ----
 
     #[allow(clippy::too_many_arguments)]
-    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 2]) {
+    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 3]) {
         let inst = self.prefs.get(pref).inst;
         if inst == NIL || self.insts.get(inst).freed {
             return;
@@ -230,11 +230,15 @@ impl Kernel {
             return;
         }
         self.insts.get_mut(inst).backtrace_number = bt;
+        self.explain.stats.backtraced += 1;
         if self.insts.get(inst).tested_quiescence {
             flags[0] = true;
         }
         if self.insts.get(inst).tested_local_negation {
             flags[1] = true;
+        }
+        if self.insts.get(inst).tested_ltm {
+            flags[2] = true;
         }
         // (`backtrace_through_OSK`: the selection knowledge first, then the conditions)
         let ok = self.insts.get(inst).osk_prefs.clone();
@@ -308,9 +312,17 @@ impl Kernel {
         if iprod != NIL {
             let p = &self.prods[iprod as usize];
             if self.d_cycle_count == p.last_duplicate_dc && p.duplicate_chunks_this_cycle >= self.max_dupes {
+                self.explain.stats.max_dupes += 1;
                 return;
             }
         }
+        // (the rule's instantiation takes its number before the analysis; the explainer
+        // numbers the rule but keeps no record: 9.6.6 crashes recording one here)
+        self.instantiation_count += 1;
+        let rule_i_id = self.instantiation_count;
+        self.stat_chunks_attempted += 1;
+        self.explain.start(iprod != NIL && self.prods[iprod as usize].explain_chunks);
+        self.explain.stop();
         // dependency analysis
         self.ebc_backtrace_number += 1;
         let bt = self.ebc_backtrace_number;
@@ -319,7 +331,7 @@ impl Kernel {
         let mut grounds: Vec<CRef> = vec![];
         let mut locals: Vec<CRef> = vec![];
         let mut negs: Vec<RC> = vec![];
-        let mut flags = [false; 2];
+        let mut flags = [false; 3];
         for &p in &res {
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
         }
@@ -384,6 +396,11 @@ impl Kernel {
         if lconds.iter().all(|c| c.kind != 0) {
             // (Soar warns about a rule with no conditions)
             self.tr_no_conditions(inst);
+            self.explain.stats.no_grounds += 1;
+            if self.ebc.s.interrupt_warning {
+                self.stop_soar = true;
+                self.reason_for_stopping = "Chunking issue detected:  Rule learned had no conditions.".into();
+            }
             return;
         }
         // goal tests on the states' first conditions
@@ -408,6 +425,8 @@ impl Kernel {
                 break n;
             }
         };
+        self.explain.tested(false, flags[1], flags[2], flags[0]);
+        self.tr_learning(&name);
         let actions: Vec<RAction> = res
             .iter()
             .map(|&p| {
@@ -440,7 +459,9 @@ impl Kernel {
         };
         // the instantiation
         let ci = self.new_inst(pi, NIL, NIL);
-        self.stat_chunks_attempted += 1;
+        self.instantiation_count -= 1;
+        self.insts.get_mut(ci).i_id = rule_i_id;
+        self.prods[pi as usize].explain_chunks = iprod != NIL && self.prods[iprod as usize].explain_chunks;
         {
             let (tq, tl) = (self.insts.get(inst).tested_quiescence, self.insts.get(inst).tested_local_negation);
             let x = self.insts.get_mut(ci);
@@ -449,6 +470,7 @@ impl Kernel {
             x.in_newly_created = false;
             x.tested_quiescence = tq || flags[0];
             x.tested_local_negation = tl || flags[1];
+            x.tested_ltm = flags[2];
         }
         self.find_match_goal(ci);
         // clones of the results
@@ -602,7 +624,10 @@ impl Kernel {
     /// `add_production_to_rete` for a justification with its instantiation refracted. False
     /// when it duplicates a rule (never for justifications: the old one is excised).
     fn add_justification_to_rete(&mut self, prod: u32, inst: u32) -> bool {
-        self.add_learned_to_rete(prod, inst, false, false) != 0
+        let warn = self.tr_on(super::trace::TR_LEARN_NAMES);
+        let r = self.add_learned_to_rete(prod, inst, false, warn);
+        self.tr_learned(prod);
+        r != 0
     }
 
     /// `add_production_to_rete` for a learned rule with its instantiation refracted: 0 when a
@@ -624,6 +649,7 @@ impl Kernel {
                 }
             }
             if dup != NIL && chunk {
+                self.duplicate_of = self.prods[dup as usize].name.clone();
                 if warn {
                     let (a, b) = (name.clone(), self.prods[dup as usize].name.clone());
                     self.events.push(Ev::Tr(vec![TP::XB("warning"), TP::XT("message", vec![TP::L("\nIgnoring ".into()), TP::Prod(a.clone()), TP::L(" because it is a duplicate of ".into()), TP::Prod(b.clone()), TP::L(" ".into())]), TP::XE, TP::L("\nIgnoring ".into()), TP::Prod(a), TP::L(" because it is a duplicate of ".into()), TP::Prod(b), TP::L(" ".into())]));
@@ -744,6 +770,11 @@ impl Kernel {
         v.sort_by(|a, b| b.seq.cmp(&a.seq));
         v.into_iter().map(|p| p.name.clone()).collect()
     }
+    /// The live justification of a name.
+    pub fn live_justification(&self, name: &str) -> Option<u32> {
+        let i = self.prods.iter().position(|p| p.ty == ProdType::Justification && !p.excised && p.p_node != NIL && p.name == name)?;
+        Some(i as u32)
+    }
     pub fn excise_production(&mut self, prod: u32) {
         if self.prods[prod as usize].excised {
             return;
@@ -791,6 +822,7 @@ impl Prod {
             insts: Default::default(),
             firing_count: 0,
             trace_firings: false,
+            explain_chunks: false,
             interrupt: 0,
             already_fired: false,
             which_list: 0,

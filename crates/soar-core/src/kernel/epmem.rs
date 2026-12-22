@@ -978,6 +978,7 @@ impl Kernel {
             let x = self.insts.get_mut(inst);
             x.match_goal = state;
             x.match_goal_level = gl;
+            x.tested_ltm = true;
         }
         let mut conds = vec![];
         let lw = self.ep.info.get(&state).map(|d| [d.link_w, d.cmd_w, d.result_w]).unwrap_or([NIL; 3]);

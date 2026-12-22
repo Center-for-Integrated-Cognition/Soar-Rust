@@ -10,6 +10,7 @@ pub mod trace;
 pub mod opts;
 pub mod loadsave;
 pub mod excluded;
+pub mod explaincmd;
 pub mod rlcmd;
 pub mod wmacmd;
 pub mod epmemcmd;
@@ -101,6 +102,9 @@ pub struct Agent {
     /// The column of the print stream (Soar wraps printed augmentations at 80 columns, counting
     /// from where the previous output ended).
     pub col: usize,
+    /// Column stops of the explainer's and chunker's output (`m_column_indent`: a command
+    /// keeps the ones it does not set).
+    pub(crate) stops: [usize; 10],
     /// `preferences`' source detail for this call (`print_preference_and_source`).
     pub pref_src: Option<u8>,
     /// `timers_kernel` and `timers_cpu` (seconds, wall clock): the kernel's phases, and the
@@ -351,6 +355,7 @@ impl Agent {
             // (a new Soar 9.6.6 agent's print column is 18, counting from 1; measured through
             // SML, as the first wrapped print of a fresh agent shows)
             col: 17,
+            stops: [0; 10],
             pref_src: None,
             timer_kernel: 0.0,
             timer_total: 0.0,
@@ -625,6 +630,7 @@ impl Agent {
             "rl" if cfg!(feature = "rl") => self.cmd_rl(argv),
             "epmem" if cfg!(feature = "epmem") => self.cmd_epmem(argv),
             "chunk" if cfg!(feature = "chunking") => self.cmd_chunk(argv),
+            "explain" if cfg!(feature = "chunking") => self.cmd_explain(argv),
             "learn" if cfg!(feature = "chunking") => self.cmd_learn(argv),
             "svs" if cfg!(feature = "svs") => self.cmd_svs(argv),
             "chunk" | "learn" | "rl" | "epmem" | "svs" | "explain" => self.cmd_excluded(cmd, argv),

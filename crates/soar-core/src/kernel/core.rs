@@ -368,6 +368,8 @@ pub struct Prod {
     pub firing_count: u64,
     /// `production watch` (`prod->trace_firings`).
     pub trace_firings: bool,
+    /// `explain record` (`prod->explain_its_chunks`).
+    pub explain_chunks: bool,
     pub interrupt: u32,
     pub already_fired: bool,
     /// `OPERAND_which_assert_list`: 0 none, 1 O_LIST, 2 I_LIST.
@@ -589,6 +591,9 @@ pub struct Kernel {
     /// The chunker (Soar-Rust chunking) and the chunks learned since the agent last looked.
     pub ebc: super::chunk::Ebc,
     pub ebc_m_inst: u32,
+    /// The explainer (Soar-Rust chunking), and the rule the last duplicate chunk repeats.
+    pub explain: super::explain::Explain,
+    pub duplicate_of: String,
     pub chunks_new: Vec<crate::syntax::Production>,
     /// Justifications kept for `trace --learning fullprint` until printed.
     pub just_print: Vec<crate::syntax::Production>,
@@ -839,6 +844,8 @@ impl Kernel {
             tmpl_new: vec![],
             ebc: Default::default(),
             ebc_m_inst: NIL,
+            explain: Default::default(),
+            duplicate_of: String::new(),
             chunks_new: vec![],
             just_print: vec![],
             prod_seq: 0,

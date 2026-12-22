@@ -676,6 +676,7 @@ impl Agent {
     /// The trace of the decisions just made (trace level 1 and up).
     pub(crate) fn emit_events(&mut self) {
         let evs = std::mem::take(&mut self.k.events);
+        let justs = self.k.just_print.len();
         let mut snaps: std::collections::VecDeque<crate::kernel::Kernel> = std::mem::take(&mut self.k.cmd_snaps).into();
         // (at trace 0 the kernel's warnings, markers and `write` output still print)
         let quiet = self.trace == 0 && self.k.tflags == 0;
@@ -827,6 +828,8 @@ impl Agent {
             self.print("\n");
             self.print(&line);
         }
+        // (their text is printed)
+        self.k.just_print.drain(..justs.min(self.k.just_print.len()));
     }
 }
 
@@ -991,11 +994,9 @@ pub struct MaxStats {
 }
 
 impl Agent {
-    /// A justification as `print_production` prints it (`:justification ;# not reloadable`).
-    pub(crate) fn justification_text(&self, name: &str) -> String {
-        let Some(p) = self.k.just_print.iter().rev().find(|p| p.name == name) else {
-            return String::new();
-        };
+    /// Print something of a justification: its identifiers as their names, its conditions in
+    /// the order they were built.
+    pub(crate) fn with_id_names<T>(&self, p: &crate::syntax::Production, f: impl FnOnce(&Self) -> T) -> T {
         // (its identifiers print as their names)
         let mut ids = std::collections::HashMap::new();
         let mut note = |t: &crate::syntax::Test| {
@@ -1032,9 +1033,23 @@ impl Agent {
         }
         crate::sym::ID_NAMES.with(|m| *m.borrow_mut() = ids);
         super::prodprint::AS_BUILT.with(|a| *a.borrow_mut() = true);
-        let t = self.production_text(p, false);
+        let t = f(self);
         super::prodprint::AS_BUILT.with(|a| *a.borrow_mut() = false);
         crate::sym::ID_NAMES.with(|m| m.borrow_mut().clear());
+        t
+    }
+
+    /// A justification as `print_production` prints it (`:justification ;# not reloadable`).
+    pub(crate) fn justification_text(&self, name: &str) -> String {
+        let p = match self.k.just_print.iter().rev().find(|p| p.name == name) {
+            Some(p) => std::borrow::Cow::Borrowed(p),
+            None => match self.k.live_justification(name) {
+                Some(i) => std::borrow::Cow::Owned(self.k.justification_production(i)),
+                None => return String::new(),
+            },
+        };
+        let p = &*p;
+        let t = self.with_id_names(p, |a| a.production_text(p, false));
         match t.find('\n') {
             Some(k) => format!("{}    :justification ;# not reloadable\n{}", &t[..k + 1], &t[k + 1..]),
             None => t,

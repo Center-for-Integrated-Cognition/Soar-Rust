@@ -232,6 +232,7 @@ impl Kernel {
             insts: Head::default(),
             firing_count: 0,
             trace_firings: false,
+            explain_chunks: false,
             interrupt: 0,
             already_fired: false,
             which_list: 0,
@@ -1111,6 +1112,9 @@ impl Kernel {
             let prod = self.insts.get(l).prod;
             if prod != NIL && self.prods[prod as usize].ty == ProdType::Justification {
                 self.justification_inst_freed(prod);
+            }
+            if cfg!(feature = "chunking") && !self.explain.cached.is_empty() {
+                self.explain.cached.remove(&l);
             }
             self.insts.get_mut(l).freed = true;
             self.insts.free(l);
