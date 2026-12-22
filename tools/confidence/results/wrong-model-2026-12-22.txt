@@ -1,0 +1,4 @@
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  every decision, 10, wrong model    0.0363    0.0335    -0.086      83081      475869    17.7
+blackjack  once per situation, 200, wrong model    0.0454    0.0442    -0.097      55481      332726    15.5
+blackjack  uncertain, wrong model          0.0367    0.0353    -0.082      39214      235532     8.8

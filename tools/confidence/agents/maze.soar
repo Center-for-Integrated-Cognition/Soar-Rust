@@ -1,0 +1,121 @@
+# Russell and Norvig's 4x3 world: a move goes the way meant 8 times in 10 and to either side 1
+# time in 10 each. (4,3) is worth 1 and (4,2) -1; (2,2) is a wall. The start is (1,1).
+# (No cost per move: the discount makes short ways better.)
+
+sp {maze*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name maze ^stats <st> ^map <m>)
+    (<m> ^turn <n> <w> <e> <u>)
+    (<n> ^go north ^left west ^right east)
+    (<w> ^go west ^left south ^right north)
+    (<e> ^go east ^left north ^right south)
+    (<u> ^go south ^left east ^right west)
+    (<m> ^step <a0>) (<a0> ^x 1 ^y 1 ^go north ^to-x 1 ^to-y 2)
+    (<m> ^step <a1>) (<a1> ^x 1 ^y 1 ^go east ^to-x 2 ^to-y 1)
+    (<m> ^step <a2>) (<a2> ^x 1 ^y 2 ^go north ^to-x 1 ^to-y 3)
+    (<m> ^step <a3>) (<a3> ^x 1 ^y 2 ^go south ^to-x 1 ^to-y 1)
+    (<m> ^step <a4>) (<a4> ^x 1 ^y 3 ^go south ^to-x 1 ^to-y 2)
+    (<m> ^step <a5>) (<a5> ^x 1 ^y 3 ^go east ^to-x 2 ^to-y 3)
+    (<m> ^step <a6>) (<a6> ^x 2 ^y 1 ^go east ^to-x 3 ^to-y 1)
+    (<m> ^step <a7>) (<a7> ^x 2 ^y 1 ^go west ^to-x 1 ^to-y 1)
+    (<m> ^step <a8>) (<a8> ^x 2 ^y 3 ^go east ^to-x 3 ^to-y 3)
+    (<m> ^step <a9>) (<a9> ^x 2 ^y 3 ^go west ^to-x 1 ^to-y 3)
+    (<m> ^step <a10>) (<a10> ^x 3 ^y 1 ^go north ^to-x 3 ^to-y 2)
+    (<m> ^step <a11>) (<a11> ^x 3 ^y 1 ^go east ^to-x 4 ^to-y 1)
+    (<m> ^step <a12>) (<a12> ^x 3 ^y 1 ^go west ^to-x 2 ^to-y 1)
+    (<m> ^step <a13>) (<a13> ^x 3 ^y 2 ^go north ^to-x 3 ^to-y 3)
+    (<m> ^step <a14>) (<a14> ^x 3 ^y 2 ^go south ^to-x 3 ^to-y 1)
+    (<m> ^step <a15>) (<a15> ^x 3 ^y 2 ^go east ^to-x 4 ^to-y 2)
+    (<m> ^step <a16>) (<a16> ^x 3 ^y 3 ^go south ^to-x 3 ^to-y 2)
+    (<m> ^step <a17>) (<a17> ^x 3 ^y 3 ^go east ^to-x 4 ^to-y 3)
+    (<m> ^step <a18>) (<a18> ^x 3 ^y 3 ^go west ^to-x 2 ^to-y 3)
+    (<m> ^step <a19>) (<a19> ^x 4 ^y 1 ^go north ^to-x 4 ^to-y 2)
+    (<m> ^step <a20>) (<a20> ^x 4 ^y 1 ^go west ^to-x 3 ^to-y 1)}
+
+sp {rl*maze
+    :template
+    (state <s> ^name maze ^x <x> ^y <y> ^operator <o> +)
+    (<o> ^name move ^dir <d> ^play yes)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {maze*propose*move
+    (state <s> ^name maze ^x <x> ^y <y> ^time <t> ^map.turn.go <d> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name move ^dir <d> ^play yes)}
+
+sp {maze*apply*move
+    (state <s> ^name maze ^operator.name move)
+-->
+    (<s> ^roll (rand-int 9))}
+
+sp {maze*apply*move*ahead
+    (state <s> ^name maze ^operator <o> ^roll < 8)
+    (<o> ^name move ^dir <d>)
+-->
+    (<s> ^way <d>)}
+
+sp {maze*apply*move*left
+    (state <s> ^name maze ^operator <o> ^roll 8 ^map.turn <w>)
+    (<o> ^name move ^dir <d>)
+    (<w> ^go <d> ^left <l>)
+-->
+    (<s> ^way <l>)}
+
+sp {maze*apply*move*right
+    (state <s> ^name maze ^operator <o> ^roll 9 ^map.turn <w>)
+    (<o> ^name move ^dir <d>)
+    (<w> ^go <d> ^right <r>)
+-->
+    (<s> ^way <r>)}
+
+sp {maze*apply*move*x
+    (state <s> ^name maze ^operator.name move ^way <d> ^x <x> ^y <y> ^map.step <p>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-x { <x2> <> <x> })
+-->
+    (<s> ^x <x> - ^x <x2>)}
+
+sp {maze*apply*move*y
+    (state <s> ^name maze ^operator.name move ^way <d> ^x <x> ^y <y> ^map.step <p>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-y { <y2> <> <y> })
+-->
+    (<s> ^y <y> - ^y <y2>)}
+
+# (^time makes a move that ends where it began a change too)
+sp {maze*apply*move*time
+    (state <s> ^name maze ^operator.name move ^roll <r> ^way <d> ^time <t>)
+-->
+    (<s> ^roll <r> - ^way <d> - ^time <t> - ^time (+ <t> 1))}
+
+sp {maze*end
+    (state <s> ^name maze ^x 4 ^y { <y> >= 2 })
+-->
+    (<s> ^done yes ^reward (- (* 2 <y>) 5))}
+
+sp {maze*propose*clear
+    (state <s> ^name maze ^superstate nil ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {maze*apply*clear
+    (state <s> ^name maze ^operator.name clear ^{ << x y time >> <a> } <v>)
+-->
+    (<s> ^<a> <v> -)}
+
+sp {maze*propose*start
+    (state <s> ^name maze ^superstate nil -^x)
+-->
+    (<s> ^operator.name start)}
+
+sp {maze*apply*start
+    (state <s> ^name maze ^operator.name start)
+-->
+    (<s> ^x 1 ^y 1 ^time 0)}
+
+sp {maze*log
+    (state <s> ^name maze ^superstate nil ^operator <o> ^x <x> ^y <y>)
+    (<o> ^play yes ^dir <n>)
+-->
+    (write (crlf) |D | <o> | | <x> | | <y> | | <n>)}

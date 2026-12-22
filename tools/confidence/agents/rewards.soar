@@ -1,0 +1,6 @@
+# Soar-RL's reward for the last operator, from the state's ^reward (every RL agent needs this).
+sp {task*reward
+    (state <s> ^name <n> ^reward <r> ^reward-link <rl>)
+-->
+    (<rl> ^reward <x>)
+    (<x> ^value <r>)}

@@ -237,9 +237,62 @@ impl Agent {
                 }
                 _ => Err("Syntax: decide select <id>".into()),
             },
+            Some("confidence") => self.decide_confidence(&a[2..]),
             Some("?" | "help") => Ok(self.decide_summary()),
             Some(_) => Err("Invalid decide command.  Use 'decide ?' to see a list of valid settings.".into()),
         }
+    }
+
+    /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
+    fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
+        const USE: &str = "Syntax: decide confidence [impasse on|off | margin|z|variance|budget|max-error <value> | rules]";
+        if a == ["rules"] {
+            let c = &self.k.conf;
+            let mut o = String::new();
+            for p in self.k.prods.iter().filter(|p| p.rl.rule && p.rl.conf.n > 0.0) {
+                let r = &p.rl;
+                o.push_str(&format!("{}  value {}  error {}  updates {}\n", p.name, g6(r.ecr + r.efr), g6(r.conf.se2(c.variance).sqrt()), g6(r.conf.n)));
+            }
+            return Ok(o);
+        }
+        if let [name, v] = a {
+            let x: Option<f64> = v.parse().ok().filter(|x: &f64| x.is_finite() && *x >= 0.0);
+            let k = &mut self.k;
+            match (*name, *v, x) {
+                ("impasse", "on", _) => {
+                    k.conf.sym = k.syms.intern(&crate::sym::Sym::str("uncertain"));
+                    k.conf.impasse = true;
+                }
+                ("impasse", "off", _) => k.conf.impasse = false,
+                ("margin", _, Some(x)) => k.conf.margin = x,
+                ("z", _, Some(x)) => k.conf.z = x,
+                ("variance", _, Some(x)) => k.conf.variance = x,
+                ("budget", _, Some(x)) => k.conf.budget = x as u32,
+                ("max-error", _, Some(x)) => k.conf.max_error = x,
+                _ => return Err(USE.into()),
+            }
+            return Ok(format!("confidence {} is now {}\n", name, v));
+        }
+        if !a.is_empty() {
+            return Err(USE.into());
+        }
+        let c = &self.k.conf;
+        let [made, better, equal, out] = c.stats;
+        Ok(format!(
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\n",
+            if c.impasse { "on" } else { "off" },
+            g6(c.margin),
+            g6(c.z),
+            g6(c.variance),
+            c.budget,
+            g6(c.max_error),
+            self.chunk_param_value("allow-uncertain-operators"),
+            made,
+            better,
+            equal,
+            out,
+            c.refused
+        ))
     }
 
     /// Apply one exploration setting: to the settings a later `source` builds with, and to the

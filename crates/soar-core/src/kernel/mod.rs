@@ -20,6 +20,7 @@ pub mod ms;
 pub mod inst;
 pub mod hooks;
 pub mod decide;
+pub mod confidence;
 pub mod consistency;
 pub mod cycle;
 pub mod ebc;

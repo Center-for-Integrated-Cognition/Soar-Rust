@@ -1,0 +1,13 @@
+# Lookahead as Soar 9.6.6 can do it: a tie until ^thought yes, then the RL values decide.
+# The number of simulations is the agent designer's choice (^stats.tries).
+# (The task's RL rules have to test ^thought yes as well.)
+sp {fixed*thought
+    (state <s> ^impasse tie ^superstate <t> ^tries.n <n>)
+    (<t> ^name ^stats.tries <= <n>)
+-->
+    (<t> ^thought yes)}
+
+sp {fixed*copy
+    (state <s> ^superstate.operator.name simulate ^name)
+-->
+    (<s> ^thought yes)}

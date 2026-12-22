@@ -1599,6 +1599,9 @@ impl Kernel {
                 if self.level(id) <= self.ebc.goal_level {
                     self.add_to_grounds((inst, k));
                 } else {
+                    let c = &self.insts.get(inst).ec[k];
+                    let w = if c.acc { NIL } else { c.w };
+                    self.conf_backtraced(w);
                     self.with_ec((inst, k), |kk, c| kk.cache_constraints_in_cond(c));
                     self.add_to_locals((inst, k));
                 }
@@ -2288,6 +2291,7 @@ impl Kernel {
             CONSTRAINT_FAILURE_IMPASSE => "*Failure",
             CONFLICT_IMPASSE => "*Conflict",
             TIE_IMPASSE => "*Tie",
+            UNCERTAIN_IMPASSE => "*Uncertain",
             ONC_IMPASSE => "*OpNoChange",
             SNC_IMPASSE => "*StateNoChange",
             _ => "",
@@ -2424,6 +2428,7 @@ impl Kernel {
         self.ebc.tested_local_negation = false;
         self.ebc.tested_ltm = false;
         self.ebc.tested_quiescence = false;
+        self.conf.seen.clear();
         // `perform_dependency_analysis`
         self.ebc.goal_level = mgl - 1;
         self.ebc_backtrace_number += 1;
@@ -2453,6 +2458,9 @@ impl Kernel {
             return;
         };
         let mut chunk = self.ebc.learning_for_inst;
+        if self.conf.filter != super::confidence::ChunkFilter::On && self.conf_refuses() {
+            self.ebc.correctness_issue = true;
+        }
         if (self.ebc.tested_local_negation && !self.ebc.s.allow_local_negations) || (self.ebc.tested_ltm && !self.ebc.s.allow_opaque) || self.ebc.tested_quiescence {
             self.ebc.correctness_issue = true;
         }

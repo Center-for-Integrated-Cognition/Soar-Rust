@@ -1,0 +1,25 @@
+# ... and only the first time in each situation, which the designer has to describe (^key).
+sp {fixed*seen
+    (state <s> ^superstate nil ^key <k> ^stats.seen <k>)
+-->
+    (<s> ^thought yes)}
+
+sp {fixed*see
+    (state <s> ^superstate nil ^key <k> ^thought yes ^operator.play yes ^stats <st>)
+-->
+    (<st> ^seen <k>)}
+
+sp {fixed*key*blackjack
+    (state <s> ^superstate nil ^name blackjack ^sum <p> ^ace <a> ^dealer <d>)
+-->
+    (<s> ^key (concat <p> <a> <d>))}
+
+sp {fixed*key*pig
+    (state <s> ^superstate nil ^name pig ^points <p>)
+-->
+    (<s> ^key <p>)}
+
+sp {fixed*key*maze
+    (state <s> ^superstate nil ^name maze ^x <x> ^y <y>)
+-->
+    (<s> ^key (concat <x> |-| <y>))}

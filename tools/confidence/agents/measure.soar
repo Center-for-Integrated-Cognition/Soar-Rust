@@ -1,0 +1,24 @@
+# Measurement only: count finished real episodes and stop after ^stats.limit of them.
+sp {measure*clear
+    (state <s> ^superstate nil ^operator.name clear ^stats <st> ^reward <r>)
+-->
+    (write (crlf) |E | <r> (crlf))
+    (<st> ^one-more yes)}
+
+sp {measure*count*first
+    (state <s> ^superstate nil ^operator.name clear ^stats <st>)
+    (<st> ^one-more yes -^episodes)
+-->
+    (<st> ^one-more yes - ^episodes 1)}
+
+sp {measure*count
+    (state <s> ^superstate nil ^operator.name clear ^stats <st>)
+    (<st> ^one-more yes ^episodes <n>)
+-->
+    (<st> ^one-more yes - ^episodes <n> - ^episodes (+ <n> 1))}
+
+sp {measure*stop
+    (state <s> ^superstate nil ^stats <st>)
+    (<st> ^episodes <n> ^limit <= <n>)
+-->
+    (halt)}

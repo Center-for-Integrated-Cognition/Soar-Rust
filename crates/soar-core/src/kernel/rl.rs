@@ -120,11 +120,13 @@ pub struct RlProd {
     pub value: Option<f64>,
     /// Template rules: the instantiated-condition rule text was built (`rl_template_conds`).
     pub documentation: Option<String>,
+    /// The evidence behind the value (`decide confidence`).
+    pub conf: super::confidence::RlConf,
 }
 
 impl super::core::Blank for RlProd {
     const BLANK: &'static RlProd =
-        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None };
+        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None, conf: super::confidence::RlConf::NONE };
 }
 
 impl Default for RlProd {
@@ -469,6 +471,7 @@ impl Kernel {
                 }
             }
             let delta_t = (d.reward + discount * op_value) - (sum_old_ecr + sum_old_efr);
+            let conf = self.conf_on().then_some(discount * discount * self.conf.next_se2);
             let mut dot_w_e = 0.0;
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;
@@ -498,6 +501,9 @@ impl Kernel {
                 let new_combined = new_ecr + new_efr;
                 let new_gql = old_gql + eta * (delta_ecr + delta_efr);
                 r.update_count += 1.0;
+                if let Some(next) = conf {
+                    r.conf.update(adjusted_alpha * e, delta_t, next);
+                }
                 r.ecr = new_ecr;
                 r.efr = new_efr;
                 r.gql = new_gql;
@@ -570,7 +576,9 @@ impl Kernel {
             self.compute_value_of_candidate(cand, s, 0.0);
             let (v, c) = (self.prefs.get(cand).numeric_value, self.prefs.get(cand).rl_contribution);
             let goal = self.slots.get(s).id;
+            self.conf_set_next(s, cand);
             self.rl_perform_update(v, c, goal, true);
+            self.conf.next_se2 = 0.0;
         }
     }
 

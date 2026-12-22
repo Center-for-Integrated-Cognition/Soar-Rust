@@ -1,0 +1,102 @@
+# Learn which of two answers each cue calls for, choosing in a substate, so that the choice can
+# be chunked. ^pay is the chance (in 100) that answer a or b is rewarded.
+
+sp {cues*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name cues ^stats <st> ^cues <c1> <c2> <c3> <c4> <c5> <c6>)
+    (<c1> ^n 0 ^a 90 ^b 10)
+    (<c2> ^n 1 ^a 60 ^b 40)
+    (<c3> ^n 2 ^a 50 ^b 50)
+    (<c4> ^n 3 ^a 20 ^b 80)
+    (<c5> ^n 4 ^a 30 ^b 70)
+    (<c6> ^n 5 ^a 75 ^b 45)}
+
+sp {cues*propose*answer-cues
+    (state <s> ^name cues)
+-->
+    (<s> ^operator.name answer-cues)}
+
+# the world
+sp {cues*first
+    (state <s> ^name cues ^operator.name answer-cues -^trial)
+-->
+    (<s> ^cue (rand-int 5) ^trial 0)}
+
+sp {cues*outcome*roll
+    (state <s> ^name cues ^operator.name answer-cues ^answer <a> ^trial <t>)
+-->
+    (<s> ^roll (rand-int 99))}
+
+sp {cues*outcome*right
+    (state <s> ^name cues ^operator.name answer-cues ^answer <a> ^roll <r> ^cue <c> ^cues <k>)
+    (<k> ^n <c> ^<a> > <r>)
+-->
+    (<s> ^outcome 1)}
+
+sp {cues*outcome*wrong
+    (state <s> ^name cues ^operator.name answer-cues ^answer <a> ^roll <r> ^cue <c> ^cues <k>)
+    (<k> ^n <c> ^<a> <= <r>)
+-->
+    (<s> ^outcome 0)}
+
+sp {cues*log
+    (state <s> ^name cues ^operator.name answer-cues ^answer <a> ^cue <c> ^outcome <o> ^trial <t>)
+-->
+    (write (crlf) |D | <t> | | <c> | | <a>)}
+
+sp {cues*next
+    (state <s> ^name cues ^operator.name answer-cues ^noted yes ^answer <a> ^roll <r> ^cue <c> ^outcome <o> ^trial <t>)
+-->
+    (<s> ^noted yes - ^answer <a> - ^roll <r> - ^cue <c> - ^outcome <o> - ^trial <t> - ^trial (+ <t> 1) ^again yes)}
+
+sp {cues*again
+    (state <s> ^name cues ^operator.name answer-cues ^again yes ^trial <t> -^cue)
+-->
+    (<s> ^again yes - ^cue (rand-int 5))}
+
+sp {cues*stop
+    (state <s> ^name cues ^trial <t> ^stats.limit <= <t>)
+-->
+    (halt)}
+
+# the choice
+sp {cues*propose*answer
+    (state <s> ^superstate <ss>)
+    (<ss> ^operator.name answer-cues ^cue <c> ^trial <t> -^answer)
+-->
+    (<s> ^operator <o> + <p> +)
+    (<o> ^name answer ^is a ^cue <c>)
+    (<p> ^name answer ^is b ^cue <c>)}
+
+sp {rl*cues
+    :template
+    (state <s> ^superstate <ss> ^operator <o> +)
+    (<ss> ^cue <c>)
+    (<o> ^name answer ^is <a>)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {cues*apply*answer
+    (state <s> ^superstate <ss> ^operator <o>)
+    (<ss> ^operator.name answer-cues ^trial)
+    (<o> ^name answer ^is <a>)
+-->
+    (<ss> ^answer <a>)}
+
+sp {cues*reward
+    (state <s> ^superstate.outcome <r> ^reward-link <rl>)
+-->
+    (<rl> ^reward.value <r>)}
+
+# (testing ^quiescence keeps this from being chunked: the RL rules have to see the outcome)
+sp {cues*propose*note
+    (state <s> ^superstate <ss>)
+    (<ss> ^outcome ^trial <t>)
+-->
+    (<s> ^operator.name note)}
+
+sp {cues*apply*note
+    (state <s> ^operator.name note ^quiescence t ^superstate <ss>)
+-->
+    (<ss> ^noted yes)}
