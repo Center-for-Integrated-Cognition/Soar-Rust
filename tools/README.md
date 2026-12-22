@@ -74,7 +74,7 @@ as sets within each run of them (`tracenorm.py`, shared with `runcmp.py`).
 
 - `explaincmp.py [SET/NAME-REGEX]` compares `explain` (all subcommands) and `chunk stats` with
   Soar 9.6.6 on the chunking test programs (a few seconds). `JUST=0` leaves justifications
-  unrecorded, `SETS=smem,epfuzz` picks other sets, `SHOW=N` limits the differences shown.
+  unrecorded, `SETS=smem,epfuzz` picks other sets, `SHOW=N` sets the lines of context per difference.
 
 Diagnosis: `FIRESET=1` (read by tools/tracenorm.py, so runcmp/clicmp) compares the firings and
 retractions of each elaboration as a set, each with the lines it printed. `PROG=REGEX` limits
