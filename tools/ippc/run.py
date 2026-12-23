@@ -33,6 +33,7 @@ AGENTS = {
     "no competing picks": (SOAR, CONF + ["decide confidence agree 1000000"]),
     "kinds not told apart": (OLD, CONF),
     "no chunking": (SOAR, ["chunk never"] + THINK),
+    "RL rules by hand": (SOAR, ["chunk never"] + THINK),  # (no chunking, but a template in place of the chunks)
     # other ways to use the same rules
     "always think": (SOAR, CONF + ["decide confidence z 1000"]),
     "standard Soar": (SOAR, CONF[:1]),
@@ -43,7 +44,8 @@ def soar(m, agent, seed, extra=()):
     exe, opts = AGENTS[agent]
     shift, unit = m.scale(GAMMA, DEPTH)
     with tempfile.NamedTemporaryFile("w", suffix=".soar") as f:
-        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES))
+        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES)
+                + (to_soar.template(m) if agent == "RL rules by hand" else ""))
         f.flush()
         out = subprocess.run([exe], input=f"source {f.name}\nrun\ndecide confidence\nstats\nquit\n", capture_output=True, text=True, timeout=int(os.environ.get("LIMIT", "600"))).stdout
     log, sims = [], 0

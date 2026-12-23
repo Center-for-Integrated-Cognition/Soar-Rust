@@ -14,6 +14,12 @@ def paths(t, tests=()):
         yield from paths(t[2], tests + ((t[0], "f"),))
 
 
+def template(m):
+    """What a person would write in place of the chunks: a value for each action in each situation."""
+    return ("sp {hand*rl :template (state <s> ^name plan ^operator <o> + ^sit <x>) (<o> ^name act ^is <a> ^sit <x>) (<x> "
+            + " ".join(f"^v{i} <v{i}>" for i in range(len(m.fluents))) + ") --> (<s> ^operator <o> = 0.0)}\n")
+
+
 def rules(m, shift, unit, gamma, episodes):
     out = ["# " + " ".join(f"v{i}={f}" for i, f in enumerate(m.fluents))]
     acts = " ".join(f"a{i}" for i in range(len(m.actions)))
