@@ -612,19 +612,26 @@ impl Kernel {
                 let p = d.prev_rules[0];
                 self.refresh_value(p);
                 d.path.push(p);
-                // (at the end, back along the way that led to it)
-                if end || d.path.len() >= PATH {
-                    for p in std::mem::take(&mut d.path).into_iter().rev().skip(1) {
-                        self.refresh_value(p);
-                    }
-                }
             }
+            let back = end || d.path.len() >= PATH;
             self.idm(goal).rl = Some(d);
+            if back {
+                self.carry_back(goal);
+            }
         }
         let d = self.rl_data(goal);
         d.gap_age = 0;
         d.hrl_age = 0;
         d.reward = 0.0;
+    }
+
+    /// The values of the operators there were in this state, worked out again from the last one
+    /// back.
+    pub fn carry_back(&mut self, goal: Sym) {
+        let Some(d) = self.idm(goal).rl.as_mut() else { return };
+        for p in std::mem::take(&mut d.path).into_iter().rev() {
+            self.refresh_value(p);
+        }
     }
 
     /// `rl_watkins_clear`.

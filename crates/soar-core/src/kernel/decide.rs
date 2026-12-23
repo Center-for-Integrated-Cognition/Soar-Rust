@@ -1198,7 +1198,12 @@ impl Kernel {
         self.on_goal_removed(goal);
         if goal != self.top_goal && self.rl_on() {
             self.rl_tabulate_reward_value_for_goal(goal);
-            self.rl_perform_update(0.0, true, goal, false);
+            // (an operator cut off when an uncertain impasse ended did not end its episode)
+            if self.conf_cut_off(goal) {
+                self.carry_back(goal);
+            } else {
+                self.rl_perform_update(0.0, true, goal, false);
+            }
             self.rl_clear_refs(goal);
         }
         if goal == self.top_goal {
