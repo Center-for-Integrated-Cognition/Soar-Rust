@@ -3,7 +3,8 @@
 
 Usage: SOAR_RUST=target/release/soar-lite tools/confidence/compare.py OUT.json [TASK...]
 
-WRONG=1 runs blackjack agents whose simulations deal the wrong cards.
+WRONG=1 runs agents whose simulations are wrong: blackjack with the wrong cards, or walk (only for this)
+with a chance of falling that is a little too small at every step. HANDS sets the blackjack episodes.
 
 Every real decision is scored by its regret: the expected return it gives up against the best
 operator, from an exact solution of the task (never shown to the agent). Reasoning is counted in
@@ -15,9 +16,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 AG = os.path.join(HERE, "agents")
 SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
 SEEDS = int(os.environ.get("SEEDS", "5"))
-EPISODES = {"blackjack": 5000, "dice": 1000, "maze": 500}
-GAMMA = {"blackjack": 1.0, "dice": 1.0, "maze": 0.9}
-FILES = {"blackjack": "blackjack.soar", "dice": "dice.soar", "maze": "maze.soar"}
+EPISODES = {"blackjack": int(os.environ.get("HANDS", "5000")), "dice": 1000, "maze": 500}
+if os.environ.get("WRONG"):
+    EPISODES = {"blackjack": EPISODES["blackjack"], "walk": 3000}
+GAMMA = {"walk": 1.0, "blackjack": 1.0, "dice": 1.0, "maze": 0.9}
+FILES = {"walk": "walk.soar", "blackjack": "blackjack.soar", "dice": "dice.soar", "maze": "maze.soar"}
 
 CARDS = [(c, (4 if c == 10 else 1) / 13) for c in range(1, 11)]
 
@@ -57,6 +60,12 @@ def pig(p):
     return {"hold": p / 20, "roll": roll}
 
 
+@functools.lru_cache(None)
+def walk(p):
+    go = {"go": 0.9 ** (6 - p)}
+    return {"stop": 0.6, **go} if p == 0 else go
+
+
 def solve_maze(g=0.9):
     D = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
     side = {"north": ("west", "east"), "south": ("west", "east"), "east": ("north", "south"), "west": ("north", "south")}
@@ -79,6 +88,8 @@ MAZE = solve_maze()
 def q_of(task, w):
     if task == "blackjack":
         return bj(int(w[0]), w[1] == "yes", int(w[2])), w[3]
+    if task == "walk":
+        return walk(int(w[0])), w[1]
     if task == "dice":
         return pig(int(w[0])), w[1]
     return MAZE[(int(w[0]), int(w[1]))], w[2]
@@ -87,7 +98,11 @@ def q_of(task, w):
 def config(task, seed, kind, episodes, **o):
     """The commands for one run. `kind`: rl, every, once, uncertain."""
     text = open(os.path.join(AG, FILES[task])).read()
-    if o.get("model") == "wrong":
+    if o.get("model") == "wrong" and task == "walk":
+        for r in re.findall(r"sp \{walk\*(?:fall|step|arrive)\n.*?\n\n", text, re.S):
+            sim = r.replace("^name walk", "^name walk ^superstate <> nil", 1).replace("< 10", "< 4").replace(">= 10", ">= 4").replace("\n", "*simulated\n", 1)
+            text = text.replace(r, r.replace("^name walk", "^name walk ^superstate nil", 1) + sim)
+    elif o.get("model") == "wrong":
         # simulated cards are 1 to 10 with equal chances: too few tens (blackjack only)
         for r in re.findall(r"sp \{blackjack\*(?:apply\*hit|dealer\*draw)\n.*?\n\n", text, re.S):
             real = r.replace("^name blackjack", "^name blackjack ^superstate nil", 1)
@@ -106,6 +121,8 @@ def config(task, seed, kind, episodes, **o):
     c += [f"source {f}" for f in files] + [text]
     c.append("sp {stats*limit (state <s> ^superstate nil ^stats <st>) --> (<st> ^limit %d)}" % episodes)
     c += ["rl -s learning on", "rl -s temporal-extension off", "rl -s learning-policy q-learning", f"rl -s discount-rate {GAMMA[task]}"]
+    # (without traces the value of the far end takes hundreds of walks to reach the start)
+    c += ["rl -s eligibility-trace-decay-rate 0.95"] if task == "walk" else []
     a = o.get("rate", "exp")
     c += [f"rl -s decay-mode {a}"] if isinstance(a, str) else [f"rl -s learning-rate {a}"]
     c += ["decide indifferent-selection --epsilon-greedy", f"decide indifferent-selection --epsilon {o.get('eps', 0.1)}"]
