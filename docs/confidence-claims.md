@@ -3,7 +3,8 @@
 Draft of 2026-12-23, for John Laird to accept or change. The mechanisms and the numbers are in
 [confidence.md](confidence.md); the numbers here are from commit c69ca77, before the model is judged by
 its one-step predictions. The survey is one night's search, not a systematic review: "none found" means
-no more than that. Some papers were read only in part.
+no more than that. Some papers were read only in part. Results on nine kinds of planning-competition
+problems, with lesions, are in [ippc.md](ippc.md).
 
 ## The overall claim
 
@@ -12,10 +13,10 @@ problems, and needs less reasoning as it learns. No prior system was found that 
 
 | # | Claim | Metric | Evidence so far |
 |---|---|---|---|
-| 1 | **Range of tasks.** One setting works whether the model is right or wrong, with no signal of which | Worst phase: the most regret given up to the best agent of any phase | `life`: 0.013, next best 0.050. One task, made here |
+| 1 | **Range of tasks.** One setting works whether the model is right or wrong, with no signal of which | Worst phase: the most regret given up to the best agent of any phase | `life`: 0.013, next best 0.050. One task, made here. [Planning competitions](ippc.md): one setting, 9 domains, lowest domain score 0.35 of 1, where UCT with 14 times the simulations falls to 0.04 |
 | 2 | **Pre-encoded knowledge.** Operators, an approximate model and an RL template; no hierarchy, relevant features or simulation counts | Items a person supplies per task, at equal regret | The same lookahead rules in 3 tasks. `life`, right model: 0.003, for 0.060 of Q-learning told the features |
-| 3 | **Training.** Thinking replaces most real trials, then fades | Real trials, and total simulations, to reach a given regret | Dice: about the regret of 10 simulations per decision with a fifth of them. Not shown in blackjack or the maze |
-| 4 | **Many irrelevant features.** Learned rules test only what the reasoning used | Regret in unseen situations, per real trial | `life`: one trial counts for 256 items. Standard Soar gets most of this too |
+| 3 | **Training.** Thinking replaces most real trials, then fades | Real trials, and total simulations, to reach a given regret | Dice: about the regret of 10 simulations per decision with a fifth of them. Not shown in blackjack or the maze. Planning competitions: the score of UCT with a fourteenth of its simulations, but thinking fades only where situations return |
+| 4 | **Many irrelevant features.** Learned rules test only what the reasoning used | Regret in unseen situations, per real trial | `life`: one trial counts for 256 items. Standard Soar gets most of this too. Not shown in the planning competitions, where rules test the whole situation |
 | 5 | *Deferred to the work on action learning (John, 2026-12-22).* **Wrong models** are corrected by real experience | Regret as the model's error grows | `life`: 0.049, for 0.212 with both kinds counted the same; 9.6.6 features alone give 0.047 |
 | 6 | **Chance and ties.** Reasoning is compiled without locking in a lucky pick | Wrong rules learned; regret afterwards | `cues`: 0 wrong rules per run, for 3.05 |
 
@@ -55,7 +56,7 @@ Cautions: one-step accuracy is a weak proxy for how well a model plans
 
 | Suite | Diversity | Fit for a Soar agent |
 |---|---|---|
-| **Probabilistic planning competitions** [2011](https://users.cecs.anu.edu.au/~ssanner/IPPC_2011/), [2014](https://cs.kent.ac.uk/people/staff/mg483/IPPC_2014/IPPC_2014_Presentation_Discrete.pdf). **Chosen**, see `tools/ippc` | 12 discrete domains, 10 instances each; rules against domain-specific code | Best: Boolean, stochastic, comes with the model, small instances have exact solutions |
+| **Probabilistic planning competitions** [2011](https://users.cecs.anu.edu.au/~ssanner/IPPC_2011/), [2014](https://cs.kent.ac.uk/people/staff/mg483/IPPC_2014/IPPC_2014_Presentation_Discrete.pdf). **Chosen**, see [ippc.md](ippc.md) | 12 discrete domains, 10 instances each; rules against domain-specific code | Best: Boolean, stochastic, comes with the model, small instances have exact solutions |
 | [OpenSpiel](https://github.com/google-deepmind/open_spiel/blob/master/docs/games.md) | Over 70 games: board, card, dice, one to many players | Good second. Opponents complicate it. Has Pig, blackjack, Liar's Dice |
 | General Game Playing | Many games, rules given as logic | Good, but mostly deterministic with opponents. Its papers could not be read |
 | [PDDLGym](https://ar5iv.arxiv.org/html/2002.06432) | 20 relational domains | Good for claim 4; only three are probabilistic |

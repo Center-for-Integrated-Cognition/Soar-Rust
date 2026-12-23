@@ -26,8 +26,8 @@ def m(a, p, f=lambda r: st.mean(r["score"])):
 third = lambda r: st.mean(r["score"][-len(r["score"]) // 3:])
 best = {p: max(m(a, p) for a in agents if get.get((a, p))) for p in probs}
 agents.sort(key=lambda a: -st.mean(m(a, p) for p in probs))
-names = [p.split("-")[0] for p in probs]
-print("| agent | seeds | mean | last third | lowest | most given up | sims | sims, last third | " + " | ".join(names) + " |")
+names = [p.split("-")[0] + " " + p.split("-")[2] for p in probs]
+print("| Agent | Seeds | Mean | Last third | Lowest | Most given up | Simulations | Last third | " + " | ".join(names) + " |")
 print("|" + "---|" * (8 + len(probs)))
 for a in agents:
     n = [len(get[a, p]) for p in probs]
@@ -39,7 +39,7 @@ for a in agents:
         max(best[p] - x for p, x in zip(probs, s)), sims, last, " | ".join("%.2f" % x for x in s)))
 
 # each agent against the unified one, by seed (a seed's mean over the problems both have run)
-print("\nunified less agent, mean over problems, one number per seed")
+print("\n| without | unified less agent, one number per seed |\n|---|---|")
 for a in agents:
     if a == "unified":
         continue
@@ -48,6 +48,6 @@ for a in agents:
         x = [(st.mean(u["score"]) - st.mean(v["score"])) for p in probs for u in get["unified", p] for v in get[a, p] if u["seed"] == v["seed"] == s]
         if len(x) == len(probs):
             d.append(st.mean(x))
-    print("  %-22s %s" % (a, " ".join("%+.3f" % x for x in d)))
+    print("| %s | %s |" % (a, ", ".join("%+.2f" % x for x in d)))
 if bad:
     print("\nfailed:", [(r["agent"], r["problem"], r["seed"], str(r["failed"])[:80]) for r in bad])
