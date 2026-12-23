@@ -16,6 +16,9 @@ SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
 DEV = "Navigation-2011-1,CrossingTraffic-2011-1,SkillTeaching-2011-1,SysAdmin-2011-1"
 TEST = ("Navigation-2011-2,CrossingTraffic-2011-2,SkillTeaching-2011-2,SysAdmin-2011-2,Elevators-2011-1,GameOfLife-2011-1,"
         "TriangleTireworld-2014-1,AcademicAdvising-2014-1,Wildfire-2014-1")
+# not run by any agent before the kernel was changed for what TEST showed (b32d046)
+FRESH = ("Navigation-2011-3,CrossingTraffic-2011-3,SkillTeaching-2011-3,Elevators-2011-2,Elevators-2011-3,GameOfLife-2011-2,"
+         "GameOfLife-2011-3,TriangleTireworld-2014-2,Wildfire-2014-2")
 # the one setting (everything not named here has its default)
 GAMMA, DEPTH, EPISODES = float(os.environ.get("GAMMA", "0.9")), 10, 30
 BASE = ["trace 0", "soar max-elaborations 1000", "rl -s learning on", "rl -s decay-mode exp", "rl -s temporal-extension off",
@@ -33,8 +36,8 @@ AGENTS = {
     "kinds not told apart": (SOAR, CONF + ["decide confidence kinds off"]),
     "values not from records": (SOAR, CONF + ["decide confidence records off"]),
     "no chunking": (SOAR, ["chunk never"] + THINK),
+    "results count whole": (SOAR, CONF + ["decide confidence results whole"]),  # (a new rule's first value is an observation)
     "RL rules by hand": (SOAR, ["chunk never"] + THINK),  # (no chunking, but a template in place of the chunks)
-    "chunks start at 0": (SOAR, CONF),  # (the chunk for a new action says 0 and not what the action brings at once)
     # other ways to use the same rules
     "always think": (SOAR, CONF + ["decide confidence z 1000"]),
     "standard Soar": (SOAR, CONF[:1]),
@@ -45,7 +48,7 @@ def soar(m, agent, seed, extra=()):
     exe, opts = AGENTS[agent]
     shift, unit = m.scale(GAMMA, DEPTH)
     with tempfile.NamedTemporaryFile("w", suffix=".soar") as f:
-        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES, "0.0" if agent == "chunks start at 0" else "<r>")
+        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES)
                 + (to_soar.template(m) if agent == "RL rules by hand" else ""))
         f.flush()
         out = subprocess.run([exe], input=f"source {f.name}\nrun\ndecide confidence\nstats\nquit\n", capture_output=True, text=True, timeout=int(os.environ.get("LIMIT", "600"))).stdout
@@ -94,10 +97,10 @@ def job(j):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("out"), ap.add_argument("seeds", type=int), ap.add_argument("-a", default="unified"), ap.add_argument("-p", default=TEST)
+    ap.add_argument("out"), ap.add_argument("seeds", type=int), ap.add_argument("-a", default="unified"), ap.add_argument("-p", default="TEST", help="problems, or DEV, TEST or FRESH")
     ap.add_argument("-x", action="append", default=[])
     o = ap.parse_args()
-    jobs = [(a, p, s, o.x) for s in range(1, o.seeds + 1) for p in o.p.split(",") for a in o.a.split(",")]
+    jobs = [(a, p, s, o.x) for s in range(1, o.seeds + 1) for p in globals().get(o.p, o.p).split(",") for a in o.a.split(",")]
     done = [json.loads(l) for l in open(o.out)] if os.path.exists(o.out) else []
     have = {(r["agent"], r["problem"], r["seed"]) for r in done}
     jobs = [j for j in jobs if j[:3] not in have]
