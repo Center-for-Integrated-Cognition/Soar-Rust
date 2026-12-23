@@ -499,12 +499,12 @@ impl Kernel {
             let delta_t = (d.reward + discount * op_value) - (sum_old_ecr + sum_old_efr);
             let conf = self.conf_on().then_some((discount * discount * self.conf.next_se2.0, discount * discount * self.conf.next_se2.1));
             // (a step without a reward is of the same kind as the last one with one)
-            let real = goal == self.top_goal || d.real.unwrap_or(d.was_real);
+            let real = !self.conf.kinds || goal == self.top_goal || d.real.unwrap_or(d.was_real);
             d.was_real = real;
             d.real = None;
             // (values are worked out from the outcomes where a rule alone gives its operator's value,
             // and all outcomes count the same)
-            let again = conf.is_some() && !has_lower && d.prev_rules.len() == 1 && pr.decay_mode == DECAY_EXP && pr.learning_policy == Q_LEARNING;
+            let again = conf.is_some() && self.conf.records && !has_lower && d.prev_rules.len() == 1 && pr.decay_mode == DECAY_EXP && pr.learning_policy == Q_LEARNING;
             let end = self.conf.next.is_empty();
             if conf.is_some() && !has_lower {
                 let next = std::mem::take(&mut self.conf.next);

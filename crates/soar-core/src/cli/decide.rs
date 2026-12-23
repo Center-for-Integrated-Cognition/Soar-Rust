@@ -245,7 +245,7 @@ impl Agent {
 
     /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
-        const USE: &str = "Syntax: decide confidence [impasse on|off | evidence on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
+        const USE: &str = "Syntax: decide confidence [impasse on|off | evidence|kinds|records|judge on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
         if a == ["rules"] {
             let mut o = String::new();
             for (i, p) in self.k.prods.iter().enumerate().filter(|(_, p)| p.rl.rule && p.rl.conf.n() > 0.0) {
@@ -265,6 +265,9 @@ impl Agent {
                 ("impasse", "off", _) => k.conf.impasse = false,
                 ("evidence", "on", _) => k.conf.plain = false,
                 ("evidence", "off", _) => k.conf.plain = true,
+                ("kinds", "on" | "off", _) => k.conf.kinds = *v == "on",
+                ("records", "on" | "off", _) => k.conf.records = *v == "on",
+                ("judge", "on" | "off", _) => k.conf.judge = *v == "on",
                 ("margin", _, Some(x)) => k.conf.margin = x,
                 ("z", _, Some(x)) => k.conf.z = x,
                 ("variance", _, Some(x)) => k.conf.variance = x,
@@ -281,7 +284,7 @@ impl Agent {
         let c = &self.k.conf;
         let [made, better, equal, out, stuck] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  records    {} (values from the one-step records)\n  judge      {} (the model, by its one-step outcomes)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
             g6(c.margin),
             g6(c.z),
@@ -290,6 +293,9 @@ impl Agent {
             g6(c.max_error),
             c.agree,
             if c.plain { "off" } else { "on" },
+            if c.kinds { "on" } else { "off" },
+            if c.records { "on" } else { "off" },
+            if c.judge { "on" } else { "off" },
             self.chunk_param_value("allow-uncertain-operators"),
             made,
             better,

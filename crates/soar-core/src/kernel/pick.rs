@@ -379,13 +379,14 @@ impl Kernel {
     fn pick_observe(&mut self, p: u32, v: f64) {
         let r = &mut self.prods[p as usize].rl;
         // (it is worked out inside the agent, so it counts as simulated)
-        let a = 1.0 / (r.conf.sim.n + 1.0);
-        self.note_outcome(p, false, v, &[], 0.0);
+        let real = !self.conf.kinds;
+        let a = 1.0 / (if real { r.conf.real.n } else { r.conf.sim.n } + 1.0);
+        self.note_outcome(p, real, v, &[], 0.0);
         let r = &mut self.prods[p as usize].rl;
         let old = r.ecr + r.efr;
         r.efr += a * (v - old);
         r.update_count += 1.0;
-        if let Some(v) = self.conf_update_rule(p, false, a, v - old, old, (0.0, 0.0)) {
+        if let Some(v) = self.conf_update_rule(p, real, a, v - old, old, (0.0, 0.0)) {
             let r = &mut self.prods[p as usize].rl;
             r.efr = v - r.ecr;
         }
@@ -397,8 +398,10 @@ impl Kernel {
         let exp = self.rl.p.decay_mode == DECAY_EXP;
         let r = &mut self.prods[p as usize].rl;
         if r.rule && r.conf == RlConf::NONE {
-            r.conf.sim.n = 1.0;
-            r.conf.sim.q = r.ecr + r.efr;
+            let q = r.ecr + r.efr;
+            let e = if self.conf.kinds { &mut r.conf.sim } else { &mut r.conf.real };
+            e.n = 1.0;
+            e.q = q;
             if exp {
                 // (the step after it is 1/2, not 1, which would forget the chunk's own value)
                 r.update_count = 1.0;
