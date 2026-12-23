@@ -20,7 +20,7 @@ def template(m):
             + " ".join(f"^v{i} <v{i}>" for i in range(len(m.fluents))) + ") --> (<s> ^operator <o> = 0.0)}\n")
 
 
-def rules(m, shift, unit, gamma, episodes):
+def rules(m, shift, unit, gamma, episodes, start="<r>"):
     out = ["# " + " ".join(f"v{i}={f}" for i, f in enumerate(m.fluents))]
     acts = " ".join(f"a{i}" for i in range(len(m.actions)))
     first = " ".join(f"^v{i} {'t' if b else 'f'}" for i, b in enumerate(m.init))
@@ -29,7 +29,7 @@ def rules(m, shift, unit, gamma, episodes):
     out.append(f"sp {{problem*init (state <s> ^superstate nil) --> (<s> ^name plan ^problem <p> ^sit <x> ^step 0 ^episode 0)"
                f" (<p> ^action {acts} ^horizon {m.horizon} ^episodes {episodes} ^first <x>) (<x> {first})}}")
     out.append(f"sp {{new*return (state <s> ^impasse tie ^superstate <t> ^ask <q>) (<q> ^item <i> ^sum <r> ^means <a>) (<t> ^name plan ^operator <i> + ^sit <x>)"
-               f" (<i> ^name act ^is <a> ^sit <x>) (<s> {seen}) --> (<t> ^operator <i> = <r>)}}")
+               f" (<i> ^name act ^is <a> ^sit <x>) (<s> {seen}) --> (<t> ^operator <i> = {start})}}")
     for i in range(len(m.fluents)):
         for b in "tf":
             # (a rule for each value, so that the chunk is about this situation and not any)

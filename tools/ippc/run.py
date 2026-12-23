@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One agent, one setting, many problems: the probabilistic planning competitions' discrete track.
 
-Usage: SOAR_RUST=target/release/soar-lite [SOAR_OLD=...] run.py OUT.jsonl SEEDS [-a AGENT,...] [-p DOMAIN-YEAR-INST,...]
+Usage: SOAR_RUST=target/release/soar-lite run.py OUT.jsonl SEEDS [-a AGENT,...] [-p DOMAIN-YEAR-INST,...]
 
 The setting was chosen on the instances 1 of Navigation, CrossingTraffic, SkillTeaching and SysAdmin
 (DEV), before any agent was scored on the others (TEST). Results are added to OUT.jsonl; what is there is not
@@ -13,7 +13,6 @@ import baselines, rddl, to_soar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
-OLD = os.environ.get("SOAR_OLD")
 DEV = "Navigation-2011-1,CrossingTraffic-2011-1,SkillTeaching-2011-1,SysAdmin-2011-1"
 TEST = ("Navigation-2011-2,CrossingTraffic-2011-2,SkillTeaching-2011-2,SysAdmin-2011-2,Elevators-2011-1,GameOfLife-2011-1,"
         "TriangleTireworld-2014-1,AcademicAdvising-2014-1,Wildfire-2014-1")
@@ -31,9 +30,11 @@ AGENTS = {
     "no uncertain impasse": (SOAR, CONF[:2]),
     "chunks as 9.6.6": (SOAR, CONF[:1] + THINK),
     "no competing picks": (SOAR, CONF + ["decide confidence agree 1000000"]),
-    "kinds not told apart": (OLD, CONF),
+    "kinds not told apart": (SOAR, CONF + ["decide confidence kinds off"]),
+    "values not from records": (SOAR, CONF + ["decide confidence records off"]),
     "no chunking": (SOAR, ["chunk never"] + THINK),
     "RL rules by hand": (SOAR, ["chunk never"] + THINK),  # (no chunking, but a template in place of the chunks)
+    "chunks start at 0": (SOAR, CONF),  # (the chunk for a new action says 0 and not what the action brings at once)
     # other ways to use the same rules
     "always think": (SOAR, CONF + ["decide confidence z 1000"]),
     "standard Soar": (SOAR, CONF[:1]),
@@ -44,7 +45,7 @@ def soar(m, agent, seed, extra=()):
     exe, opts = AGENTS[agent]
     shift, unit = m.scale(GAMMA, DEPTH)
     with tempfile.NamedTemporaryFile("w", suffix=".soar") as f:
-        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES)
+        f.write("\n".join([f"decide srand {seed}", *BASE, *opts, *extra, f"source {HERE}/agent.soar"]) + "\n" + to_soar.rules(m, shift, unit, GAMMA, EPISODES, "0.0" if agent == "chunks start at 0" else "<r>")
                 + (to_soar.template(m) if agent == "RL rules by hand" else ""))
         f.flush()
         out = subprocess.run([exe], input=f"source {f.name}\nrun\ndecide confidence\nstats\nquit\n", capture_output=True, text=True, timeout=int(os.environ.get("LIMIT", "600"))).stdout

@@ -13,6 +13,9 @@ for r in rs:
     get[r["agent"], r["problem"]].append(r)
 agents = list(dict.fromkeys(r["agent"] for r in rs))
 probs = list(dict.fromkeys(r["problem"] for r in rs))
+for a in [a for a in agents if any(not get.get((a, p)) for p in probs)]:
+    print("(not all problems run yet: %s)" % a)
+    agents.remove(a)
 
 
 def m(a, p, f=lambda r: st.mean(r["score"])):
