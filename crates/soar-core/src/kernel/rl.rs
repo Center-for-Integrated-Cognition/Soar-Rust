@@ -122,11 +122,13 @@ pub struct RlProd {
     pub documentation: Option<String>,
     /// The evidence behind the value (`decide confidence`).
     pub conf: super::confidence::RlConf,
+    /// What the operator led to, in real and in simulated experience.
+    pub outcomes: Option<Box<super::onestep::Outcomes>>,
 }
 
 impl super::core::Blank for RlProd {
     const BLANK: &'static RlProd =
-        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None, conf: super::confidence::RlConf::NONE };
+        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None, conf: super::confidence::RlConf::NONE, outcomes: None };
 }
 
 impl Default for RlProd {
@@ -495,6 +497,17 @@ impl Kernel {
             let real = goal == self.top_goal || d.real.unwrap_or(d.was_real);
             d.was_real = real;
             d.real = None;
+            if conf.is_some() {
+                let next = std::mem::take(&mut self.conf.next);
+                // (a next value without operators to show for it is part of the outcome)
+                let r = if next.is_empty() { d.reward + discount * op_value } else { d.reward };
+                for k in 0..d.prev_rules.len() {
+                    // (less what the operator's other rules account for)
+                    let p = &self.prods[d.prev_rules[k] as usize].rl;
+                    let others = sum_old_ecr + sum_old_efr - (p.ecr + p.efr);
+                    self.note_outcome(d.prev_rules[k], real, r - others, &next, discount);
+                }
+            }
             let mut dot_w_e = 0.0;
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;
@@ -609,6 +622,7 @@ impl Kernel {
             self.conf_set_next(s, cand);
             self.rl_perform_update(v, c, goal, true);
             self.conf.next_se2 = (0.0, 0.0);
+            self.conf.next.clear();
         }
     }
 

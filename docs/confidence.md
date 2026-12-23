@@ -19,9 +19,17 @@ of the last one with a reward in that state (simulated if there was none). A num
 returned from a substate is simulated.
 
 A rule's value is the mean of its two averages, weighted by precision. The simulated one also bears
-the *model's error*, which is estimated from all RL rules that have both kinds. It is taken to be 0
-until the evidence is against that. Where one rule's two averages are more than 4 standard errors
-apart, that difference is used for that rule. Once 80% of an unresolved comparison's error is the
+the *model's error*. The model is judged by its one-step predictions (`kernel/onestep.rs`): for each
+kind of experience a rule keeps the rewards that followed its operator, and how often each next
+situation did (a situation is the set of RL rules for the operators to choose from there). Both
+kinds are valued with the present values, and the difference of their means is compared with what
+chance would give. So in a world of chance a single miss says nothing; the frequencies do. The
+averaged long-run values do not serve for this: most simulation is done early, while the values of
+what follows are still poor, so its average trails behind the real one under a perfect model too.
+
+The model's error is estimated from all RL rules that have both kinds, less 2 standard deviations
+of what a right model would give, and is 0 until the evidence is against that. Where one rule's two
+means are more than 4 standard errors apart, that difference is used for that rule. Once 80% of an unresolved comparison's error is the
 model's, more simulation cannot settle it: no uncertain impasse is made, and the exploration policy
 picks, so that real experience can.
 
@@ -126,21 +134,21 @@ up against the best operator, from an exact solution. Averages of 5 seeds:
 | | 10 simulations at every decision | 0.0119 | 76,403 | 432,208 |
 | | 200 once per situation | 0.0137 | 55,681 | 324,965 |
 | | 1,000 once per situation | 0.0079 | 278,201 | 1,551,018 |
-| | **uncertain impasse** | **0.0055** | 88,983 | 501,883 |
+| | **uncertain impasse** | **0.0049** | 82,191 | 465,719 |
 | Dice (1,000) | RL only, best of 3 settings | 0.1797 | 0 | 4,261 |
 | | 10 at every decision | 0.0106 | 38,649 | 241,305 |
 | | 200 once per situation | 0.0269 | 5,361 | 35,207 |
 | | 1,000 once per situation | 0.0128 | 26,201 | 151,419 |
-| | **uncertain impasse** | 0.0112 | 7,568 | 48,311 |
+| | **uncertain impasse** | 0.0111 | 6,934 | 44,706 |
 | Maze (500) | RL only, best of 3 settings | 0.1159 | 0 | 5,128 |
 | | 10 at every decision | **0.0008** | 33,055 | 305,570 |
 | | 200 once per situation | 0.0423 | 1,761 | 21,153 |
 | | 1,000 once per situation | 0.0382 | 8,601 | 82,946 |
-| | **uncertain impasse** | 0.0090 | 4,399 | 44,985 |
+| | **uncertain impasse** | 0.0054 | 2,254 | 25,231 |
 
-(The rows for the uncertain impasse are from 2026-12-23, with real and simulated evidence apart. Before,
-they were 0.0050, 0.0057 and 0.0086. Over 20 seeds dice and maze are the same as before: 0.0110 and
-0.0164, for 0.0111 and 0.0174. The maze takes over twice the simulations. The figure is from before.)
+(The rows for the uncertain impasse are from 2026-12-23. Before real and simulated evidence were kept
+apart they were 0.0050, 0.0057 and 0.0086. Over 20 seeds: dice 0.0125, for 0.0111 before; maze 0.0162,
+for 0.0174, with 2,285 simulations for 1,771. The figure is from before.)
 
 ![Simulations and regret over the agent's life](images/confidence.png)
 
@@ -191,7 +199,7 @@ picks at 0.4).
   (off: 3,000), with both doors still in use.
 - `imagine` (a noisy model gives numeric preferences; the uncertain impasse is on for confident
   only): regret per trial 0.0127 with on, 0.0670 with off, 0 with confident, in 2,013, 7,981 and
-  2,454 decisions. Most of the regret with on is its exploration, not its chunks.
+  2,287 decisions. Most of the regret with on is its exploration, not its chunks.
 
 ## What would set it apart
 
@@ -214,7 +222,7 @@ the phase in parentheses):
 
 | Agent | Known: right model | Wrong model | Known again | World changed | Simulations | Worst phase |
 |---|---|---|---|---|---|---|
-| **Soar, unified** | 0.003 | 0.049 (0.015) | 0.013 | 0.187 (0.169) | 31,614 | **0.013** |
+| **Soar, unified** | 0.003 | 0.052 (0.015) | 0.015 | 0.188 (0.173) | 25,783 | **0.015** |
 | Soar, experience not told apart | 0.002 | 0.212 (0.206) | 0.002 | 0.200 (0.186) | 39,971 | 0.164 |
 | Soar as 9.6.6 (run in Soar-Rust) | 0.050 | 0.047 (0.027) | 0.027 | 0.191 (0.181) | 220 | 0.050 |
 | Q-learning, table | 0.210 | 0.213 (0.202) | 0.201 | 0.210 (0.207) | 0 | 0.210 |
@@ -233,7 +241,7 @@ the phase in parentheses):
 - Soar 9.6.6's features alone give that too. What the new parts add over them is less regret with a
   right model (0.003 for 0.050), for many more simulations.
 - If the model is wrong about which features matter, the learned rules have the wrong conditions,
-  and regret in that phase is 0.150 (last tenth 0.135; 10 seeds). There the plain network does as
+  and regret in that phase is 0.152 (last tenth 0.129; 10 seeds). There the plain network does as
   well (0.139, last tenth 0.100).
 - No agent copes with the changed world.
 - The network was not tuned (64 hidden units, step 0.003, replay of 32), and no published
@@ -242,9 +250,19 @@ the phase in parentheses):
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
-  regret in blackjack over 30,000 hands is 0.0271 (last fifth 0.0219, and falling). With both kinds
-  of experience counted the same it stays at 0.0356 (0.0351); 10 simulations at every decision
-  give 0.0320 and 200 once 0.0418. Over the first 5,000 hands there is little difference.
+  regret in blackjack over 30,000 hands is 0.0255 (last fifth 0.0194). With both kinds of experience
+  counted the same it stays at 0.0356 (0.0351); 10 simulations at every decision give 0.0320 and 200
+  once 0.0418. Over the first 5,000 hands there is little difference.
+- **Small errors that add up.** In `walk`, a walk of six steps falls with chance 0.1 at each step and
+  0.04 in the model, so it succeeds 53 times in 100 and not 78. Regret per episode over 100 seeds:
+  0.0064, for 0.0167 when the model was judged by long-run values and 0.0399 with both kinds counted
+  the same. Some runs still end on the wrong choice.
+- **Long chains with little noise.** RL passes values back one step at a time, and the standard error
+  does not know that they are still on their way. If the other choice has a sure reward, the agent can
+  settle on it too early: with 0.6 for sure in place of a 60% chance in `walk`, it stopped after 65
+  simulations with 0.42 for the walk, which its model puts at 0.78. It was right only by luck.
+- The outcomes behind the judgement are not saved with a rule. After loading, its two values stand in
+  for them. A rule keeps at most 64 next situations of each kind apart.
 - The model's error is one number for the whole agent. After a wrong model in one task the agent
   also trusts a good one less in another (`life`, phase "again").
 - A world that changes after much experience is not noticed: averages with step 1/n hardly move
@@ -277,7 +295,8 @@ the phase in parentheses):
 
 ## Checks
 
-Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze.
+Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze. Judging the
+model by one step makes no difference to the running time that could be measured.
 
 With everything off: 984 agents (Soar's UnitTests and PerformanceTests, and this repository's
 test agents), each as is and with chunking and RL on, give the same output as the build before

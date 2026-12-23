@@ -795,6 +795,7 @@ impl Kernel {
                 self.rl_perform_update(v, c, goal, true);
             }
             self.conf.next_se2 = (0.0, 0.0);
+            self.conf.next.clear();
         }
         r
     }

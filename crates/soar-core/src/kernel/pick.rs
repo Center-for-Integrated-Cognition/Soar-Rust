@@ -380,6 +380,8 @@ impl Kernel {
         let r = &mut self.prods[p as usize].rl;
         // (it is worked out inside the agent, so it counts as simulated)
         let a = 1.0 / (r.conf.sim.n + 1.0);
+        self.note_outcome(p, false, v, &[], 0.0);
+        let r = &mut self.prods[p as usize].rl;
         let old = r.ecr + r.efr;
         r.efr += a * (v - old);
         r.update_count += 1.0;
@@ -648,7 +650,7 @@ impl Kernel {
         if let Some(by) = by {
             self.mark_rl_rule(&q, pi, ProdType::Chunk);
             let r = &mut self.prods[pi as usize].rl;
-            r.conf = RlConf { said: (0.0, 0.0), ..by.conf };
+            r.conf = RlConf { said: [0.0; 3], ..by.conf };
             r.update_count = by.conf.n();
             self.conf_note_bias(pi, false);
         }

@@ -30,10 +30,14 @@ const CARRY: f64 = 0.1;
 /// An impasse is left once this much of the error is the model's own.
 const STUCK: f64 = 0.8;
 
-/// How many standard errors a rule's real and simulated values must be apart for the model to
+/// How many standard errors a rule's real and simulated outcomes must be apart for the model to
 /// be doubted on that rule's own evidence. (It is looked at after every update, so a lower bar
 /// is passed by chance too often.)
 const CLEARLY: f64 = 4.0;
+
+/// How many standard deviations the disagreements of all rules together must be above what a
+/// right model gives.
+const CHANCE: f64 = 2.0;
 
 /// One kind of evidence for an RL rule's value: from real rewards, or from simulated ones.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,13 +85,15 @@ impl Evidence {
 pub struct RlConf {
     pub real: Evidence,
     pub sim: Evidence,
-    /// What this rule says about the model's error (`Confidence::bias`): weight, and weighted
-    /// squared error.
-    pub said: (f64, f64),
+    /// What this rule says about the model's error (`Confidence::bias`): weight, weighted
+    /// squared error, and the variance of that if the model were right.
+    pub said: [f64; 3],
+    /// How far apart the real and the simulated outcomes are (`Kernel::outcomes_apart`).
+    pub apart: (f64, f64),
 }
 
 impl RlConf {
-    pub const NONE: RlConf = RlConf { real: Evidence::NONE, sim: Evidence::NONE, said: (0.0, 0.0) };
+    pub const NONE: RlConf = RlConf { real: Evidence::NONE, sim: Evidence::NONE, said: [0.0; 3], apart: (0.0, 0.0) };
 
     pub fn n(&self) -> f64 {
         self.real.n + self.sim.n
@@ -117,19 +123,10 @@ impl RlConf {
     }
 
     /// The model's squared error for this rule: `bias2` as over all rules, or more where its
-    /// simulated and real values clearly differ.
-    fn bias2(&self, prior: f64, bias2: f64) -> f64 {
-        if self.real.n < 2.0 || self.sim.n < 2.0 {
-            return bias2;
-        }
-        let d2 = (self.real.q - self.sim.q).powi(2);
-        let (r, m) = self.own(prior);
-        let s2 = r + m + self.loose();
+    /// simulated and real outcomes clearly differ.
+    fn bias2(&self, bias2: f64) -> f64 {
+        let (d2, s2) = self.apart;
         if d2 > CLEARLY * CLEARLY * s2 { bias2.max(d2 - s2) } else { bias2 }
-    }
-
-    fn loose(&self) -> f64 {
-        (self.real.carried - self.real.fixed + self.sim.carried - self.sim.fixed).max(0.0)
     }
 
     /// The share of the real value in the combined one (weights by precision, where the
@@ -142,7 +139,7 @@ impl RlConf {
             return 0.0;
         }
         let (r, m) = self.own(prior);
-        let m = m + self.bias2(prior, bias2);
+        let m = m + self.bias2(bias2);
         if r + m == 0.0 { 0.5 } else { m / (r + m) }
     }
 
@@ -158,7 +155,7 @@ impl RlConf {
         if self.n() == 0.0 {
             return (f64::INFINITY, 0.0);
         }
-        let b = self.bias2(prior, bias2);
+        let b = self.bias2(bias2);
         let both = |r: f64, m: f64| match (r, m) {
             (f64::INFINITY, m) => m,
             (r, f64::INFINITY) => r,
@@ -217,9 +214,11 @@ pub struct Confidence {
     pub age: u32,
     /// The squared error of the value the next RL update bootstraps from, and the fixed part.
     pub next_se2: (f64, f64),
+    /// The situation the next RL update bootstraps from.
+    pub next: super::onestep::Next,
     /// The model's squared error over all RL rules with both real and simulated evidence:
-    /// weights, and weighted squared errors.
-    bias: (f64, f64),
+    /// sums of what they say (`RlConf::said`).
+    bias: [f64; 3],
     /// The unresolved decision is one that more simulation would not settle.
     stuck: bool,
     /// Rewards of substates that came from a real one, and that did not.
@@ -256,7 +255,8 @@ impl Default for Confidence {
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
-            bias: (0.0, 0.0),
+            next: vec![],
+            bias: [0.0; 3],
             stuck: false,
             traced: [0; 2],
             err: 0.0,
@@ -299,27 +299,35 @@ impl Kernel {
 
     /// The model's squared error, by the RL rules that have both kinds of evidence. A rule
     /// counts for more the better its two values are known; differences within the margin do
-    /// not matter. The model is trusted until the evidence is against it (one such rule's
-    /// worth).
+    /// not matter. The model is trusted until the evidence is against it: more than chance would
+    /// give, and one such rule's worth.
     pub fn conf_bias2(&self) -> f64 {
         let m = self.conf.margin.max(1e-3);
-        (self.conf.bias.1 / (self.conf.bias.0 + m.powi(-4))).max(0.0)
+        let [w, x, v] = self.conf.bias;
+        ((x - CHANCE * v.max(0.0).sqrt()) / (w + m.powi(-4))).max(0.0)
     }
 
     /// The rule's evidence has changed (or, with `gone`, no longer counts).
     pub fn conf_note_bias(&mut self, prod: u32, gone: bool) {
         let (prior, m) = (self.conf.variance, self.conf.margin.max(1e-3));
-        let c = &mut self.prods[prod as usize].rl.conf;
-        let mut said = (0.0, 0.0);
-        if !gone && c.real.n >= 2.0 && c.sim.n >= 2.0 {
-            let (r, k) = c.own(prior);
-            let s2 = r + k + c.loose();
-            let w = 1.0 / (s2 + m * m).powi(2);
-            said = (w, w * ((c.real.q - c.sim.q).powi(2) - s2));
+        let apart = if gone { None } else { self.outcomes_apart(prod, prior) };
+        if gone {
+            self.prods[prod as usize].rl.outcomes = None;
         }
+        let (mut said, mut far) = ([0.0; 3], (0.0, 0.0));
+        if let Some((d2, s2)) = apart {
+            let w = 1.0 / (s2 + m * m).powi(2);
+            // (the square of a normal difference has the variance 2 s2^2)
+            said = [w, w * (d2 - s2), 2.0 * (w * s2).powi(2)];
+            far = (d2, s2);
+        }
+        let c = &mut self.prods[prod as usize].rl.conf;
+        c.apart = far;
         let old = std::mem::replace(&mut c.said, said);
-        self.conf.bias.0 = (self.conf.bias.0 + said.0 - old.0).max(0.0);
-        self.conf.bias.1 += said.1 - old.1;
+        for (b, (x, y)) in self.conf.bias.iter_mut().zip(said.iter().zip(old)) {
+            *b += x - y;
+        }
+        self.conf.bias[0] = self.conf.bias[0].max(0.0);
     }
 
     /// An RL rule's update as evidence. Returns the rule's value if it has both kinds.
@@ -586,6 +594,7 @@ impl Kernel {
         let (v, r) = (self.prefs.get(best).numeric_value, self.prefs.get(best).rl_contribution);
         self.rl_perform_update(v, r, goal, true);
         self.conf.next_se2 = (0.0, 0.0);
+        self.conf.next.clear();
         self.rl_clear_refs(goal);
     }
 
@@ -596,6 +605,7 @@ impl Kernel {
             // (an operator without numeric preferences ends the sequence with value 0)
             let known = self.prefs.get(cand).rl_contribution;
             let m = self.conf.variance;
+            self.conf.next = if known { self.next_situation(s) } else { vec![] };
             self.conf.next_se2 = if known { (e.0.min(m), e.1.min(m)) } else { (0.0, 0.0) };
         }
     }
@@ -690,6 +700,9 @@ mod tests {
         for i in 0..20 {
             let v = c.value(1.0, 0.0);
             c.update(true, 1.0 / (i as f64 + 1.0), -v, v, (0.0, 0.0));
+            // (as the kernel works it out from the outcomes, which have nothing after them)
+            let (r, m) = c.own(1.0);
+            c.apart = ((c.real.q - c.sim.q).powi(2), r + m);
         }
         assert!(c.value(1.0, 0.0) < 0.1, "{}", c.value(1.0, 0.0));
         // (with a model known to be off by 0.5, more simulation is no use)
