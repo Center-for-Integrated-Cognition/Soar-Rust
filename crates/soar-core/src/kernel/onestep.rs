@@ -44,6 +44,11 @@ impl Outcomes {
     }
 }
 
+/// The sum of the squared deviations from the mean (of `Kernel::sums`).
+fn off(k: &(f64, f64, f64)) -> f64 {
+    (k.2 - k.1 * k.1 / k.0).max(0.0)
+}
+
 impl Kernel {
     /// The operators in slot `s` with numeric preferences.
     pub fn next_situation(&self, s: u32) -> Next {
@@ -102,6 +107,55 @@ impl Kernel {
         self.prods[prod as usize].rl.outcomes = Some(o);
     }
 
+    /// Count, sum, and sum of squares of the outcomes, by present values.
+    fn sums(&self, o: &[Outcome]) -> (f64, f64, f64) {
+        o.iter().fold((0.0, 0.0, 0.0), |(n, m, q), x| {
+            let v = if x.next.is_empty() { 0.0 } else { x.g / x.n * self.situation_value(&x.next) };
+            (n + x.n, m + x.r + x.n * v, q + x.r2 + 2.0 * v * x.r + x.n * v * v)
+        })
+    }
+
+    /// The squared error of the situation's value (its best operator's), and the fixed part.
+    fn situation_se2(&self, next: &[(f64, Vec<u32>)]) -> (f64, f64) {
+        let one = std::slice::from_ref;
+        let Some(b) = next.iter().max_by(|a, b| self.situation_value(one(*a)).total_cmp(&self.situation_value(one(*b)))) else { return (0.0, 0.0) };
+        let e = b.1.iter().map(|&p| self.conf_se2(p)).fold((0.0, 0.0), |a, e| (a.0 + e.0, a.1 + e.1));
+        let k = if self.explore.avg { (b.1.len().max(1) as f64).powi(2) } else { 1.0 };
+        let most = self.conf.variance;
+        ((e.0 / k).min(most), (e.1 / k).min(most))
+    }
+
+    /// Work the rule's value out again from its outcomes, by present values. The usual update
+    /// averages in the next values as they were at the time, so along a chain of operators a
+    /// value takes many repetitions to arrive, which its standard error does not show.
+    pub fn refresh_value(&mut self, prod: u32) {
+        let Some(o) = self.prods[prod as usize].rl.outcomes.take() else { return };
+        for (i, x) in o.0.iter().enumerate() {
+            let k = self.sums(x);
+            if k.0 == 0.0 {
+                continue;
+            }
+            let (mut carried, mut fixed) = (0.0, 0.0);
+            for x in x.iter().filter(|x| !x.next.is_empty()) {
+                let (e, w) = (self.situation_se2(&x.next), x.n / k.0 * (x.g / x.n).powi(2));
+                carried += w * e.0;
+                fixed += w * e.1;
+            }
+            let c = &mut self.prods[prod as usize].rl.conf;
+            let e = if i == 1 { &mut c.real } else { &mut c.sim };
+            e.q = k.1 / k.0;
+            e.var = if k.0 > 1.0 { off(&k) / (k.0 - 1.0) } else { 0.0 };
+            e.carried = carried;
+            e.fixed = fixed;
+        }
+        self.prods[prod as usize].rl.outcomes = Some(o);
+        self.conf_note_bias(prod, false);
+        let v = self.conf_combined(prod);
+        let r = &mut self.prods[prod as usize].rl;
+        r.efr = v - r.ecr;
+        self.rl_set_rule_value(prod);
+    }
+
     fn outcomes_of_evidence(&self, prod: u32) -> Box<Outcomes> {
         let c = &self.prods[prod as usize].rl.conf;
         let mut o = Box::<Outcomes>::default();
@@ -125,17 +179,10 @@ impl Kernel {
                 &made
             }
         };
-        // (count, sum, sum of squares of each kind)
-        let k = [0, 1].map(|i| {
-            o.0[i].iter().fold((0.0, 0.0, 0.0), |(n, m, q), x| {
-                let v = if x.next.is_empty() { 0.0 } else { x.g / x.n * self.situation_value(&x.next) };
-                (n + x.n, m + x.r + x.n * v, q + x.r2 + 2.0 * v * x.r + x.n * v * v)
-            })
-        });
+        let k = [0, 1].map(|i| self.sums(&o.0[i]));
         if k[0].0 < 2.0 || k[1].0 < 2.0 {
             return None;
         }
-        let off = |k: &(f64, f64, f64)| (k.2 - k.1 * k.1 / k.0).max(0.0);
         let n = k[0].0 + k[1].0;
         // (the variance is taken to be the same for both, as in `RlConf::own`)
         let var = (off(&k[0]) + off(&k[1]) + prior) / (n - 1.0);

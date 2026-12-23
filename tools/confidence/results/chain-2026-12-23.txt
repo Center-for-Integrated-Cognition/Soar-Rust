@@ -1,0 +1,26 @@
+Values worked out from one-step outcomes and carried back. chain.py, 100 seeds; then build 535c25e, 40 seeds
+steps  walks  right at the end  regret  simulations  decisions
+    3    97%               97%   0.005           93       1969
+    6    99%               99%   0.002          106       2982
+   12   100%              100%   0.001          124       5055
+   25    99%              100%   0.001          174       9979
+   50   100%              100%   0.000          329      22663
+steps  walks  right at the end  regret  simulations  decisions
+    3   100%              100%   0.000          214       2701
+    6     0%                0%   0.180          228       2541
+   12     0%                0%   0.180          337       4250
+   25     0%                0%   0.179          726      12331
+   50     2%                0%   0.177         1893      51647
+
+Right model (5 seeds, then 20):
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  uncertain                       0.0046    0.0033    -0.049      76070      430891    40.9
+dice       uncertain                       0.0037    0.0028     0.403       7453       48470     3.6
+maze       uncertain                       0.0061    0.0039     0.958       1496       18030     2.7
+dice       uncertain                       0.0053    0.0051     0.401       7365       47633     3.2
+maze       uncertain                       0.0150    0.0113     0.958       1663       19654     3.1
+
+Wrong model: walk, 100 seeds; blackjack, 30,000 hands, 12 seeds, this build and 535c25e
+walk       uncertain, wrong model          0.0075    0.0059     0.594        711       15372     0.6
+blackjack  uncertain, wrong model          0.0256    0.0209    -0.071      44124      355808    34.8
+blackjack  uncertain, wrong model          0.0266    0.0207    -0.073      67905      496018    53.0

@@ -15,6 +15,8 @@ use crate::sym::Sym as SSym;
 /// `learning_choices` (bit 0: off-policy, bit 4: GQ(λ)).
 pub const SARSA: u8 = 0x00;
 pub const Q_LEARNING: u8 = 0x01;
+/// Values are carried back after this many operators at the latest.
+const PATH: usize = 100;
 pub const ON_POLICY_GQL: u8 = 0x10;
 pub const OFF_POLICY_GQL: u8 = 0x11;
 pub const OFF_POLICY: u8 = 0x01;
@@ -155,11 +157,13 @@ pub struct RlData {
     /// whether the last one was.
     pub real: Option<bool>,
     pub was_real: bool,
+    /// The rules updated since the last end (or the last time values were carried back).
+    pub path: Vec<u32>,
 }
 
 impl RlData {
     pub fn new(link: Sym) -> RlData {
-        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false }
+        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false, path: vec![] }
     }
     fn trace_ix(&self, p: u32) -> Result<usize, usize> {
         self.traces.binary_search_by_key(&p, |t| t.0)
@@ -208,6 +212,7 @@ impl Kernel {
             self.rl_clear_refs(g);
             if let Some(d) = self.idm(g).rl.as_mut() {
                 d.traces.clear();
+                d.path.clear();
                 d.previous_q = 0.0;
                 d.reward = 0.0;
                 d.real = None;
@@ -497,7 +502,11 @@ impl Kernel {
             let real = goal == self.top_goal || d.real.unwrap_or(d.was_real);
             d.was_real = real;
             d.real = None;
-            if conf.is_some() {
+            // (values are worked out from the outcomes where a rule alone gives its operator's value,
+            // and all outcomes count the same)
+            let again = conf.is_some() && !has_lower && d.prev_rules.len() == 1 && pr.decay_mode == DECAY_EXP && pr.learning_policy == Q_LEARNING;
+            let end = self.conf.next.is_empty();
+            if conf.is_some() && !has_lower {
                 let next = std::mem::take(&mut self.conf.next);
                 // (a next value without operators to show for it is part of the outcome)
                 let r = if next.is_empty() { d.reward + discount * op_value } else { d.reward };
@@ -598,6 +607,17 @@ impl Kernel {
                     self.prods[p as usize].rl.documentation = Some(format!("rl-updates={};delta-bar-delta-h={};", crate::cli::smemcli::cxx_double(r.update_count, 16, false), crate::cli::smemcli::cxx_double(r.dbd_h, 16, false)));
                 }
                 self.rl_set_rule_value(p);
+            }
+            if again {
+                let p = d.prev_rules[0];
+                self.refresh_value(p);
+                d.path.push(p);
+                // (at the end, back along the way that led to it)
+                if end || d.path.len() >= PATH {
+                    for p in std::mem::take(&mut d.path).into_iter().rev().skip(1) {
+                        self.refresh_value(p);
+                    }
+                }
             }
             self.idm(goal).rl = Some(d);
         }

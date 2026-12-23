@@ -337,7 +337,12 @@ impl Kernel {
             return None;
         }
         self.conf_note_bias(prod, false);
-        Some(self.prods[prod as usize].rl.conf.value(self.conf.variance, self.conf_bias2()))
+        Some(self.conf_combined(prod))
+    }
+
+    /// The rule's value by both kinds of evidence.
+    pub fn conf_combined(&self, prod: u32) -> f64 {
+        self.prods[prod as usize].rl.conf.value(self.conf.variance, self.conf_bias2())
     }
 
     /// The squared standard error of the rule's value, and the part simulation cannot remove.

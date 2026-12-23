@@ -125,3 +125,31 @@ fn both_kinds_of_evidence_are_written() {
     let t = format!("{p}{r}");
     assert!(t.contains(", 20, 0.6, 0.3)") && t.contains("simulated count, simulated value, real value"), "{}", t);
 }
+
+#[test]
+fn a_value_comes_back_along_a_chain_at_once() {
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "rl --set learning on",
+        "rl --set decay-mode exp",
+        "rl --set learning-policy q-learning",
+        "rl --set temporal-extension off",
+        "rl --set discount-rate 1",
+        "decide confidence impasse on",
+        "sp {init (state <s> ^superstate nil) --> (<s> ^at 0)}",
+        "sp {go (state <s> ^superstate nil ^at { <p> < 5 }) --> (<s> ^operator <o> +) (<o> ^name go ^from <p>)}",
+        "sp {go*apply (state <s> ^operator <o> ^at <p>) (<o> ^name go) --> (<s> ^at <p> - ^at (+ <p> 1))}",
+        "sp {again (state <s> ^superstate nil ^at 5) --> (<s> ^operator <o> +) (<o> ^name again)}",
+        "sp {again*apply (state <s> ^operator <o> ^at <p>) (<o> ^name again) --> (<s> ^at <p> - ^at 0)}",
+        "sp {end (state <s> ^at 5 ^reward-link <r>) --> (<r> ^reward.value 1)}",
+        "sp {rl*go :template (state <s> ^at <p> ^operator <o> +) (<o> ^name go) --> (<s> ^operator <o> = 0.0)}",
+        "run 8",
+    ] {
+        a.execute(c).unwrap();
+    }
+    let (p, r) = a.execute("decide confidence rules").unwrap();
+    let t = format!("{p}{r}");
+    // (one walk of five steps: with one-step updates only the last step would have a value)
+    assert_eq!(t.lines().filter(|l| l.contains("  value 1  ")).count(), 5, "{}", t);
+}
