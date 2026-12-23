@@ -1,0 +1,114 @@
+# One agent for every problem (tools/ippc). What it knows of a problem is written by to_soar.py from
+# the problem's own file: its actions, and the model (leaf rules that say how a situation goes on).
+#
+# A situation <x> (^sit) has one attribute for each variable of the problem, t or f. The operator
+# `act` makes the next one. The same model rules serve the world (the top state) and the agent's
+# simulations. No rule here has an RL value: the RL rules are chunks. In a situation that is new to
+# it, the agent looks at what each action would bring at once, and the chunk of that is the RL rule
+# for the action in the situation. From then on RL corrects it, in the world and in simulations.
+
+# --- acting, in the world and in thought
+sp {act*propose
+    (state <s> ^name plan ^sit <x> ^problem <p> ^step <n>)
+    (<p> ^action <a> ^horizon > <n>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name act ^is <a> ^sit <x>)}
+sp {act*ask
+    (state <s> ^name plan ^operator <o> ^sit <x>)
+    (<o> ^name act ^sit <x>)
+-->
+    (<s> ^ask <o>)}
+sp {act*next
+    (state <s> ^operator <o> ^sit <x>)
+    (<o> ^name act ^sit <x>)
+-->
+    (<s> ^new <y>)
+    (<y> ^wait 1)}
+sp {act*next*wait
+    (state <s> ^operator <o> ^sit <x> ^new <y>)
+    (<o> ^name act ^sit <x>)
+    (<y> ^wait 1)
+-->
+    (<y> ^wait 2)}
+sp {act*swap
+    (state <s> ^operator <o> ^sit <x> ^new <y> ^step <n> ^reward-link <rl>)
+    (<o> ^name act ^sit <x> ^sum <r>)
+    (<y> ^wait 2)
+-->
+    (<s> ^sit <x> - ^sit <y> ^new <y> - ^step <n> - ^step (+ <n> 1))
+    (<rl> ^reward <w>)
+    (<w> ^value <r> ^for <y>)}
+sp {act*reward*remove
+    (state <s> ^operator <o> ^sit <x> ^reward-link <rl>)
+    (<o> ^name act ^sit <x>)
+    (<rl> ^reward <w>)
+    (<w> ^for <x>)
+-->
+    (<rl> ^reward <w> -)}
+
+# --- the world
+sp {world*propose*start
+    (state <s> ^superstate nil ^step <n> ^problem.horizon <n>)
+-->
+    (<s> ^operator.name start)}
+sp {world*apply*start
+    (state <s> ^superstate nil ^operator.name start ^sit <x> ^step <n> ^episode <e> ^problem.first <y>)
+-->
+    (<s> ^sit <x> - ^sit <y> ^step <n> - ^step 0 ^episode <e> - ^episode (+ <e> 1))}
+sp {start*reward*remove
+    (state <s> ^operator.name << start finish >> ^reward-link <rl>)
+    (<rl> ^reward <w>)
+-->
+    (<rl> ^reward <w> -)}
+sp {world*stop
+    (state <s> ^superstate nil ^episode <e> ^problem.episodes <e>)
+-->
+    (halt)}
+
+# --- a situation new to the agent (no values yet): what would each action bring at once?
+# (to_soar.py writes the rule that returns it, as that names the variables of the situation.)
+sp {new*ask
+    (state <s> ^impasse tie ^attribute operator ^superstate <t> ^item <i>)
+    (<t> ^name plan ^sit <x>)
+    (<i> ^name act ^is <a> ^sit <x>)
+-->
+    (<s> ^ask <q>)
+    (<q> ^item <i> ^is <a> ^sit <x>)}
+
+# --- an uncertain choice: simulate one of its actions and what may follow, to the end
+sp {think
+    (state <s> ^impasse uncertain ^attribute operator ^superstate <t>)
+    (<t> ^name plan ^problem <p>)
+-->
+    (<s> ^name plan ^problem <p> ^top <t>)}
+sp {think*propose*try
+    (state <s> ^top <t> ^item <i> -^sit)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name try ^item <i>)}
+sp {think*apply*try
+    (state <s> ^operator <o> ^top <t>)
+    (<o> ^name try ^item <i>)
+    (<i> ^is <a>)
+    (<t> ^sit <x> ^step <n>)
+-->
+    (<s> ^sit <x> ^step <n> ^first <a>)}
+sp {think*first*reject
+    (state <s> ^first <a> ^operator <o> +)
+    (<o> ^name act ^is <> <a>)
+-->
+    (<s> ^operator <o> -)}
+sp {think*first*done
+    (state <s> ^first <a> ^operator.name act ^sit <x> ^new.wait 2)
+-->
+    (<s> ^first <a> -)}
+sp {think*propose*finish
+    (state <s> ^top <t> ^step <n> ^problem.horizon <n>)
+-->
+    (<s> ^operator.name finish)}
+sp {think*apply*finish
+    (state <s> ^operator.name finish ^sit <x> ^step <n>)
+-->
+    (write (crlf) |L|)
+    (<s> ^sit <x> - ^step <n> -)}
