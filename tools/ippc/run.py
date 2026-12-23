@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """One agent, one setting, many problems: the probabilistic planning competitions' discrete track.
 
-Usage: SOAR_RUST=target/release/soar-lite [SOAR_OLD=...] run.py OUT.json SEEDS [-a AGENT,...] [-p DOMAIN-YEAR-INST,...]
+Usage: SOAR_RUST=target/release/soar-lite [SOAR_OLD=...] run.py OUT.jsonl SEEDS [-a AGENT,...] [-p DOMAIN-YEAR-INST,...]
+
+The setting was chosen on the instances 1 of Navigation, CrossingTraffic, SkillTeaching and SysAdmin
+(DEV), before any agent was scored on the others (TEST). Results are added to OUT.jsonl; what is there is not
+run again.
 """
 import argparse, concurrent.futures as cf, json, os, re, subprocess, sys, tempfile, time
 
@@ -10,21 +14,28 @@ import baselines, rddl, to_soar
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
 OLD = os.environ.get("SOAR_OLD")
-# the one setting
+DEV = "Navigation-2011-1,CrossingTraffic-2011-1,SkillTeaching-2011-1,SysAdmin-2011-1"
+TEST = ("Navigation-2011-2,CrossingTraffic-2011-2,SkillTeaching-2011-2,SysAdmin-2011-2,Elevators-2011-1,GameOfLife-2011-1,"
+        "TriangleTireworld-2014-1,AcademicAdvising-2014-1,Wildfire-2014-1")
+# the one setting (everything not named here has its default)
 GAMMA, DEPTH, EPISODES = float(os.environ.get("GAMMA", "0.9")), 10, 30
 BASE = ["trace 0", "soar max-elaborations 1000", "rl -s learning on", "rl -s decay-mode exp", "rl -s temporal-extension off",
         "rl -s learning-policy q-learning", f"rl -s discount-rate {GAMMA}", "decide indifferent-selection --epsilon-greedy",
         "decide indifferent-selection --epsilon 0.1", "decide numeric-indifferent-mode --avg"]
-CONF = ["chunk always", "chunk allow-uncertain-operators confident", "decide confidence impasse on"]
+BUDGET = 150
+CONF = ["chunk always", "chunk allow-uncertain-operators confident", "decide confidence impasse on", f"decide confidence budget {BUDGET}"]
+THINK = CONF[2:]
 AGENTS = {
     "unified": (SOAR, CONF),
-    "always think": (SOAR, CONF + ["decide confidence z 1000"]),
+    # lesions: one mechanism out at a time
     "no uncertain impasse": (SOAR, CONF[:2]),
-    "chunks as 9.6.6": (SOAR, ["chunk always", "decide confidence impasse on"]),
+    "chunks as 9.6.6": (SOAR, CONF[:1] + THINK),
     "no competing picks": (SOAR, CONF + ["decide confidence agree 1000000"]),
     "kinds not told apart": (OLD, CONF),
-    "no chunking": (SOAR, ["chunk never", "decide confidence impasse on"]),
-    "standard Soar": (SOAR, ["chunk always"]),
+    "no chunking": (SOAR, ["chunk never"] + THINK),
+    # other ways to use the same rules
+    "always think": (SOAR, CONF + ["decide confidence z 1000"]),
+    "standard Soar": (SOAR, CONF[:1]),
 }
 
 
@@ -80,20 +91,23 @@ def job(j):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("out"), ap.add_argument("seeds", type=int), ap.add_argument("-a", default="unified"), ap.add_argument("-p", required=True)
+    ap.add_argument("out"), ap.add_argument("seeds", type=int), ap.add_argument("-a", default="unified"), ap.add_argument("-p", default=TEST)
     ap.add_argument("-x", action="append", default=[])
     o = ap.parse_args()
-    jobs = [(a, p, s, o.x) for p in o.p.split(",") for a in o.a.split(",") for s in range(1, o.seeds + 1)]
-    rs = []
-    with cf.ProcessPoolExecutor(os.cpu_count()) as ex:
-        for r in ex.map(job, jobs):
-            rs.append(r)
+    jobs = [(a, p, s, o.x) for s in range(1, o.seeds + 1) for p in o.p.split(",") for a in o.a.split(",")]
+    done = [json.loads(l) for l in open(o.out)] if os.path.exists(o.out) else []
+    have = {(r["agent"], r["problem"], r["seed"]) for r in done}
+    jobs = [j for j in jobs if j[:3] not in have]
+    q = EPISODES // 3
+    with cf.ProcessPoolExecutor(int(os.environ.get("JOBS", os.cpu_count()))) as ex:
+        for f in cf.as_completed([ex.submit(job, j) for j in jobs]):
+            r = f.result()
+            with open(o.out, "a") as h:
+                h.write(json.dumps(r) + "\n")
             if "failed" in r:
                 print(r, flush=True)
             else:
-                q = EPISODES // 3
                 print("%-26s %-22s %2d  score %6.3f  thirds %s  sims %6d (last third %5d)  dec %8s chunks %6s %6.1fs" % (r["problem"], r["agent"], r["seed"], sum(r["score"]) / EPISODES,
                       " ".join("%6.3f" % (sum(r["score"][k * q:(k + 1) * q]) / q) for k in range(3)), sum(r["sims"]), sum(r["sims"][-q:]), r["decisions"], r["chunks"], r["sec"]), flush=True)
                 if r.get("tail"):
                     print(r["tail"])
-    json.dump(rs, open(o.out, "w"))
