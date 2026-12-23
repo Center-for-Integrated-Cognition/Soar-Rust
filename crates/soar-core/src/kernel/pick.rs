@@ -378,11 +378,15 @@ impl Kernel {
 
     fn pick_observe(&mut self, p: u32, v: f64) {
         let r = &mut self.prods[p as usize].rl;
-        let a = 1.0 / (r.conf.n + 1.0);
-        let delta = v - (r.ecr + r.efr);
-        r.efr += a * delta;
-        r.conf.update(a, delta, 0.0);
+        // (it is worked out inside the agent, so it counts as simulated)
+        let a = 1.0 / (r.conf.sim.n + 1.0);
+        let old = r.ecr + r.efr;
+        r.efr += a * (v - old);
         r.update_count += 1.0;
+        if let Some(v) = self.conf_update_rule(p, false, a, v - old, old, (0.0, 0.0)) {
+            let r = &mut self.prods[p as usize].rl;
+            r.efr = v - r.ecr;
+        }
         self.rl_set_rule_value(p);
     }
 
@@ -391,7 +395,8 @@ impl Kernel {
         let exp = self.rl.p.decay_mode == DECAY_EXP;
         let r = &mut self.prods[p as usize].rl;
         if r.rule && r.conf == RlConf::NONE {
-            r.conf.n = 1.0;
+            r.conf.sim.n = 1.0;
+            r.conf.sim.q = r.ecr + r.efr;
             if exp {
                 // (the step after it is 1/2, not 1, which would forget the chunk's own value)
                 r.update_count = 1.0;
@@ -643,8 +648,9 @@ impl Kernel {
         if let Some(by) = by {
             self.mark_rl_rule(&q, pi, ProdType::Chunk);
             let r = &mut self.prods[pi as usize].rl;
-            r.conf = by.conf;
-            r.update_count = by.conf.n;
+            r.conf = RlConf { said: (0.0, 0.0), ..by.conf };
+            r.update_count = by.conf.n();
+            self.conf_note_bias(pi, false);
         }
         self.tr_learning(&q.name);
         self.ebc.stat_chunks += 1;

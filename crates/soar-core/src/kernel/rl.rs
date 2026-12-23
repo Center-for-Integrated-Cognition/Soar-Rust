@@ -149,11 +149,15 @@ pub struct RlData {
     pub rho: f64,
     pub gap_age: u32,
     pub hrl_age: u32,
+    /// A reward since the last update was real (`conf_reward_is_real`; none: no reward), and
+    /// whether the last one was.
+    pub real: Option<bool>,
+    pub was_real: bool,
 }
 
 impl RlData {
     pub fn new(link: Sym) -> RlData {
-        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0 }
+        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false }
     }
     fn trace_ix(&self, p: u32) -> Result<usize, usize> {
         self.traces.binary_search_by_key(&p, |t| t.0)
@@ -204,6 +208,7 @@ impl Kernel {
                 d.traces.clear();
                 d.previous_q = 0.0;
                 d.reward = 0.0;
+                d.real = None;
                 d.rho = 1.0;
                 d.gap_age = 0;
                 d.hrl_age = 0;
@@ -294,9 +299,12 @@ impl Kernel {
         let mut reward = 0.0;
         let gamma = self.rl.p.discount_rate;
         if s != NIL {
+            // (which kind of evidence a substate's reward is)
+            let trace = self.conf_on() && goal != self.top_goal;
+            let mut real: Option<bool> = None;
             let mut w = self.slots.get(s).wmes.first;
             while w != NIL {
-                let x = self.wmes.get(w);
+                let x = self.wmes.get(w).clone();
                 if self.is_id(x.val) {
                     let t = self.find_slot(x.val, self.pre.value);
                     if t != NIL {
@@ -305,6 +313,9 @@ impl Kernel {
                             let v = self.wmes.get(y).val;
                             if matches!(self.syms.sym(v), SSym::Int(_) | SSym::Float(_)) {
                                 reward += self.sym_number(v);
+                                if trace && real != Some(true) {
+                                    real = Some(self.conf_reward_is_real(&[y, w]));
+                                }
                             }
                             y = self.wmes.get(y).slink.next;
                         }
@@ -319,6 +330,9 @@ impl Kernel {
                 age += d.gap_age;
             }
             d.reward += reward * gamma.powf(age as f64);
+            if real.is_some() {
+                d.real = Some(d.real == Some(true) || real == Some(true));
+            }
         }
         self.rl.stats.total_reward = reward;
         self.rl.stats.global_reward += reward;
@@ -476,7 +490,11 @@ impl Kernel {
                 }
             }
             let delta_t = (d.reward + discount * op_value) - (sum_old_ecr + sum_old_efr);
-            let conf = self.conf_on().then_some(discount * discount * self.conf.next_se2);
+            let conf = self.conf_on().then_some((discount * discount * self.conf.next_se2.0, discount * discount * self.conf.next_se2.1));
+            // (a step without a reward is of the same kind as the last one with one)
+            let real = goal == self.top_goal || d.real.unwrap_or(d.was_real);
+            d.was_real = real;
+            d.real = None;
             let mut dot_w_e = 0.0;
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;
@@ -503,17 +521,23 @@ impl Kernel {
                 let delta_efr = if update_efr { adjusted_alpha * e * ((discount * op_value) - sum_old_efr) } else { 0.0 };
                 let new_ecr = old_ecr + delta_ecr;
                 let new_efr = old_efr + delta_efr;
-                let new_combined = new_ecr + new_efr;
                 let new_gql = old_gql + eta * (delta_ecr + delta_efr);
                 r.update_count += 1.0;
-                // (evidence that came with the rule is kept up even with confidence off)
-                if let Some(next) = conf.or((r.conf.n > 0.0).then_some(0.0)) {
-                    r.conf.update(adjusted_alpha * e, delta_t, next);
-                }
                 r.ecr = new_ecr;
                 r.efr = new_efr;
                 r.gql = new_gql;
+                // (evidence that came with the rule is kept up even with confidence off)
+                if let Some(next) = conf.or((r.conf.n() > 0.0).then_some((0.0, 0.0))) {
+                    // (each kind of evidence is averaged by its own count)
+                    let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
+                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
+                    if let (Some(v), true) = (self.conf_update_rule(p, real, a * e, delta_t, old_ecr + old_efr, next), conf.is_some()) {
+                        self.prods[p as usize].rl.efr = v - new_ecr;
+                    }
+                }
                 if tracing {
+                    let new_efr = self.prods[p as usize].rl.efr;
+                    let new_combined = new_ecr + new_efr;
                     let line = format!(
                         "RL update {} {} {} {} -> {} {} {}",
                         self.prods[p as usize].name,
@@ -584,7 +608,7 @@ impl Kernel {
             let goal = self.slots.get(s).id;
             self.conf_set_next(s, cand);
             self.rl_perform_update(v, c, goal, true);
-            self.conf.next_se2 = 0.0;
+            self.conf.next_se2 = (0.0, 0.0);
         }
     }
 

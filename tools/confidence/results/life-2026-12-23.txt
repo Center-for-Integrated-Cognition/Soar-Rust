@@ -1,0 +1,28 @@
+regret per trial (and in the last tenth of the phase); simulated trials per trial
+agent                             known                  wrong                  again                  changed                life: regret  sims  decisions  worst
+Soar, unified                     0.003 (0.003)   11.90    0.049 (0.015)    2.61    0.013 (0.011)    0.00    0.187 (0.169)    0.00          727    31614    81310    0.013  (sims per trial at the end of known: 4.22)
+Soar, kinds not told apart        0.002 (0.002)    8.05    0.212 (0.206)    7.05    0.002 (0.003)    0.42    0.200 (0.186)    0.77         1242    39971    98018    0.164  (sims per trial at the end of known: 0.42)
+Soar as 9.6.6                     0.050 (0.030)    0.06    0.047 (0.027)    0.04    0.027 (0.021)    0.00    0.191 (0.181)    0.00          841      220    18441    0.050  (sims per trial at the end of known: 0.00)
+Q-learning                        0.210 (0.203)    0.00    0.213 (0.202)    0.00    0.201 (0.192)    0.00    0.210 (0.207)    0.00         1891        0        -    0.210  (sims per trial at the end of known: 0.00)
+Q-learning, network               0.116 (0.089)    0.00    0.143 (0.102)    0.00    0.096 (0.093)    0.00    0.187 (0.159)    0.00         1318        0        -    0.116  (sims per trial at the end of known: 0.00)
+Dyna                              0.192 (0.169)   10.00    0.218 (0.218)   10.00    0.153 (0.154)   10.00    0.215 (0.213)   10.00         1833    90000        -    0.191  (sims per trial at the end of known: 10.00)
+Dyna, network                     0.059 (0.038)   10.00    0.191 (0.196)   10.00    0.041 (0.044)   10.00    0.201 (0.198)   10.00         1336    90000        -    0.144  (sims per trial at the end of known: 10.00)
+plan every time                   0.009 (0.008)   90.00    0.237 (0.235)   90.00    0.009 (0.009)   90.00    0.221 (0.223)   90.00         1397   810000        -    0.189  (sims per trial at the end of known: 90.00)
+plan if uncertain                 0.006 (0.005)  112.08    0.236 (0.234)  105.52    0.005 (0.005)   91.84    0.219 (0.220)   73.71         1381   853685        -    0.189  (sims per trial at the end of known: 101.49)
+Q-learning, told features         0.060 (0.032)    0.00    0.051 (0.029)    0.00    0.030 (0.030)    0.00    0.189 (0.174)    0.00          872        0        -    0.059  (sims per trial at the end of known: 0.00)
+plan if uncertain, told features  0.000 (0.000)    8.13    0.211 (0.195)    7.17    0.000 (0.000)    0.36    0.205 (0.199)    0.69         1246    40177        -    0.163  (sims per trial at the end of known: 0.41)
+
+WRONG=features (10 seeds)
+regret per trial (and in the last tenth of the phase); simulated trials per trial
+agent                             known                  wrong                  again                  changed                life: regret  sims  decisions  worst
+Soar, unified                     0.003 (0.003)   10.36    0.150 (0.135)    2.69    0.012 (0.013)    0.00    0.198 (0.186)    0.00         1064    28774    75622    0.012  (sims per trial at the end of known: 4.26)
+Soar, kinds not told apart        0.002 (0.001)    8.16    0.223 (0.220)    7.04    0.002 (0.001)    0.33    0.211 (0.203)    0.66         1307    39761    97597    0.084  (sims per trial at the end of known: 0.32)
+Soar as 9.6.6                     0.051 (0.027)    0.05    0.148 (0.141)    0.04    0.028 (0.021)    0.00    0.201 (0.193)    0.00         1177      224    18449    0.051  (sims per trial at the end of known: 0.00)
+Q-learning                        0.212 (0.205)    0.00    0.212 (0.205)    0.00    0.203 (0.195)    0.00    0.215 (0.217)    0.00         1908        0        -    0.212  (sims per trial at the end of known: 0.00)
+Q-learning, network               0.122 (0.089)    0.00    0.139 (0.100)    0.00    0.100 (0.091)    0.00    0.195 (0.164)    0.00         1346        0        -    0.121  (sims per trial at the end of known: 0.00)
+Dyna                              0.196 (0.173)   10.00    0.215 (0.214)   10.00    0.156 (0.159)   10.00    0.222 (0.223)   10.00         1859    90000        -    0.196  (sims per trial at the end of known: 10.00)
+Dyna, network                     0.060 (0.039)   10.00    0.194 (0.201)   10.00    0.042 (0.051)   10.00    0.209 (0.212)   10.00         1372    90000        -    0.060  (sims per trial at the end of known: 10.00)
+plan every time                   0.008 (0.009)   90.00    0.227 (0.220)   90.00    0.008 (0.008)   90.00    0.230 (0.231)   90.00         1396   810000        -    0.088  (sims per trial at the end of known: 90.00)
+plan if uncertain                 0.006 (0.005)  110.72    0.229 (0.231)  107.85    0.005 (0.005)   92.67    0.230 (0.238)   72.54         1396   855276        -    0.090  (sims per trial at the end of known: 102.51)
+Q-learning, told features         0.058 (0.028)    0.00    0.141 (0.121)    0.00    0.029 (0.026)    0.00    0.197 (0.182)    0.00         1160        0        -    0.058  (sims per trial at the end of known: 0.00)
+plan if uncertain, told features  0.000 (0.000)    8.12    0.223 (0.217)    6.91    0.000 (0.000)    0.35    0.214 (0.202)    0.61         1310    39158        -    0.083  (sims per trial at the end of known: 0.57)

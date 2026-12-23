@@ -80,3 +80,48 @@ fn a_numeric_result_updates_its_chunk() {
     };
     assert!((v("65") - 0.65).abs() < 0.1 && (v("70") - 0.7).abs() < 0.1);
 }
+
+/// The counts (all, simulated) of the RL rule in a substate that is rewarded by `reward`.
+fn counts(reward: &str) -> (f64, f64) {
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "rl --set learning on",
+        "decide confidence impasse on",
+        "sp {top (state <s> ^superstate nil) --> (<s> ^pay 0.5 ^operator <o> +) (<o> ^name wait)}",
+        "sp {top*reward (state <s> ^superstate nil ^pay <p> ^reward-link <r>) --> (<r> ^reward.value <p>)}",
+        "sp {sub*mine (state <s> ^superstate.pay <p>) --> (<s> ^pay <p>)}",
+        "sp {sub*start (state <s> ^superstate.operator) --> (<s> ^n 0)}",
+        "sp {sub*propose (state <s> ^superstate <ss> ^n <n>) --> (<s> ^operator <o> +) (<o> ^name think ^n <n>)}",
+        "sp {sub*apply (state <s> ^superstate <ss> ^operator <o> ^n <n>) (<o> ^name think) --> (<s> ^n <n> - ^n (+ <n> 1))}",
+        "sp {sub*value (state <s> ^superstate <ss> ^operator <o> +) (<o> ^name think) --> (<s> ^operator <o> = 0.0)}",
+        reward,
+    ] {
+        a.execute(c).unwrap();
+    }
+    a.execute("run 20").unwrap();
+    let (p, r) = a.execute("decide confidence rules").unwrap();
+    let t = format!("{p}{r}");
+    let l = t.lines().find(|l| l.starts_with("sub*value ")).unwrap_or_else(|| panic!("{}", t));
+    let n = |k: &str| l.split(k).nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+    (n("updates"), n("simulated"))
+}
+
+#[test]
+fn a_reward_is_real_if_it_comes_from_the_top_states() {
+    // (passed down from the top state's reward-link, through another element)
+    let (n, sim) = counts("sp {sub*reward (state <s> ^superstate.reward-link.reward.value <v> ^reward-link <r>) --> (<s> ^felt <v>) (<r> ^reward.value <v>)}");
+    assert!(n > 0.0 && sim == 0.0, "{} {}", n, sim);
+    // (worked out in the substate from the same facts)
+    let (n, sim) = counts("sp {sub*reward (state <s> ^superstate <ss> ^pay <v> ^reward-link <r>) --> (<r> ^reward.value <v>)}");
+    assert!(n > 0.0 && sim == n, "{} {}", n, sim);
+}
+
+#[test]
+fn both_kinds_of_evidence_are_written() {
+    let a = Agent::new();
+    a.execute("sp {r (state <s> ^superstate nil ^operator <o> +) --> (<s> ^operator <o> = 0.5, 30, 0.04, 0.0333333, 0, 20, 0.6, 0.3)}").unwrap();
+    let (p, r) = a.execute("print r").unwrap();
+    let t = format!("{p}{r}");
+    assert!(t.contains(", 20, 0.6, 0.3)") && t.contains("simulated count, simulated value, real value"), "{}", t);
+}

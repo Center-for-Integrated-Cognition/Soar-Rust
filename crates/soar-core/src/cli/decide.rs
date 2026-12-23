@@ -247,11 +247,10 @@ impl Agent {
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
         const USE: &str = "Syntax: decide confidence [impasse on|off | evidence on|off | margin|z|variance|budget|max-error|agree <value> | rules]";
         if a == ["rules"] {
-            let c = &self.k.conf;
             let mut o = String::new();
-            for p in self.k.prods.iter().filter(|p| p.rl.rule && p.rl.conf.n > 0.0) {
+            for (i, p) in self.k.prods.iter().enumerate().filter(|(_, p)| p.rl.rule && p.rl.conf.n() > 0.0) {
                 let r = &p.rl;
-                o.push_str(&format!("{}  value {}  error {}  updates {}\n", p.name, g6(r.ecr + r.efr), g6(r.conf.se2(c.variance).sqrt()), g6(r.conf.n)));
+                o.push_str(&format!("{}  value {}  error {}  updates {}  simulated {}\n", p.name, g6(r.ecr + r.efr), g6(self.k.conf_se2(i as u32).0.sqrt()), g6(r.conf.n()), g6(r.conf.sim.n)));
             }
             return Ok(o);
         }
@@ -280,9 +279,9 @@ impl Agent {
             return Err(USE.into());
         }
         let c = &self.k.conf;
-        let [made, better, equal, out] = c.stats;
+        let [made, better, equal, out, stuck] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
             g6(c.margin),
             g6(c.z),
@@ -296,6 +295,10 @@ impl Agent {
             better,
             equal,
             out,
+            stuck,
+            c.traced[0],
+            c.traced[1],
+            g6(self.k.conf_bias2().sqrt()),
             c.refused,
             c.picks.stats[0],
             c.picks.stats[1],

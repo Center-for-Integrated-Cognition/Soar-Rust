@@ -27,9 +27,17 @@ pub enum ChunkFilter {
 /// The least step of the carried error.
 const CARRY: f64 = 0.1;
 
-/// The evidence behind an RL rule's value.
+/// An impasse is left once this much of the error is the model's own.
+const STUCK: f64 = 0.8;
+
+/// How many standard errors a rule's real and simulated values must be apart for the model to
+/// be doubted on that rule's own evidence. (It is looked at after every update, so a lower bar
+/// is passed by chance too often.)
+const CLEARLY: f64 = 4.0;
+
+/// One kind of evidence for an RL rule's value: from real rewards, or from simulated ones.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RlConf {
+pub struct Evidence {
     /// Updates seen while tracking was on.
     pub n: f64,
     /// The sum of the squared weights of the updates in the value (1 / effective sample size).
@@ -38,23 +46,20 @@ pub struct RlConf {
     pub var: f64,
     /// Squared error inherited from the values of the operators that followed.
     pub carried: f64,
+    /// The part of `carried` that more simulation would not remove.
+    pub fixed: f64,
+    /// The value by this evidence alone.
+    pub q: f64,
 }
 
-impl RlConf {
-    pub const NONE: RlConf = RlConf { n: 0.0, w2: 1.0, var: 0.0, carried: 0.0 };
+impl Evidence {
+    const NONE: Evidence = Evidence { n: 0.0, w2: 1.0, var: 0.0, carried: 0.0, fixed: 0.0, q: 0.0 };
 
-    /// The squared standard error of the value. `prior` counts as one observation of the
-    /// variance, so a few identical outcomes do not look certain.
-    pub fn se2(&self, prior: f64) -> f64 {
-        if self.n == 0.0 {
-            return f64::INFINITY;
-        }
-        (self.var * (self.n - 1.0) + prior) / self.n * self.w2 + self.carried
-    }
-
-    /// One update with step `a`, temporal-difference error `delta`, and next value error
-    /// `next` (already discounted).
-    pub fn update(&mut self, a: f64, delta: f64, next: f64) {
+    /// One update towards `target` with step `a`; `next` is the next value's squared error and
+    /// the part of it that is fixed (already discounted).
+    fn update(&mut self, a: f64, target: f64, next: (f64, f64)) {
+        let delta = target - self.q;
+        self.q += a * delta;
         let a = a.clamp(0.0, 1.0);
         if a == 0.0 {
             return;
@@ -65,7 +70,123 @@ impl RlConf {
         self.n += 1.0;
         self.w2 = (1.0 - a) * (1.0 - a) * self.w2 + a * a;
         // (the followers' errors as they are now, not as they were at first)
-        self.carried += a.max(CARRY) * (next - self.carried);
+        self.carried += a.max(CARRY) * (next.0 - self.carried);
+        self.fixed += a.max(CARRY) * (next.1 - self.fixed);
+    }
+}
+
+/// The evidence behind an RL rule's value. Real and simulated experience are kept apart, so
+/// that where they disagree the real one can win.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RlConf {
+    pub real: Evidence,
+    pub sim: Evidence,
+    /// What this rule says about the model's error (`Confidence::bias`): weight, and weighted
+    /// squared error.
+    pub said: (f64, f64),
+}
+
+impl RlConf {
+    pub const NONE: RlConf = RlConf { real: Evidence::NONE, sim: Evidence::NONE, said: (0.0, 0.0) };
+
+    pub fn n(&self) -> f64 {
+        self.real.n + self.sim.n
+    }
+
+    pub fn mixed(&self) -> bool {
+        self.real.n > 0.0 && self.sim.n > 0.0
+    }
+
+    fn kind(&mut self, real: bool) -> &mut Evidence {
+        if real { &mut self.real } else { &mut self.sim }
+    }
+
+    /// The variance of an outcome, over both kinds.
+    pub fn var(&self) -> f64 {
+        if self.n() == 0.0 { 0.0 } else { (self.real.var * self.real.n + self.sim.var * self.sim.n) / self.n() }
+    }
+
+    /// The squared standard errors of the two values, without what they inherit. The variance
+    /// of an outcome is taken to be the same for both (a few lucky real outcomes would
+    /// otherwise look more certain than many simulated ones), and `prior` counts as one
+    /// observation of it, so a few identical outcomes do not look certain.
+    fn own(&self, prior: f64) -> (f64, f64) {
+        let v = (self.var() * (self.n() - 1.0) + prior) / self.n();
+        let e = |k: &Evidence| if k.n == 0.0 { f64::INFINITY } else { v * k.w2 };
+        (e(&self.real), e(&self.sim))
+    }
+
+    /// The model's squared error for this rule: `bias2` as over all rules, or more where its
+    /// simulated and real values clearly differ.
+    fn bias2(&self, prior: f64, bias2: f64) -> f64 {
+        if self.real.n < 2.0 || self.sim.n < 2.0 {
+            return bias2;
+        }
+        let d2 = (self.real.q - self.sim.q).powi(2);
+        let (r, m) = self.own(prior);
+        let s2 = r + m + self.loose();
+        if d2 > CLEARLY * CLEARLY * s2 { bias2.max(d2 - s2) } else { bias2 }
+    }
+
+    fn loose(&self) -> f64 {
+        (self.real.carried - self.real.fixed + self.sim.carried - self.sim.fixed).max(0.0)
+    }
+
+    /// The share of the real value in the combined one (weights by precision, where the
+    /// simulated value's error includes the model's).
+    fn share(&self, prior: f64, bias2: f64) -> f64 {
+        if self.sim.n == 0.0 {
+            return 1.0;
+        }
+        if self.real.n == 0.0 {
+            return 0.0;
+        }
+        let (r, m) = self.own(prior);
+        let m = m + self.bias2(prior, bias2);
+        if r + m == 0.0 { 0.5 } else { m / (r + m) }
+    }
+
+    /// The combined value.
+    fn value(&self, prior: f64, bias2: f64) -> f64 {
+        let w = self.share(prior, bias2);
+        w * self.real.q + (1.0 - w) * self.sim.q
+    }
+
+    /// The squared standard error of the value, and what would be left of it after endless
+    /// simulation.
+    pub fn se2(&self, prior: f64, bias2: f64) -> (f64, f64) {
+        if self.n() == 0.0 {
+            return (f64::INFINITY, 0.0);
+        }
+        let b = self.bias2(prior, bias2);
+        let both = |r: f64, m: f64| match (r, m) {
+            (f64::INFINITY, m) => m,
+            (r, f64::INFINITY) => r,
+            (r, m) if r + m == 0.0 => 0.0,
+            (r, m) => r * m / (r + m),
+        };
+        let w = self.share(prior, bias2);
+        let (r, m) = self.own(prior);
+        (
+            both(r, m + b) + w * self.real.carried + (1.0 - w) * self.sim.carried,
+            both(r, b) + w * self.real.fixed + (1.0 - w) * self.sim.fixed,
+        )
+    }
+
+    /// One update, from a real or a simulated reward: step `a`, temporal-difference error
+    /// `delta` of the value `old`, and the next value's error.
+    pub fn update(&mut self, real: bool, a: f64, delta: f64, old: f64, next: (f64, f64)) {
+        let e = self.kind(real);
+        if e.n == 0.0 {
+            e.q = old;
+        }
+        e.update(a, old + delta, next);
+    }
+
+    /// The sum of the squared weights over both kinds (their effective sample sizes add up).
+    fn w2(&self) -> f64 {
+        let s = |e: &Evidence| if e.n == 0.0 { 0.0 } else { 1.0 / e.w2 };
+        1.0 / (s(&self.real) + s(&self.sim))
     }
 }
 
@@ -94,8 +215,15 @@ pub struct Confidence {
     pub sym: Sym,
     /// Decision cycles spent in the current uncertain impasse.
     pub age: u32,
-    /// The squared error of the value the next RL update bootstraps from.
-    pub next_se2: f64,
+    /// The squared error of the value the next RL update bootstraps from, and the fixed part.
+    pub next_se2: (f64, f64),
+    /// The model's squared error over all RL rules with both real and simulated evidence:
+    /// weights, and weighted squared errors.
+    bias: (f64, f64),
+    /// The unresolved decision is one that more simulation would not settle.
+    stuck: bool,
+    /// Rewards of substates that came from a real one, and that did not.
+    pub traced: [u64; 2],
     /// The error probability of the selection being made (0: it is certain).
     pub err: f64,
     /// The selection being made is among equivalent operators, and what is noted of it.
@@ -106,8 +234,9 @@ pub struct Confidence {
     pub picks: super::pick::Picks,
     /// Uncertain selections the current backtrace reached.
     pub seen: super::fx::FxMap<u64, f64>,
-    /// Impasses made, and how they ended: better, equivalent, out of budget.
-    pub stats: [u64; 4],
+    /// Impasses made, and how they ended: better, equivalent, out of budget, or no use because
+    /// what is left of the error is the model's.
+    pub stats: [u64; 5],
     /// Rules not learned because of an uncertain selection.
     pub refused: u64,
 }
@@ -126,14 +255,17 @@ impl Default for Confidence {
             plain: false,
             sym: NIL,
             age: 0,
-            next_se2: 0.0,
+            next_se2: (0.0, 0.0),
+            bias: (0.0, 0.0),
+            stuck: false,
+            traced: [0; 2],
             err: 0.0,
             equal: false,
             note: None,
             eq: vec![],
             picks: Default::default(),
             seen: Default::default(),
-            stats: [0; 4],
+            stats: [0; 5],
             refused: 0,
         }
     }
@@ -165,8 +297,76 @@ impl Kernel {
         self.conf.impasse || self.conf.filter != ChunkFilter::On
     }
 
+    /// The model's squared error, by the RL rules that have both kinds of evidence. A rule
+    /// counts for more the better its two values are known; differences within the margin do
+    /// not matter. The model is trusted until the evidence is against it (one such rule's
+    /// worth).
+    pub fn conf_bias2(&self) -> f64 {
+        let m = self.conf.margin.max(1e-3);
+        (self.conf.bias.1 / (self.conf.bias.0 + m.powi(-4))).max(0.0)
+    }
+
+    /// The rule's evidence has changed (or, with `gone`, no longer counts).
+    pub fn conf_note_bias(&mut self, prod: u32, gone: bool) {
+        let (prior, m) = (self.conf.variance, self.conf.margin.max(1e-3));
+        let c = &mut self.prods[prod as usize].rl.conf;
+        let mut said = (0.0, 0.0);
+        if !gone && c.real.n >= 2.0 && c.sim.n >= 2.0 {
+            let (r, k) = c.own(prior);
+            let s2 = r + k + c.loose();
+            let w = 1.0 / (s2 + m * m).powi(2);
+            said = (w, w * ((c.real.q - c.sim.q).powi(2) - s2));
+        }
+        let old = std::mem::replace(&mut c.said, said);
+        self.conf.bias.0 = (self.conf.bias.0 + said.0 - old.0).max(0.0);
+        self.conf.bias.1 += said.1 - old.1;
+    }
+
+    /// An RL rule's update as evidence. Returns the rule's value if it has both kinds.
+    pub fn conf_update_rule(&mut self, prod: u32, real: bool, a: f64, delta: f64, old: f64, next: (f64, f64)) -> Option<f64> {
+        self.prods[prod as usize].rl.conf.update(real, a, delta, old, next);
+        if !self.prods[prod as usize].rl.conf.mixed() {
+            return None;
+        }
+        self.conf_note_bias(prod, false);
+        Some(self.prods[prod as usize].rl.conf.value(self.conf.variance, self.conf_bias2()))
+    }
+
+    /// The squared standard error of the rule's value, and the part simulation cannot remove.
+    pub fn conf_se2(&self, prod: u32) -> (f64, f64) {
+        self.prods[prod as usize].rl.conf.se2(self.conf.variance, self.conf_bias2())
+    }
+
+    /// The reward (these elements) on a substate's reward-link is real if it was made from a reward on the
+    /// top state's reward-link; anything else is the agent's own (a simulation's, for one).
+    pub fn conf_reward_is_real(&mut self, ws: &[u32]) -> bool {
+        let Some(top) = self.idd(self.top_goal).rl.as_ref().map(|d| d.link) else { return false };
+        self.ebc_backtrace_number += 1;
+        let bt = self.ebc_backtrace_number;
+        let mut left: Vec<u32> = ws.iter().map(|&w| self.wmes.get(w).pref).collect();
+        while let Some(p) = left.pop() {
+            let i = if p == NIL { NIL } else { self.prefs.get(p).inst };
+            if i == NIL || self.insts.get(i).freed || self.insts.get(i).backtrace_number == bt {
+                continue;
+            }
+            self.insts.get_mut(i).backtrace_number = bt;
+            for c in self.insts.get(i).conds.iter().filter(|c| c.kind == 0) {
+                if c.id == top && c.attr == self.pre.reward {
+                    self.conf.traced[0] += 1;
+                    return true;
+                }
+                if c.level > TOP_GOAL_LEVEL {
+                    left.push(c.trace);
+                }
+            }
+        }
+        self.conf.traced[1] += 1;
+        false
+    }
+
     /// The evidence written after an RL rule's value: count, variance, the sum of the squared
-    /// weights (1/count unless given) and the inherited error.
+    /// weights (1/count unless given), the inherited error, the simulated part of the count, and
+    /// if there are both kinds the simulated and the real value.
     pub fn conf_from_text(&mut self, p: &crate::syntax::Production, pi: u32) {
         let e = crate::parse::with_prod_meta(&p.name, |m| m.evidence.clone());
         let Some(&n) = e.first() else { return };
@@ -175,30 +375,42 @@ impl Kernel {
         r.update_count = n;
         r.conf = RlConf::NONE;
         if n > 0.0 {
-            let var = e.get(1).copied().unwrap_or(self.conf.variance);
-            r.conf = RlConf { n, var, w2: e.get(2).copied().unwrap_or(1.0 / n), carried: e.get(3).copied().unwrap_or(0.0) };
+            let v = r.ecr + r.efr;
+            let at = |i: usize, or: f64| e.get(i).copied().unwrap_or(or);
+            let (var, w2, carried) = (at(1, self.conf.variance), at(2, 1.0 / n), at(3, 0.0));
+            let sim = at(4, 0.0).min(n);
+            let part = |k: f64, q: f64| if k > 0.0 { Evidence { n: k, var, w2: (w2 * n / k).min(1.0), carried, fixed: 0.0, q } } else { Evidence::NONE };
+            r.conf.sim = part(sim, at(5, v));
+            r.conf.real = part(n - sim, at(6, v));
+            self.conf_note_bias(pi, false);
         }
     }
 
     /// The evidence as it is written after the value, if there is any: the numbers, and what
     /// they are.
-    pub fn conf_text(&self, prod: u32) -> Option<(String, &'static str)> {
+    pub fn conf_text(&self, prod: u32) -> Option<(String, String)> {
         let c = &self.prods[prod as usize].rl.conf;
-        if self.conf.plain || c.n == 0.0 {
+        if self.conf.plain || c.n() == 0.0 {
             return None;
         }
+        let w = c.share(self.conf.variance, self.conf_bias2());
+        let carried = w * c.real.carried + (1.0 - w) * c.sim.carried;
+        let mut v = vec![("count", c.n()), ("variance", c.var()), ("weight", c.w2()), ("inherited error", carried), ("simulated count", c.sim.n), ("simulated value", c.sim.q), ("real value", c.real.q)];
+        // (the last ones only when they are not what they would be taken to be)
+        v.truncate(if c.mixed() {
+            7
+        } else if c.sim.n > 0.0 {
+            5
+        } else if carried > 1e-9 {
+            4
+        } else if (c.w2() * c.n() - 1.0).abs() > 1e-6 {
+            3
+        } else {
+            2
+        });
         let f = crate::cli::decide::g6;
-        let mut o = format!(", {}, {}", f(c.n), f(c.var));
-        let mut what = "value, count, variance";
-        // (the last two only when they are not what they would be taken to be)
-        if c.carried > 1e-9 {
-            o.push_str(&format!(", {}, {}", f(c.w2), f(c.carried)));
-            what = "value, count, variance, weight, inherited error";
-        } else if (c.w2 * c.n - 1.0).abs() > 1e-6 {
-            o.push_str(&format!(", {}", f(c.w2)));
-            what = "value, count, variance, weight";
-        }
-        Some((o, what))
+        let o = v.iter().map(|x| format!(", {}", f(x.1))).collect();
+        Some((o, format!("value, {}", v.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))))
     }
 
     /// Selection knowledge is collected (`chunk add-osk`, which confident chunks need).
@@ -207,13 +419,14 @@ impl Kernel {
         self.add_osk || self.conf.filter == ChunkFilter::Confident
     }
 
-    /// A candidate's value and its squared standard error. A numeric preference that is not
+    /// A candidate's value, its squared standard error, and the part of that which simulation
+    /// cannot remove. A numeric preference that is not
     /// from an RL rule is exact; a candidate with no numeric preference is unknown.
-    pub fn conf_value(&mut self, s: u32, cand: u32) -> (f64, f64) {
+    pub fn conf_value(&mut self, s: u32, cand: u32) -> (f64, (f64, f64)) {
         let cv = self.prefs.get(cand).value;
         // (with learning off an RL rule's value is not an estimate: nothing will change it)
         let learning = self.rl_on();
-        let (mut n, mut se2) = (0u32, 0.0);
+        let (mut n, mut se2) = (0u32, (0.0, 0.0));
         let mut p = self.slots.get(s).prefs[NUMERIC_INDIFFERENT as usize].first;
         while p != NIL {
             let x = self.prefs.get(p);
@@ -222,16 +435,18 @@ impl Kernel {
                 if learning && x.inst != NIL {
                     let pr = self.insts.get(x.inst).prod;
                     if pr != NIL && self.prods[pr as usize].rl.rule {
-                        se2 += self.prods[pr as usize].rl.conf.se2(self.conf.variance);
+                        let e = self.conf_se2(pr);
+                        se2 = (se2.0 + e.0, se2.1 + e.1);
                     }
                 }
             }
             p = x.tlink.next;
         }
         if n == 0 {
-            se2 = f64::INFINITY;
+            se2.0 = f64::INFINITY;
         } else if self.explore.avg {
-            se2 /= (n * n) as f64;
+            let k = (n * n) as f64;
+            se2 = (se2.0 / k, se2.1 / k);
         }
         (self.candidate_value(s, cand), se2)
     }
@@ -248,11 +463,14 @@ impl Kernel {
         let top = v.iter().copied().reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap();
         self.conf.eq.clear();
         self.conf.eq.push(top.0);
-        let (mut err, mut equal) = (0.0, false);
+        let (mut err, mut equal, mut open) = (0.0, false, false);
+        self.conf.stuck = true;
         for x in v.iter().filter(|x| x.0 != top.0) {
             let d = top.1 - x.1;
-            let se = (top.2 + x.2).sqrt();
+            let (e, fixed) = (top.2 .0 + x.2 .0, top.2 .1 + x.2 .1);
+            let se = e.sqrt();
             if se == f64::INFINITY {
+                self.conf.stuck = false;
                 return Standing::Unresolved;
             }
             if d - self.conf.z * se > 0.0 {
@@ -261,8 +479,12 @@ impl Kernel {
                 equal = true;
                 self.conf.eq.push(x.0);
             } else {
-                return Standing::Unresolved;
+                open = true;
+                self.conf.stuck &= fixed >= STUCK * e;
             }
+        }
+        if open {
+            return Standing::Unresolved;
         }
         if equal { Standing::Equivalent } else { Standing::Better(top.0, err) }
     }
@@ -310,7 +532,7 @@ impl Kernel {
             }
         }
         let st = self.conf_assess(s, candidates);
-        if may && st == Standing::Unresolved {
+        if may && st == Standing::Unresolved && !self.conf.stuck {
             if !there && self.conf.budget > 0 {
                 self.conf.age = 0;
                 self.conf.stats[0] += 1;
@@ -325,6 +547,7 @@ impl Kernel {
             self.conf.stats[match st {
                 Standing::Better(..) => 1,
                 Standing::Equivalent => 2,
+                Standing::Unresolved if self.conf.stuck => 4,
                 Standing::Unresolved => 3,
             }] += 1;
         }
@@ -362,7 +585,7 @@ impl Kernel {
         self.conf_set_next(s, best);
         let (v, r) = (self.prefs.get(best).numeric_value, self.prefs.get(best).rl_contribution);
         self.rl_perform_update(v, r, goal, true);
-        self.conf.next_se2 = 0.0;
+        self.conf.next_se2 = (0.0, 0.0);
         self.rl_clear_refs(goal);
     }
 
@@ -372,7 +595,8 @@ impl Kernel {
             let e = self.conf_value(s, cand).1;
             // (an operator without numeric preferences ends the sequence with value 0)
             let known = self.prefs.get(cand).rl_contribution;
-            self.conf.next_se2 = if known { e.min(self.conf.variance) } else { 0.0 };
+            let m = self.conf.variance;
+            self.conf.next_se2 = if known { (e.0.min(m), e.1.min(m)) } else { (0.0, 0.0) };
         }
     }
 
@@ -440,10 +664,10 @@ mod tests {
         for i in 0..1000 {
             let r = if i % 2 == 0 { 1.0 } else { 0.0 };
             let a = 1.0 / (i as f64 + 1.0);
-            c.update(a, r - q, 0.0);
+            c.update(true, a, r - q, q, (0.0, 0.0));
             q += a * (r - q);
         }
-        let se2 = c.se2(1.0);
+        let se2 = c.se2(1.0, 0.0).0;
         assert!((se2 - 0.25 / 1000.0).abs() < 0.02 * 0.25 / 1000.0, "{}", se2);
     }
 
@@ -451,9 +675,27 @@ mod tests {
     fn constant_rate_stops_gaining_certainty() {
         let mut c = RlConf::NONE;
         for _ in 0..1000 {
-            c.update(0.3, 1.0, 0.0);
+            c.update(true, 0.3, 1.0, 0.0, (0.0, 0.0));
         }
-        assert!((1.0 / c.w2 - (2.0 - 0.3) / 0.3).abs() < 1e-9);
+        assert!((1.0 / c.w2() - (2.0 - 0.3) / 0.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn real_evidence_wins_over_a_wrong_model() {
+        let mut c = RlConf::NONE;
+        for i in 0..1000 {
+            c.update(false, 1.0 / (i as f64 + 1.0), 1.0 - c.sim.q, c.sim.q, (0.0, 0.0));
+        }
+        assert!((c.value(1.0, 0.0) - 1.0).abs() < 1e-9);
+        for i in 0..20 {
+            let v = c.value(1.0, 0.0);
+            c.update(true, 1.0 / (i as f64 + 1.0), -v, v, (0.0, 0.0));
+        }
+        assert!(c.value(1.0, 0.0) < 0.1, "{}", c.value(1.0, 0.0));
+        // (with a model known to be off by 0.5, more simulation is no use)
+        c.real = Evidence::NONE;
+        let (e, fixed) = c.se2(1.0, 0.25);
+        assert!(fixed / e > 0.99);
     }
 
     #[test]

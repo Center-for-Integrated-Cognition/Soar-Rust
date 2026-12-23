@@ -10,6 +10,21 @@ RL decisions".
 variance of its temporal-difference error, its effective sample size, and the error inherited
 from the values that followed. Together they give the value a standard error.
 
+**Real and simulated.** The evidence is kept in two parts, each with its own average. An update is
+real if it is made in the top state, or if the reward on a substate's reward-link was made from a
+reward on the top state's reward-link (found by backtracing it). So a substate that passes the top
+state's reward down, as in means-ends analysis, learns from real experience, and a lookahead that
+rewards its own copy of the state from simulated experience. A step without a reward is of the kind
+of the last one with a reward in that state (simulated if there was none). A numeric preference
+returned from a substate is simulated.
+
+A rule's value is the mean of its two averages, weighted by precision. The simulated one also bears
+the *model's error*, which is estimated from all RL rules that have both kinds. It is taken to be 0
+until the evidence is against that. Where one rule's two averages are more than 4 standard errors
+apart, that difference is used for that rule. Once 80% of an unresolved comparison's error is the
+model's, more simulation cannot settle it: no uncertain impasse is made, and the exploration policy
+picks, so that real experience can.
+
 **Three outcomes.** When a decision comes down to numeric preferences, the best operator is
 compared with each other one. It is *better* (the interval around the difference excludes 0),
 *equivalent* (the interval lies inside the margin) or *unresolved*.
@@ -70,11 +85,21 @@ that was confidently better also tests what the losing operators' values depende
 # value, count, variance
 ```
 
-The positions are fixed, and new fields go at the end. A fourth number is the sum of the squared
-update weights (1/count if left out) and a fifth the inherited squared error (0 if left out); they
-are printed only when they differ from that. A variance left out is the assumed one
-(`decide confidence variance`). RL's update count starts from the count. Only an RL rule can have
-these numbers.
+The positions are fixed, and new fields go at the end:
+
+| Position | Meaning | If left out |
+|---|---|---|
+| 1 | value | |
+| 2 | count | |
+| 3 | variance | the assumed one (`decide confidence variance`) |
+| 4 | sum of the squared update weights | 1/count |
+| 5 | inherited squared error | 0 |
+| 6 | the simulated part of the count | 0: all real |
+| 7, 8 | value by simulated, and by real experience | the value |
+
+Trailing fields are printed only when they say something, so a rule with real experience alone
+has three numbers, one with simulated experience six, and one with both eight. RL's update count
+starts from the count. Only an RL rule can have these numbers.
 
 By the parser before this change, which mirrors it, Soar 9.6.6 loads such a rule without an error but
 misreads it, as proposals of the operators `12`
@@ -101,17 +126,21 @@ up against the best operator, from an exact solution. Averages of 5 seeds:
 | | 10 simulations at every decision | 0.0119 | 76,403 | 432,208 |
 | | 200 once per situation | 0.0137 | 55,681 | 324,965 |
 | | 1,000 once per situation | 0.0079 | 278,201 | 1,551,018 |
-| | **uncertain impasse** | **0.0050** | 79,609 | 451,071 |
+| | **uncertain impasse** | **0.0055** | 88,983 | 501,883 |
 | Dice (1,000) | RL only, best of 3 settings | 0.1797 | 0 | 4,261 |
 | | 10 at every decision | 0.0106 | 38,649 | 241,305 |
 | | 200 once per situation | 0.0269 | 5,361 | 35,207 |
 | | 1,000 once per situation | 0.0128 | 26,201 | 151,419 |
-| | **uncertain impasse** | **0.0057** | 6,256 | 41,032 |
+| | **uncertain impasse** | 0.0112 | 7,568 | 48,311 |
 | Maze (500) | RL only, best of 3 settings | 0.1159 | 0 | 5,128 |
 | | 10 at every decision | **0.0008** | 33,055 | 305,570 |
 | | 200 once per situation | 0.0423 | 1,761 | 21,153 |
 | | 1,000 once per situation | 0.0382 | 8,601 | 82,946 |
-| | **uncertain impasse** | 0.0086 | 1,850 | 21,490 |
+| | **uncertain impasse** | 0.0090 | 4,399 | 44,985 |
+
+(The rows for the uncertain impasse are from 2026-12-23, with real and simulated evidence apart. Before,
+they were 0.0050, 0.0057 and 0.0086. Over 20 seeds dice and maze are the same as before: 0.0110 and
+0.0164, for 0.0111 and 0.0174. The maze takes over twice the simulations. The figure is from before.)
 
 ![Simulations and regret over the agent's life](images/confidence.png)
 
@@ -162,13 +191,66 @@ picks at 0.4).
   (off: 3,000), with both doors still in use.
 - `imagine` (a noisy model gives numeric preferences; the uncertain impasse is on for confident
   only): regret per trial 0.0127 with on, 0.0670 with off, 0 with confident, in 2,013, 7,981 and
-  2,282 decisions. Most of the regret with on is its exploration, not its chunks.
+  2,454 decisions. Most of the regret with on is its exploration, not its chunks.
+
+## What would set it apart
+
+Most parts exist in RL one at a time: arbitration between planning and habit by uncertainty (Daw,
+Niv and Dayan 2005), learning when to plan (Labiosa and Hanna 2026, which moves to reactive control
+as its policy improves), holding back a poor model (selective Dyna-style planning, Abbas et al.
+2020), one setting for many tasks (the CHS benchmark, arXiv 2407.18840). A task that tests one
+part has a specialist that does as well. What sets this apart should show in one life with problems
+that call for different parts, with no switch and no signal in between, and where reasoning can be
+composed into rules that hold for more than the situation it was done in.
+
+Metrics, all over the whole life and with one setting: regret; the amount of thinking; the *worst
+phase*, the most an agent gives up per trial against the best agent of that phase; thinking left
+once a kind of problem is familiar; and what a person had to supply.
+
+`tools/confidence/life.py` is a first such task: 9,000 trials, each with an item of six features
+(4,096 items) and three tools. Whether a tool works depends on two of the features, a different
+pair for each tool. Every agent has the same simulator. Regret per trial, 20 seeds (last tenth of
+the phase in parentheses):
+
+| Agent | Known: right model | Wrong model | Known again | World changed | Simulations | Worst phase |
+|---|---|---|---|---|---|---|
+| **Soar, unified** | 0.003 | 0.049 (0.015) | 0.013 | 0.187 (0.169) | 31,614 | **0.013** |
+| Soar, experience not told apart | 0.002 | 0.212 (0.206) | 0.002 | 0.200 (0.186) | 39,971 | 0.164 |
+| Soar as 9.6.6 (run in Soar-Rust) | 0.050 | 0.047 (0.027) | 0.027 | 0.191 (0.181) | 220 | 0.050 |
+| Q-learning, table | 0.210 | 0.213 (0.202) | 0.201 | 0.210 (0.207) | 0 | 0.210 |
+| Q-learning, network | 0.116 | 0.143 (0.102) | 0.096 | 0.187 (0.159) | 0 | 0.116 |
+| Dyna, table | 0.192 | 0.218 (0.218) | 0.153 | 0.215 (0.213) | 90,000 | 0.191 |
+| Dyna, network | 0.059 | 0.191 (0.196) | 0.041 | 0.201 (0.198) | 90,000 | 0.144 |
+| Plan every time | 0.009 | 0.237 (0.235) | 0.009 | 0.221 (0.223) | 810,000 | 0.189 |
+| Plan if uncertain, table | 0.006 | 0.236 (0.234) | 0.005 | 0.219 (0.220) | 853,685 | 0.189 |
+| Q-learning, told the features | 0.060 | 0.051 (0.029) | 0.030 | 0.189 (0.174) | 0 | 0.059 |
+| Plan if uncertain, told the features | 0.000 | 0.211 (0.195) | 0.000 | 0.205 (0.199) | 40,177 | 0.163 |
+
+- Composition does most of the work. The substate's reasoning looks at two features, so the chunk
+  is an RL rule for those two, and experience with one item counts for 256. Nobody says which
+  features matter, but the agent's model is made of rules that can be backtraced, where the other
+  agents have a black box. "Told the features" gives them the same knowledge by hand.
+- Soar 9.6.6's features alone give that too. What the new parts add over them is less regret with a
+  right model (0.003 for 0.050), for many more simulations.
+- If the model is wrong about which features matter, the learned rules have the wrong conditions,
+  and regret in that phase is 0.150 (last tenth 0.135; 10 seeds). There the plain network does as
+  well (0.139, last tenth 0.100).
+- No agent copes with the changed world.
+- The network was not tuned (64 hidden units, step 0.003, replay of 32), and no published
+  implementation was used. The task was made for this comparison.
 
 ## Limits
 
-- **A wrong model gives confident wrong answers.** With simulated cards dealt in the wrong
-  proportions, regret in blackjack is 0.0367 (10 at every decision: 0.0363; 200 once: 0.0454).
-  Simulated and real rewards count the same, so nothing notices the conflict.
+- **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
+  regret in blackjack over 30,000 hands is 0.0271 (last fifth 0.0219, and falling). With both kinds
+  of experience counted the same it stays at 0.0356 (0.0351); 10 simulations at every decision
+  give 0.0320 and 200 once 0.0418. Over the first 5,000 hands there is little difference.
+- The model's error is one number for the whole agent. After a wrong model in one task the agent
+  also trusts a good one less in another (`life`, phase "again").
+- A world that changes after much experience is not noticed: averages with step 1/n hardly move
+  (`life`, phase "changed").
+- What counts as real is where the reward is, not where it comes from. An agent that observes the
+  world and rewards only a substate (as `cues.soar` does) has its experience counted as simulated.
 - What is left of the regret is mostly choices inside the margin or made when the budget ran out.
 - The carried error is a heuristic (it follows the uncertainty Bellman equation, with a floor on
   its step), and errors of several RL rules on one operator are added as if independent.
@@ -194,6 +276,8 @@ picks at 0.4).
   removing chunks whose RL rules shift later. The settings themselves are not saved by `save agent`.
 
 ## Checks
+
+Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze.
 
 With everything off: 984 agents (Soar's UnitTests and PerformanceTests, and this repository's
 test agents), each as is and with chunking and RL on, give the same output as the build before

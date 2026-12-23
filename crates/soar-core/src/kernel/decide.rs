@@ -794,7 +794,7 @@ impl Kernel {
                 let (v, c) = (self.prefs.get(r).numeric_value, self.prefs.get(r).rl_contribution);
                 self.rl_perform_update(v, c, goal, true);
             }
-            self.conf.next_se2 = 0.0;
+            self.conf.next_se2 = (0.0, 0.0);
         }
         r
     }
