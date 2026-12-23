@@ -111,7 +111,7 @@ Score by problem:
 ## Lesions
 
 Each takes one mechanism out of the unified agent and leaves the rest. The numbers are the unified agent's
-score less the lesion's, averaged over the nine problems, one for each seed. Above 0 the mechanism helps.
+score less the lesion's, averaged over the nine problems, one for each seed run (3, or 2 for the last lesions). Above 0 the mechanism helps.
 
 | Taken out | Fresh problems, final kernel | First problems, kernel before the fix |
 |---|---|---|
@@ -120,14 +120,14 @@ score less the lesion's, averaged over the nine problems, one for each seed. Abo
 | Chunking, with an RL template by hand in its place | -0.03, +0.04, -0.01 | -0.14, -0.05, -0.15 |
 | Confident chunking (chunks as in 9.6.6) | not run | -0.15, -0.01, -0.11 |
 | First results as starting values (they count as evidence) | -0.05, +0.05, +0.09 | not run |
-| Values from one-step records | +0.10 | +0.12, +0.11, +0.15 |
-| Real and simulated evidence kept apart | -0.01 | +0.00, +0.01, +0.02 |
-| Stopping when sure (always thinks to the budget) | not run | +0.01, +0.05, -0.00 |
+| Values from one-step records | +0.10, +0.24 | +0.12, +0.11, +0.15 |
+| Real and simulated evidence kept apart | -0.01, -0.03 | +0.00, +0.01, +0.02 |
+| Stopping when sure (always thinks to the budget) | -0.07, +0.07 | +0.01, +0.05, -0.00 |
 | Competing picks | not run | +0.00 |
 
 - **The uncertain impasse** matters most. Without it the agent is about standard Soar with chunking, and no
   better than random play over these 30 episodes.
-- **Stopping when sure** saves simulations at no cost in score: always thinking to the budget takes 87% more of them on the first problems.
+- **Stopping when sure** saves simulations at no cost in score: always thinking to the budget takes 87% more of them on the first problems, and 21% more on the fresh ones.
 - **Values from one-step records** matter in long chains: on the first problems, navigation has 0.41 without
   and 0.86 with.
 - **Chunking** has two answers. Without it this agent has no RL rules at all, and is worse than doing
