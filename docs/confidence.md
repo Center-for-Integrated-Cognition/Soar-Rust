@@ -33,6 +33,14 @@ means are more than 4 standard errors apart, that difference is used for that ru
 model's, more simulation cannot settle it: no uncertain impasse is made, and the exploration policy
 picks, so that real experience can.
 
+**Values from the one-step records.** RL's usual update averages in the next value as it was at the
+time. Along a chain of operators a value then takes many repetitions to arrive, and its standard
+error does not show that it is still on its way. So a rule's value is worked out again at each update
+from its records, by the present values of what follows, and at the end of an episode (or after 100
+operators) this is repeated backwards along the operators that led there. This is done with
+Q-learning, `decay-mode exp`, and one RL rule per operator; otherwise the usual update stays. Soar's
+default policy is Sarsa, so `rl --set learning-policy q-learning` is needed.
+
 **Three outcomes.** When a decision comes down to numeric preferences, the best operator is
 compared with each other one. It is *better* (the interval around the difference excludes 0),
 *equivalent* (the interval lies inside the margin) or *unresolved*.
@@ -134,21 +142,22 @@ up against the best operator, from an exact solution. Averages of 5 seeds:
 | | 10 simulations at every decision | 0.0119 | 76,403 | 432,208 |
 | | 200 once per situation | 0.0137 | 55,681 | 324,965 |
 | | 1,000 once per situation | 0.0079 | 278,201 | 1,551,018 |
-| | **uncertain impasse** | **0.0049** | 82,191 | 465,719 |
+| | **uncertain impasse** | **0.0046** | 76,070 | 430,891 |
 | Dice (1,000) | RL only, best of 3 settings | 0.1797 | 0 | 4,261 |
 | | 10 at every decision | 0.0106 | 38,649 | 241,305 |
 | | 200 once per situation | 0.0269 | 5,361 | 35,207 |
 | | 1,000 once per situation | 0.0128 | 26,201 | 151,419 |
-| | **uncertain impasse** | 0.0111 | 6,934 | 44,706 |
+| | **uncertain impasse** | **0.0037** | 7,453 | 48,470 |
 | Maze (500) | RL only, best of 3 settings | 0.1159 | 0 | 5,128 |
 | | 10 at every decision | **0.0008** | 33,055 | 305,570 |
 | | 200 once per situation | 0.0423 | 1,761 | 21,153 |
 | | 1,000 once per situation | 0.0382 | 8,601 | 82,946 |
-| | **uncertain impasse** | 0.0054 | 2,254 | 25,231 |
+| | **uncertain impasse** | 0.0061 | 1,496 | 18,030 |
 
-(The rows for the uncertain impasse are from 2026-12-23. Before real and simulated evidence were kept
-apart they were 0.0050, 0.0057 and 0.0086. Over 20 seeds: dice 0.0125, for 0.0111 before; maze 0.0162,
-for 0.0174, with 2,285 simulations for 1,771. The figure is from before.)
+(The rows for the uncertain impasse are from 2026-12-23. In the first version, before real and
+simulated evidence were kept apart and values worked out from the one-step records, they were 0.0050,
+0.0057 and 0.0086. Over 20 seeds: dice 0.0053, for 0.0111 then; maze 0.0150, for 0.0174. The figure is
+from then.)
 
 ![Simulations and regret over the agent's life](images/confidence.png)
 
@@ -247,20 +256,35 @@ the phase in parentheses):
 - The network was not tuned (64 hidden units, step 0.003, replay of 32), and no published
   implementation was used. The task was made for this comparison.
 
+## Chains
+
+`tools/confidence/chain.py`: a walk that succeeds 78 times in 100, or 0.6 for sure. The model is
+right, so walking is right. How often the agent walks over 300 episodes, 100 seeds (40 for the
+column "before", the usual update):
+
+| Steps | Before | Now | Simulations, before | Now |
+|---|---|---|---|---|
+| 3 | 100% | 97% | 214 | 93 |
+| 6 | 0% | 99% | 228 | 106 |
+| 12 | 0% | 100% | 337 | 124 |
+| 25 | 0% | 99% | 726 | 174 |
+| 50 | 2% | 100% | 1,893 | 329 |
+
+Eligibility traces (0.95) do not help the usual update: 0% from 6 steps on. The few runs that still
+stay settle by chance: the interval is 2 standard errors wide.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
-  regret in blackjack over 30,000 hands is 0.0255 (last fifth 0.0194). With both kinds of experience
+  regret in blackjack over 30,000 hands is 0.0256 (last fifth 0.0209; 12 seeds, the others 5). With both kinds of experience
   counted the same it stays at 0.0356 (0.0351); 10 simulations at every decision give 0.0320 and 200
   once 0.0418. Over the first 5,000 hands there is little difference.
 - **Small errors that add up.** In `walk`, a walk of six steps falls with chance 0.1 at each step and
   0.04 in the model, so it succeeds 53 times in 100 and not 78. Regret per episode over 100 seeds:
-  0.0064, for 0.0167 when the model was judged by long-run values and 0.0399 with both kinds counted
+  0.0075, for 0.0167 when the model was judged by long-run values and 0.0399 with both kinds counted
   the same. Some runs still end on the wrong choice.
-- **Long chains with little noise.** RL passes values back one step at a time, and the standard error
-  does not know that they are still on their way. If the other choice has a sure reward, the agent can
-  settle on it too early: with 0.6 for sure in place of a 60% chance in `walk`, it stopped after 65
-  simulations with 0.42 for the walk, which its model puts at 0.78. It was right only by luck.
+- **Chains, without the values worked out again** (Sarsa, a constant rate, or several RL rules per
+  operator): the agent can settle on a sure reward before the values of a longer way have come back.
 - The outcomes behind the judgement are not saved with a rule. After loading, its two values stand in
   for them. A rule keeps at most 64 next situations of each kind apart.
 - The model's error is one number for the whole agent. After a wrong model in one task the agent
@@ -295,8 +319,8 @@ the phase in parentheses):
 
 ## Checks
 
-Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze. Judging the
-model by one step makes no difference to the running time that could be measured.
+Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze. Working
+out the values again takes about 15% more time per decision in blackjack, for 10% fewer decisions.
 
 With everything off: 984 agents (Soar's UnitTests and PerformanceTests, and this repository's
 test agents), each as is and with chunking and RL on, give the same output as the build before
