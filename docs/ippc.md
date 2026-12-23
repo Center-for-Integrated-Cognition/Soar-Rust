@@ -127,7 +127,7 @@ score less the lesion's, averaged over the nine problems, one for each seed. Abo
 
 - **The uncertain impasse** matters most. Without it the agent is about standard Soar with chunking, and no
   better than random play over these 30 episodes.
-- **Stopping when sure** saves simulations at no cost in score: always thinking to the budget takes 87% more of them on the first problems, and -40% more on the fresh ones.
+- **Stopping when sure** saves simulations at no cost in score: always thinking to the budget takes 87% more of them on the first problems.
 - **Values from one-step records** matter in long chains: on the first problems, navigation has 0.41 without
   and 0.86 with.
 - **Chunking** has two answers. Without it this agent has no RL rules at all, and is worse than doing
