@@ -1,0 +1,174 @@
+//! `chunk allow-uncertain-operators confident`: what is chunked over a random pick depends on
+//! the result (docs/confidence.md).
+#![cfg(all(feature = "rl", feature = "chunking"))]
+
+use soar_core::embed::Agent;
+
+/// The rules learned after `n` decisions of an agent in tools/confidence/agents.
+fn learned(file: &str, setup: &[&str], n: u32) -> Vec<String> {
+    let a = Agent::new();
+    let path = format!("{}/../../tools/confidence/agents/{}", env!("CARGO_MANIFEST_DIR"), file);
+    for c in ["trace 0", "chunk always", "decide srand 1", &format!("source {}", path)].iter().chain(setup) {
+        a.execute(c).unwrap();
+    }
+    a.execute(&format!("run {}", n)).unwrap();
+    let (p, r) = a.execute("print --chunks -f").unwrap();
+    format!("{p}{r}").split("sp {").skip(1).map(|s| s.to_string()).collect()
+}
+
+const CONFIDENT: &str = "chunk allow-uncertain-operators confident";
+
+fn actions(rules: &[String]) -> Vec<&str> {
+    rules.iter().map(|r| r.split("-->").nth(1).unwrap()).collect()
+}
+
+#[test]
+fn an_operator_application_keeps_only_what_the_pick_does_not_change() {
+    let on = learned("sum.soar", &[], 2000);
+    assert!(actions(&on).iter().any(|a| a.contains("^hand")));
+    let c = learned("sum.soar", &[CONFIDENT], 2000);
+    assert!(actions(&c).iter().any(|a| a.contains("^total")));
+    // (each hand has an operator of its own)
+    let hands: Vec<_> = c.iter().filter(|r| r.contains("^hand left") || r.contains("^hand right")).collect();
+    assert_eq!(hands.len(), 2);
+    assert!(hands.iter().all(|r| r.contains("^choice ")));
+}
+
+#[test]
+fn a_result_by_chance_is_not_learned() {
+    let c = learned("chance.soar", &[CONFIDENT], 3000);
+    assert!(!actions(&c).iter().any(|a| a.contains("^hand")));
+}
+
+#[test]
+fn evidence_after_the_value_is_read_and_printed() {
+    let a = Agent::new();
+    let sp = |v: &str| format!("sp {{r (state <s> ^superstate nil ^operator <o> +) --> (<s> ^operator <o> = {})}}", v);
+    let print = |a: &Agent| {
+        let (p, r) = a.execute("print r").unwrap();
+        format!("{p}{r}")
+    };
+    a.execute(&sp("0.30, 12, 0.04")).unwrap();
+    let t = print(&a);
+    assert!(t.contains("= 0.300000, 12, 0.04)") && t.contains("# value, count, variance"), "{}", t);
+    let b = Agent::new();
+    let f = std::env::temp_dir().join(format!("evidence-{}.soar", std::process::id()));
+    std::fs::write(&f, &t).unwrap();
+    b.execute(&format!("source {}", f.display())).unwrap();
+    std::fs::remove_file(&f).unwrap();
+    assert_eq!(print(&b), t);
+    b.execute("decide confidence evidence off").unwrap();
+    assert!(print(&b).contains("= 0.300000)"));
+}
+
+#[test]
+fn equal_picks_become_indifferent() {
+    let c = learned("doors.soar", &[CONFIDENT], 100);
+    assert_eq!(c.len(), 1);
+    assert!(actions(&c)[0].contains('>') && actions(&c)[0].contains("="), "{}", c[0]);
+}
+
+#[test]
+fn a_numeric_result_updates_its_chunk() {
+    let rl = ["rl --set learning on", "rl --set decay-mode exp", "rl --set temporal-extension off", "rl --set discount-rate 0", "decide confidence impasse on", CONFIDENT];
+    let c = learned("imagine.soar", &rl, 2000);
+    // (one rule for each different pay, near the pay itself)
+    assert_eq!(c.len(), 5);
+    let v = |pay: &str| -> f64 {
+        let r = c.iter().find(|r| r.contains(&format!(" {})", pay))).unwrap();
+        r.rsplit('=').next().unwrap().split([',', ')']).next().unwrap().trim().parse().unwrap()
+    };
+    assert!((v("65") - 0.65).abs() < 0.1 && (v("70") - 0.7).abs() < 0.1);
+}
+
+/// The counts (all, simulated) of the RL rule in a substate that is rewarded by `reward`.
+fn counts(reward: &str) -> (f64, f64) {
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "rl --set learning on",
+        "decide confidence impasse on",
+        "sp {top (state <s> ^superstate nil) --> (<s> ^pay 0.5 ^operator <o> +) (<o> ^name wait)}",
+        "sp {top*reward (state <s> ^superstate nil ^pay <p> ^reward-link <r>) --> (<r> ^reward.value <p>)}",
+        "sp {sub*mine (state <s> ^superstate.pay <p>) --> (<s> ^pay <p>)}",
+        "sp {sub*start (state <s> ^superstate.operator) --> (<s> ^n 0)}",
+        "sp {sub*propose (state <s> ^superstate <ss> ^n <n>) --> (<s> ^operator <o> +) (<o> ^name think ^n <n>)}",
+        "sp {sub*apply (state <s> ^superstate <ss> ^operator <o> ^n <n>) (<o> ^name think) --> (<s> ^n <n> - ^n (+ <n> 1))}",
+        "sp {sub*value (state <s> ^superstate <ss> ^operator <o> +) (<o> ^name think) --> (<s> ^operator <o> = 0.0)}",
+        reward,
+    ] {
+        a.execute(c).unwrap();
+    }
+    a.execute("run 20").unwrap();
+    let (p, r) = a.execute("decide confidence rules").unwrap();
+    let t = format!("{p}{r}");
+    let l = t.lines().find(|l| l.starts_with("sub*value ")).unwrap_or_else(|| panic!("{}", t));
+    let n = |k: &str| l.split(k).nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap();
+    (n("updates"), n("simulated"))
+}
+
+#[test]
+fn a_reward_is_real_if_it_comes_from_the_top_states() {
+    // (passed down from the top state's reward-link, through another element)
+    let (n, sim) = counts("sp {sub*reward (state <s> ^superstate.reward-link.reward.value <v> ^reward-link <r>) --> (<s> ^felt <v>) (<r> ^reward.value <v>)}");
+    assert!(n > 0.0 && sim == 0.0, "{} {}", n, sim);
+    // (worked out in the substate from the same facts)
+    let (n, sim) = counts("sp {sub*reward (state <s> ^superstate <ss> ^pay <v> ^reward-link <r>) --> (<r> ^reward.value <v>)}");
+    assert!(n > 0.0 && sim == n, "{} {}", n, sim);
+}
+
+#[test]
+fn both_kinds_of_evidence_are_written() {
+    let a = Agent::new();
+    a.execute("sp {r (state <s> ^superstate nil ^operator <o> +) --> (<s> ^operator <o> = 0.5, 30, 0.04, 0.0333333, 0, 20, 0.6, 0.3)}").unwrap();
+    let (p, r) = a.execute("print r").unwrap();
+    let t = format!("{p}{r}");
+    assert!(t.contains(", 20, 0.6, 0.3)") && t.contains("simulated count, simulated value, real value"), "{}", t);
+}
+
+#[test]
+fn a_value_comes_back_along_a_chain_at_once() {
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "rl --set learning on",
+        "rl --set decay-mode exp",
+        "rl --set learning-policy q-learning",
+        "rl --set temporal-extension off",
+        "rl --set discount-rate 1",
+        "decide confidence impasse on",
+        "sp {init (state <s> ^superstate nil) --> (<s> ^at 0)}",
+        "sp {go (state <s> ^superstate nil ^at { <p> < 5 }) --> (<s> ^operator <o> +) (<o> ^name go ^from <p>)}",
+        "sp {go*apply (state <s> ^operator <o> ^at <p>) (<o> ^name go) --> (<s> ^at <p> - ^at (+ <p> 1))}",
+        "sp {again (state <s> ^superstate nil ^at 5) --> (<s> ^operator <o> +) (<o> ^name again)}",
+        "sp {again*apply (state <s> ^operator <o> ^at <p>) (<o> ^name again) --> (<s> ^at <p> - ^at 0)}",
+        "sp {end (state <s> ^at 5 ^reward-link <r>) --> (<r> ^reward.value 1)}",
+        "sp {rl*go :template (state <s> ^at <p> ^operator <o> +) (<o> ^name go) --> (<s> ^operator <o> = 0.0)}",
+        "run 8",
+    ] {
+        a.execute(c).unwrap();
+    }
+    let (p, r) = a.execute("decide confidence rules").unwrap();
+    let t = format!("{p}{r}");
+    // (one walk of five steps: with one-step updates only the last step would have a value)
+    assert_eq!(t.lines().filter(|l| l.contains("  value 1  ")).count(), 5, "{}", t);
+}
+
+#[test]
+fn evidence_can_be_counted_as_one_kind() {
+    let rl = ["rl --set learning on", "rl --set decay-mode exp", "rl --set temporal-extension off", "rl --set discount-rate 0", "decide confidence impasse on", CONFIDENT];
+    let on = learned("imagine.soar", &rl, 500);
+    assert!(on.iter().any(|r| r.contains("simulated count")));
+    let off = learned("imagine.soar", &[&rl[..], &["decide confidence kinds off"]].concat(), 500);
+    assert!(!off.is_empty() && !off.iter().any(|r| r.contains("simulated count")));
+}
+
+#[test]
+fn a_result_is_a_starting_value_where_more_follows() {
+    let rl = |discount: &'static str| ["rl --set learning on", "rl --set decay-mode exp", "rl --set temporal-extension off", discount, "decide confidence impasse on", CONFIDENT];
+    // (nothing that follows counts, so what is imagined is the value, and is evidence for it)
+    let whole = learned("imagine.soar", &rl("rl --set discount-rate 0"), 4);
+    assert!(!whole.is_empty() && whole.iter().all(|r| r.contains("simulated count")), "{:?}", whole);
+    let start = learned("imagine.soar", &rl("rl --set discount-rate 0.9"), 4);
+    assert!(!start.is_empty() && !start.iter().any(|r| r.contains("count")), "{:?}", start);
+}

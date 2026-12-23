@@ -40,6 +40,8 @@ pub const TIE_IMPASSE: u8 = 3;
 pub const NO_CHANGE_IMPASSE: u8 = 4;
 pub const ONC_IMPASSE: u8 = 5;
 pub const SNC_IMPASSE: u8 = 6;
+/// Numeric values too uncertain to decide by (Soar-Rust pilot).
+pub const UNCERTAIN_IMPASSE: u8 = 7;
 
 pub const NOTHING_DF: u8 = 0;
 pub const CANDIDATE_DF: u8 = 1;
@@ -712,6 +714,8 @@ pub struct Kernel {
     pub ebc_backtrace_number: u64,
     /// `chunk add-osk` (on in Soar 9.6.6).
     pub add_osk: bool,
+    /// Decision confidence (Soar-Rust pilot, off by default).
+    pub conf: super::confidence::Confidence,
     pub justification_counter: u64,
     /// The explainer's `chunks_attempted` and `justifications_succeeded`.
     pub stat_chunks_attempted: u64,
@@ -944,6 +948,7 @@ impl Kernel {
             substate_break_level: 0,
             ebc_backtrace_number: 0,
             add_osk: true,
+            conf: Default::default(),
             justification_counter: 0,
             stat_chunks_attempted: 0,
             stat_justifications: 0,

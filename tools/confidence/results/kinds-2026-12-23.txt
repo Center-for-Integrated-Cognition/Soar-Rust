@@ -1,0 +1,15 @@
+5 seeds
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  uncertain                       0.0055    0.0038    -0.053      88983      501883    26.8
+dice       uncertain                       0.0112    0.0091     0.400       7568       48311     1.6
+maze       uncertain                       0.0090    0.0084     0.943       4399       44985     5.6
+
+wrong model, 30,000 hands, 5 seeds
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  every decision, 10, wrong model    0.0320    0.0304    -0.079     500930     2869442   153.5
+blackjack  once per situation, 200, wrong model    0.0418    0.0381    -0.092      56002      427543    20.1
+blackjack  uncertain, wrong model          0.0271    0.0219    -0.074      66898      490938    22.6
+
+the last one with real and simulated evidence counted the same (build 4b93285)
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  uncertain, wrong model          0.0356    0.0351    -0.081      58894      439845    25.8

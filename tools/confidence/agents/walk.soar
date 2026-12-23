@@ -1,0 +1,88 @@
+# Stay, which pays 1 in 60 of 100 cases, or walk 6 steps along a ledge, with no way back. A step ends in a fall
+# (nothing) with chance 0.1; the end is worth 1. Walking succeeds 53 times in 100. A model with
+# chance 0.04 is off by little at each step, and says 78 (compare.py, WRONG=1).
+
+sp {walk*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name walk ^stats <st>)}
+
+sp {rl*walk
+    :template
+    (state <s> ^name walk ^at <p> ^operator <o> +)
+    (<o> ^name <n> ^play yes)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {walk*propose*go
+    (state <s> ^name walk ^at <p> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name go ^play yes)}
+
+sp {walk*propose*stop
+    (state <s> ^name walk ^at 0 -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name stop ^play yes)}
+
+sp {walk*apply*go
+    (state <s> ^name walk ^operator.name go)
+-->
+    (<s> ^roll (rand-int 99))}
+
+sp {walk*fall
+    (state <s> ^name walk ^operator.name go ^roll { <r> < 10 })
+-->
+    (<s> ^roll <r> - ^done yes ^reward 0)}
+
+sp {walk*step
+    (state <s> ^name walk ^operator.name go ^roll { <r> >= 10 } ^at { <p> < 5 })
+-->
+    (<s> ^roll <r> - ^at <p> - ^at (+ <p> 1))}
+
+sp {walk*arrive
+    (state <s> ^name walk ^operator.name go ^roll { <r> >= 10 } ^at 5)
+-->
+    (<s> ^roll <r> - ^done yes ^reward 1)}
+
+sp {walk*apply*stop
+    (state <s> ^name walk ^operator.name stop)
+-->
+    (<s> ^luck (rand-int 99))}
+
+sp {walk*stop*win
+    (state <s> ^name walk ^operator.name stop ^luck { <r> < 60 })
+-->
+    (<s> ^luck <r> - ^done yes ^reward 1)}
+
+sp {walk*stop*lose
+    (state <s> ^name walk ^operator.name stop ^luck { <r> >= 60 })
+-->
+    (<s> ^luck <r> - ^done yes ^reward 0)}
+
+sp {walk*propose*clear
+    (state <s> ^name walk ^superstate nil ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {walk*apply*clear
+    (state <s> ^name walk ^operator.name clear ^{ << at reward done >> <a> } <v>)
+-->
+    (<s> ^<a> <v> -)}
+
+sp {walk*propose*start
+    (state <s> ^name walk ^superstate nil -^at -^done)
+-->
+    (<s> ^operator.name start)}
+
+sp {walk*apply*start
+    (state <s> ^name walk ^operator.name start)
+-->
+    (<s> ^at 0)}
+
+sp {walk*log
+    (state <s> ^name walk ^superstate nil ^operator <o> ^at <p>)
+    (<o> ^play yes ^name <n>)
+-->
+    (write (crlf) |D | <o> | | <p> | | <n>)}

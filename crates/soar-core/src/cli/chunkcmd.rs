@@ -1,6 +1,7 @@
 //! The `chunk` and `learn` commands (cli_chunk.cpp `DoChunk`, `DoLearn`; ebc_settings.cpp),
 //! in the Soar-Rust build: the chunker's settings, summary and singleton patterns.
 
+use crate::kernel::confidence::ChunkFilter;
 use super::Agent;
 use crate::kernel::chunk::*;
 
@@ -52,8 +53,12 @@ fn sg_type(s: &str) -> Option<u8> {
 const PARAMS: &[&str] = &[
     "learn", "naming-style", "always", "never", "only", "except", "stats", "help", "?", "singleton", "zxElementType", "max-chunks",
     "max-dupes", "bottom-only", "interrupt", "warning-interrupt", "explain-interrupt", "automatically-create-singletons", "add-osk",
-    "add-ltm-links", "allow-local-negations", "allow-opaque", "merge-justifications",
+    "add-ltm-links", "allow-local-negations", "allow-opaque", "merge-justifications", UNCERTAIN,
 ];
+
+/// Soar-Rust pilot setting (not in Soar 9.6.6, where it is documented but not accepted): no
+/// abbreviation finds it, so that other commands answer as before.
+const UNCERTAIN: &str = "allow-uncertain-operators";
 
 impl Agent {
     fn chunk_set_mode(&mut self, m: u8) {
@@ -79,6 +84,12 @@ impl Agent {
             "allow-local-negations" => onoff(s.allow_local_negations).into(),
             "allow-opaque" => onoff(s.allow_opaque).into(),
             "merge-justifications" => onoff(s.merge_justifications).into(),
+            UNCERTAIN => match self.k.conf.filter {
+                ChunkFilter::On => "on",
+                ChunkFilter::Off => "off",
+                ChunkFilter::Confident => "confident",
+            }
+            .into(),
             "zxElementType" => "any".into(),
             _ => "on".into(),
         }
@@ -232,7 +243,7 @@ impl Agent {
         let mut a1 = args[0].as_str();
         let mut amb = String::new();
         if !PARAMS.contains(&a1) {
-            let mut m: Vec<&str> = PARAMS.iter().copied().filter(|p| p.starts_with(a1)).collect();
+            let mut m: Vec<&str> = PARAMS.iter().copied().filter(|p| p.starts_with(a1) && *p != UNCERTAIN).collect();
             if m.len() == 1 {
                 a1 = m[0];
             } else if m.len() > 1 {
@@ -302,6 +313,14 @@ impl Agent {
                             }
                             None => return bad(),
                         },
+                        UNCERTAIN => {
+                            k.conf.filter = match v {
+                                "on" => ChunkFilter::On,
+                                "off" => ChunkFilter::Off,
+                                "confident" => ChunkFilter::Confident,
+                                _ => return bad(),
+                            }
+                        }
                         "naming-style" => match v {
                             "rule" => s.numbered = false,
                             "numbered" => s.numbered = true,

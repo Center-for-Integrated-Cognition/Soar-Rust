@@ -1,0 +1,24 @@
+chunking     regret/tr    last 10%   right   wrong   equal  no cue  decisions
+on              0.2389      0.2384    1.95    3.05    1.00    0.00       3008
+off             0.0300      0.0211    0.00    0.00    0.00    0.00       6002
+confident       0.0150      0.0029    3.90    0.00    0.05    0.00       4605
+on
+[(3, 'b'), (2, 'a'), (4, 'a'), (0, 'a'), (1, 'a'), (5, 'b')]
+sp {chunk*cues*apply*answer*OpNoChange*t26-1
+    :chunk
+    (state <s1> ^cue 3 -^answer <a1> ^operator <o1> ^trial <t1>)
+    (<o1> ^name answer-cues)
+    -->
+    (<s1> ^answer b)
+}
+off
+[]
+confident
+[(5, 'a'), (3, 'b'), (4, 'b'), (0, 'a')]
+sp {chunk*cues*apply*answer*OpNoChange*t3743-1
+    :chunk
+    (state <s1> ^cue 5 -^answer <a1> ^operator <o1> ^trial <t1>)
+    (<o1> ^name answer-cues)
+    -->
+    (<s1> ^answer a)
+}

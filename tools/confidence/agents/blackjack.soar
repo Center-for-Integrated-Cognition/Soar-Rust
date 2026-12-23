@@ -1,0 +1,168 @@
+# Blackjack (Sutton and Barto's rules: endless deck, dealer stands on 17, no doubling).
+# ^sum, ^ace (a usable ace) and ^dealer (the dealer's card) are the situation.
+
+sp {blackjack*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name blackjack ^stats <st>)}
+
+# the agent's RL rules: one per situation and operator
+sp {rl*blackjack
+    :template
+    (state <s> ^name blackjack ^sum <p> ^ace <a> ^dealer <d> ^operator <o> +)
+    (<o> ^name <n> ^play yes)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {blackjack*propose*hit
+    (state <s> ^name blackjack ^sum <p> ^ace <a> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name hit ^play yes)}
+
+sp {blackjack*propose*stand
+    (state <s> ^name blackjack ^sum <p> ^ace <a> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name stand ^play yes)}
+
+sp {blackjack*apply*hit
+    (state <s> ^name blackjack ^operator.name hit)
+-->
+    (<s> ^card (min 10 (+ 1 (rand-int 12))))}
+
+sp {blackjack*card*total
+    (state <s> ^name blackjack ^operator.name hit ^card <c> ^sum <p>)
+-->
+    (<s> ^total (+ <p> <c>))}
+
+sp {blackjack*card*count
+    (state <s> ^name blackjack ^operator.name hit ^card <c> ^sum <p> ^total { <t> <= 21 })
+   -{(<s> ^card 1 ^total <= 11)}
+-->
+    (<s> ^sum <p> - ^sum <t> ^card <c> - ^total <t> -)}
+
+sp {blackjack*card*ace
+    (state <s> ^name blackjack ^operator.name hit ^card 1 ^sum <p> ^ace no ^total { <t> <= 11 })
+-->
+    (<s> ^sum <p> - ^sum (+ <t> 10) ^ace no - ^ace yes ^card 1 - ^total <t> -)}
+
+sp {blackjack*card*soft
+    (state <s> ^name blackjack ^operator.name hit ^card { <c> < 10 } ^sum <p> ^ace yes ^total { <t> > 21 })
+-->
+    (<s> ^sum <p> - ^sum (- <t> 10) ^ace yes - ^ace no ^card <c> - ^total <t> -)}
+
+sp {blackjack*card*soft*ten
+    (state <s> ^name blackjack ^operator.name hit ^card 10 ^sum <p> ^ace yes ^total { <t> > 21 })
+-->
+    (<s> ^ace yes - ^ace no ^card 10 - ^total <t> -)}
+
+sp {blackjack*card*bust
+    (state <s> ^name blackjack ^operator.name hit ^card <c> ^ace no ^total { <t> > 21 })
+-->
+    (<s> ^card <c> - ^total <t> - ^done yes ^reward -1)}
+
+# the dealer
+sp {blackjack*apply*stand
+    (state <s> ^name blackjack ^operator.name stand ^dealer <d>)
+-->
+    (<s> ^hand <h>)
+    (<h> ^turn 0 ^sum 0 ^ace no ^card <d>)}
+
+sp {blackjack*dealer*draw
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^turn { <t> > 0 } ^sum < 17 -^card)
+-->
+    (<h> ^card (min 10 (+ 1 (rand-int 12))))}
+
+sp {blackjack*dealer*total
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^card <c> ^sum <p>)
+-->
+    (<h> ^total (+ <p> <c>))}
+
+sp {blackjack*dealer*count
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^card <c> ^sum <p> ^total <t> ^turn <n> ^ace <a>)
+   -{(<h> ^card 1 ^total <= 11)}
+   -{(<h> ^ace yes ^total > 21)}
+-->
+    (<h> ^sum <p> - ^sum <t> ^card <c> - ^total <t> - ^turn <n> - ^turn (+ <n> 1))}
+
+sp {blackjack*dealer*ace
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^card 1 ^sum <p> ^ace no ^total { <t> <= 11 } ^turn <n>)
+-->
+    (<h> ^sum <p> - ^sum (+ <t> 10) ^ace no - ^ace yes ^card 1 - ^total <t> - ^turn <n> - ^turn (+ <n> 1))}
+
+sp {blackjack*dealer*soft
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^card { <c> < 10 } ^sum <p> ^ace yes ^total { <t> > 21 } ^turn <n>)
+-->
+    (<h> ^sum <p> - ^sum (- <t> 10) ^ace yes - ^ace no ^card <c> - ^total <t> - ^turn <n> - ^turn (+ <n> 1))}
+
+sp {blackjack*dealer*soft*ten
+    (state <s> ^name blackjack ^operator.name stand ^hand <h>)
+    (<h> ^card 10 ^sum <p> ^ace yes ^total { <t> > 21 } ^turn <n>)
+-->
+    (<h> ^ace yes - ^ace no ^card 10 - ^total <t> - ^turn <n> - ^turn (+ <n> 1))}
+
+sp {blackjack*end*win
+    (state <s> ^name blackjack ^operator.name stand ^sum <p> ^hand <h>)
+    (<h> -^card -^total ^sum { >= 17 <d> })
+   -{(<h> ^sum { <= 21 >= <p> })}
+-->
+    (<s> ^hand <h> - ^done yes ^reward 1)}
+
+sp {blackjack*end*draw
+    (state <s> ^name blackjack ^operator.name stand ^sum <p> ^hand <h>)
+    (<h> -^card -^total ^sum { >= 17 <p> })
+-->
+    (<s> ^hand <h> - ^done yes ^reward 0)}
+
+sp {blackjack*end*lose
+    (state <s> ^name blackjack ^operator.name stand ^sum <p> ^hand <h>)
+    (<h> -^card -^total ^sum { >= 17 <= 21 > <p> })
+-->
+    (<s> ^hand <h> - ^done yes ^reward -1)}
+
+# the next real hand
+sp {blackjack*propose*clear
+    (state <s> ^name blackjack ^superstate nil ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {blackjack*apply*clear
+    (state <s> ^name blackjack ^operator.name clear ^{ << sum ace dealer reward done >> <a> } <v>)
+-->
+    (<s> ^<a> <v> -)}
+
+sp {blackjack*propose*deal
+    (state <s> ^name blackjack ^superstate nil -^sum -^done)
+-->
+    (<s> ^operator.name deal)}
+
+sp {blackjack*apply*deal
+    (state <s> ^name blackjack ^operator.name deal)
+-->
+    (<s> ^dealt <h>)
+    (<h> ^one (min 10 (+ 1 (rand-int 12))) ^two (min 10 (+ 1 (rand-int 12))) ^dealer (min 10 (+ 1 (rand-int 12))))}
+
+sp {blackjack*apply*deal*hard
+    (state <s> ^name blackjack ^operator.name deal ^dealt <h>)
+    (<h> ^one { <a> > 1 } ^two { <b> > 1 } ^dealer <d>)
+-->
+    (<s> ^sum (+ <a> <b>) ^ace no ^dealer <d> ^dealt <h> -)}
+
+sp {blackjack*apply*deal*soft
+    (state <s> ^name blackjack ^operator.name deal ^dealt <h>)
+    (<h> ^one <a> ^two <b> ^{ << one two >> <c> } 1 ^dealer <d>)
+-->
+    (<s> ^sum (+ <a> <b> 10) ^ace yes ^dealer <d> ^dealt <h> -)}
+
+# the log of real decisions
+sp {blackjack*log
+    (state <s> ^name blackjack ^superstate nil ^operator <o> ^sum <p> ^ace <a> ^dealer <d>)
+    (<o> ^play yes ^name <n>)
+-->
+    (write (crlf) |D | <o> | | <p> | | <a> | | <d> | | <n>)}

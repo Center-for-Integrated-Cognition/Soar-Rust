@@ -1,0 +1,80 @@
+# Lookahead by simulation, for any task (Soar-Rust pilot; see docs/confidence.md).
+#
+# When a decision in a task state cannot be made (a tie, or an uncertain impasse), pick one of
+# the operators, apply it to a copy of the state, and carry on there with the agent's own
+# policy until the task is done. The task's own rules do the work in the copy, and the RL rules
+# learn from the copy's rewards just as they do from real ones.
+#
+# What a task must do (nothing in it is about lookahead):
+#   - keep its situation in plain attributes of the state, with ^name the task's name
+#   - propose and apply its operators in any state of that name
+#   - put ^reward <number> on the state for the last operator, and ^done yes at the end
+#   - keep anything else (counts, logs) on ^stats
+
+# --- the impasse: try one operator after another; ^tries counts
+sp {lookahead*tries
+    (state <s> ^impasse << tie uncertain >> ^attribute operator ^superstate <t>)
+    (<t> ^name)
+-->
+    (<s> ^tries <c>)}
+
+sp {lookahead*propose*simulate*first
+    (state <s> ^tries <c> ^item <i>)
+   -(<c> ^n)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name simulate ^item <i> ^n 0)}
+
+sp {lookahead*propose*simulate
+    (state <s> ^tries <c> ^item <i>)
+    (<c> ^n <n>)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name simulate ^item <i> ^n <n>)}
+
+# --- the copy
+sp {lookahead*propose*copy
+    (state <s> ^impasse no-change ^superstate.operator.name simulate -^name)
+-->
+    (<s> ^operator.name copy)}
+
+sp {lookahead*apply*copy
+    (state <s> ^operator.name copy ^superstate <p>)
+    (<p> ^operator.item <i> ^superstate <t>)
+    (<t> ^{<a> <> type <> superstate <> operator <> io <> epmem <> smem <> svs <> reward-link <> stats
+           <> impasse <> attribute <> choices <> item <> item-count <> non-numeric
+           <> non-numeric-count <> quiescence} <v>)
+-->
+    (<s> ^<a> <v> ^first <i>)}
+
+# the operator to try is the one like the chosen item
+sp {lookahead*first*reject
+    (state <s> ^first <i> ^operator <o> +)
+    (<o> ^<a> <v>)
+   -(<i> ^<a> <v>)
+-->
+    (<s> ^operator <o> -)}
+
+sp {lookahead*first*done
+    (state <s> ^first <i> ^operator.name <> copy)
+-->
+    (<s> ^first <i> -)}
+
+# --- the end of a simulation
+sp {lookahead*propose*finish
+    (state <s> ^done yes ^superstate.operator.name simulate)
+-->
+    (<s> ^operator.name finish)}
+
+sp {lookahead*apply*finish*remove
+    (state <s> ^operator.name finish ^superstate.tries <c>)
+    (<c> ^n <n>)
+-->
+    (<c> ^n <n> -)}
+
+sp {lookahead*apply*finish
+    (state <s> ^operator.name finish ^superstate <p>)
+    (<p> ^operator.n <n> ^tries <c>)
+-->
+    (write (crlf) |L|)
+    (<c> ^n (+ <n> 1))}

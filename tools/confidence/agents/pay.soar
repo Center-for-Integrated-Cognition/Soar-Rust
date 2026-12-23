@@ -1,0 +1,102 @@
+# As sum.soar, but the hands are not as good, which the agent does not know: writing with the
+# right hand pays 0.7 on average and with the left hand 0.3, plus or minus up to 0.5.
+
+sp {sum*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name sum ^trial 0 ^facts <f>)
+    (<f> ^next <n0> <n1> <n2> <n3> <n4> <n5> <n6> <n7>)
+    (<n0> ^from 0 ^to 1) (<n1> ^from 1 ^to 2) (<n2> ^from 2 ^to 3) (<n3> ^from 3 ^to 4)
+    (<n4> ^from 4 ^to 5) (<n5> ^from 5 ^to 6) (<n6> ^from 6 ^to 7) (<n7> ^from 7 ^to 8)}
+sp {sum*propose*deal
+    (state <s> ^name sum -^problem)
+-->
+    (<s> ^operator.name deal)}
+sp {sum*apply*deal
+    (state <s> ^operator.name deal ^name sum)
+-->
+    (<s> ^problem <p>)
+    (<p> ^a (+ 1 (rand-int 2)) ^b (+ 1 (rand-int 2)))}
+sp {sum*propose*solve
+    (state <s> ^name sum ^problem <p>)
+    -{(<p> ^total <t> ^hand <h>)}
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name solve ^problem <p>)}
+sp {sum*propose*done
+    (state <s> ^name sum ^problem <p> ^trial <t>)
+    (<p> ^total <x> ^hand <h>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name done ^problem <p>)}
+sp {sum*apply*done
+    (state <s> ^operator <o> ^problem <p> ^trial <t>)
+    (<o> ^name done)
+    (<p> ^a <a> ^b <b> ^total <x> ^hand <h>)
+-->
+    (write (crlf) |T | <t> | | <a> | | <b> | | <x> | | <h>)
+    (<s> ^problem <p> - ^trial <t> - ^trial (+ <t> 1))}
+
+# the substate
+sp {solve*elaborate
+    (state <s> ^superstate <ss>)
+    (<ss> ^operator <o>)
+    (<o> ^name solve ^problem <p>)
+-->
+    (<s> ^name solve ^problem <p> ^top <ss>)}
+sp {solve*propose*count
+    (state <s> ^name solve ^problem <p> -^from)
+    (<p> -^total)
+-->
+    (<s> ^operator <o1> + ^operator <o1> = ^operator <o2> + ^operator <o2> =)
+    (<o1> ^name count-from ^start a ^add b)
+    (<o2> ^name count-from ^start b ^add a)}
+sp {solve*apply*count-from
+    (state <s> ^operator <o> ^problem <p>)
+    (<o> ^name count-from ^start <x> ^add <y>)
+    (<p> ^<x> <v> ^<y> <n>)
+-->
+    (<s> ^from <v> ^left <n>)}
+sp {solve*propose*up
+    (state <s> ^from <v> ^left { <n> > 0 })
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name up ^v <v> ^n <n>)}
+sp {solve*apply*up
+    (state <s> ^operator <o> ^from <v> ^left <n> ^top.facts <f>)
+    (<o> ^name up)
+    (<f> ^next <x> ^next <y>)
+    (<x> ^from <v> ^to <v2>)
+    (<y> ^from <n2> ^to <n>)
+-->
+    (<s> ^from <v> - ^from <v2> ^left <n> - ^left <n2>)}
+sp {solve*result*total
+    (state <s> ^from <v> ^left 0 ^problem <p>)
+-->
+    (<p> ^total <v>)}
+sp {solve*propose*hand
+    (state <s> ^name solve ^problem <p>)
+    (<p> ^total <t> -^hand)
+-->
+    (<s> ^operator <o1> + ^operator <o1> = ^operator <o2> + ^operator <o2> =)
+    (<o1> ^name write ^with left)
+    (<o2> ^name write ^with right)}
+sp {solve*apply*write
+    (state <s> ^operator <o> ^problem <p>)
+    (<o> ^name write ^with <h>)
+-->
+    (<p> ^hand <h>)}
+
+# the world: pay for the hand, while the problem lasts
+sp {pay*left
+    (state <s> ^superstate nil ^problem.hand left)
+-->
+    (<s> ^pay (/ (- (rand-int 100) 20) 100.0))}
+sp {pay*right
+    (state <s> ^superstate nil ^problem.hand right)
+-->
+    (<s> ^pay (/ (+ (rand-int 100) 20) 100.0))}
+sp {pay*reward
+    (state <s> ^superstate nil ^pay <v> ^reward-link <rl>)
+-->
+    (<rl> ^reward.value <v>)}

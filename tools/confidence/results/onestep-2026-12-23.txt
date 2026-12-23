@@ -1,0 +1,22 @@
+The model judged by one-step outcomes. Right model (5 seeds, then 20):
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  uncertain                       0.0049    0.0031    -0.061      82191      465719    46.9
+dice       uncertain                       0.0111    0.0095     0.396       6934       44706     3.2
+maze       uncertain                       0.0054    0.0046     0.948       2254       25231     4.8
+dice       uncertain                       0.0125    0.0103     0.393       7389       47129     3.1
+maze       uncertain                       0.0162    0.0157     0.935       2285       26283     5.0
+
+Wrong model: blackjack, 30,000 hands, 5 seeds
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  uncertain, wrong model          0.0255    0.0194    -0.072      67581      495163    49.4
+
+Wrong model: walk, 100 seeds. This build; build c69ca77 (judged by long-run values); build 4b93285 (kinds not told apart)
+walk       uncertain, wrong model          0.0064    0.0075     0.594        393       12884     0.4
+walk       uncertain, wrong model          0.0167    0.0181     0.584        752       17158     0.7
+walk       uncertain, wrong model          0.0399    0.0372     0.560       2759       35480     1.8
+
+life.py, 20 seeds, then WRONG=features, 10 seeds
+regret per trial (and in the last tenth of the phase); simulated trials per trial
+agent                             known                  wrong                  again                  changed                life: regret  sims  decisions  worst
+Soar, unified                     0.003 (0.002)    8.36    0.052 (0.015)    3.02    0.015 (0.014)    0.00    0.188 (0.173)    0.00          742    25783    69626    0.000  (sims per trial at the end of known: 1.61)
+Soar, unified                     0.002 (0.001)    8.25    0.152 (0.129)    3.07    0.011 (0.010)    0.00    0.200 (0.185)    0.00         1073    25712    69484    0.000  (sims per trial at the end of known: 0.58)

@@ -1,0 +1,72 @@
+# One turn of Pig: roll a die as often as you like. A 1 ends the turn with nothing; hold keeps
+# the points so far (worth points / 20). At 20 points rolling and holding are worth the same.
+
+sp {pig*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name pig ^stats <st>)}
+
+sp {rl*pig
+    :template
+    (state <s> ^name pig ^points <p> ^operator <o> +)
+    (<o> ^name <n> ^play yes)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {pig*propose*roll
+    (state <s> ^name pig ^points <p> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name roll ^play yes)}
+
+sp {pig*propose*hold
+    (state <s> ^name pig ^points <p> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name hold ^play yes)}
+
+sp {pig*apply*roll
+    (state <s> ^name pig ^operator.name roll)
+-->
+    (<s> ^die (+ 1 (rand-int 5)))}
+
+sp {pig*apply*roll*points
+    (state <s> ^name pig ^operator.name roll ^die { <d> > 1 } ^points <p>)
+-->
+    (<s> ^die <d> - ^points <p> - ^points (+ <p> <d>))}
+
+sp {pig*apply*roll*one
+    (state <s> ^name pig ^operator.name roll ^die 1)
+-->
+    (<s> ^die 1 - ^done yes ^reward 0)}
+
+sp {pig*apply*hold
+    (state <s> ^name pig ^operator.name hold ^points <p>)
+-->
+    (<s> ^done yes ^reward (/ <p> 20.0))}
+
+sp {pig*propose*clear
+    (state <s> ^name pig ^superstate nil ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {pig*apply*clear
+    (state <s> ^name pig ^operator.name clear ^{ << points reward done >> <a> } <v>)
+-->
+    (<s> ^<a> <v> -)}
+
+sp {pig*propose*start
+    (state <s> ^name pig ^superstate nil -^points -^done)
+-->
+    (<s> ^operator.name start)}
+
+sp {pig*apply*start
+    (state <s> ^name pig ^operator.name start)
+-->
+    (<s> ^points 0)}
+
+sp {pig*log
+    (state <s> ^name pig ^superstate nil ^operator <o> ^points <p>)
+    (<o> ^play yes ^name <n>)
+-->
+    (write (crlf) |D | <o> | | <p> | | <n>)}

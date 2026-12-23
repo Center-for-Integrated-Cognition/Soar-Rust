@@ -15,6 +15,8 @@ use crate::sym::Sym as SSym;
 /// `learning_choices` (bit 0: off-policy, bit 4: GQ(λ)).
 pub const SARSA: u8 = 0x00;
 pub const Q_LEARNING: u8 = 0x01;
+/// Values are carried back after this many operators at the latest.
+const PATH: usize = 100;
 pub const ON_POLICY_GQL: u8 = 0x10;
 pub const OFF_POLICY_GQL: u8 = 0x11;
 pub const OFF_POLICY: u8 = 0x01;
@@ -120,11 +122,15 @@ pub struct RlProd {
     pub value: Option<f64>,
     /// Template rules: the instantiated-condition rule text was built (`rl_template_conds`).
     pub documentation: Option<String>,
+    /// The evidence behind the value (`decide confidence`).
+    pub conf: super::confidence::RlConf,
+    /// What the operator led to, in real and in simulated experience.
+    pub outcomes: Option<Box<super::onestep::Outcomes>>,
 }
 
 impl super::core::Blank for RlProd {
     const BLANK: &'static RlProd =
-        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None };
+        &RlProd { rule: false, update_count: 0.0, ecr: 0.0, efr: 0.0, gql: 0.0, dbd_beta: -3.0, dbd_h: 0.0, ref_count: 0, value: None, documentation: None, conf: super::confidence::RlConf::NONE, outcomes: None };
 }
 
 impl Default for RlProd {
@@ -147,11 +153,17 @@ pub struct RlData {
     pub rho: f64,
     pub gap_age: u32,
     pub hrl_age: u32,
+    /// A reward since the last update was real (`conf_reward_is_real`; none: no reward), and
+    /// whether the last one was.
+    pub real: Option<bool>,
+    pub was_real: bool,
+    /// The rules updated since the last end (or the last time values were carried back).
+    pub path: Vec<u32>,
 }
 
 impl RlData {
     pub fn new(link: Sym) -> RlData {
-        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0 }
+        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false, path: vec![] }
     }
     fn trace_ix(&self, p: u32) -> Result<usize, usize> {
         self.traces.binary_search_by_key(&p, |t| t.0)
@@ -200,8 +212,10 @@ impl Kernel {
             self.rl_clear_refs(g);
             if let Some(d) = self.idm(g).rl.as_mut() {
                 d.traces.clear();
+                d.path.clear();
                 d.previous_q = 0.0;
                 d.reward = 0.0;
+                d.real = None;
                 d.rho = 1.0;
                 d.gap_age = 0;
                 d.hrl_age = 0;
@@ -279,6 +293,11 @@ impl Kernel {
     /// `rl_tabulate_reward_value_for_goal`.
     pub fn rl_tabulate_reward_value_for_goal(&mut self, goal: Sym) {
         let Some(d) = self.idd(goal).rl.as_ref() else { return };
+        if self.conf_on() && self.find_slot(d.link, self.pre.reward) != NIL {
+            let l = self.level(goal);
+            self.conf.picks.rewarded.insert(l);
+        }
+        let Some(d) = self.idd(goal).rl.as_ref() else { return };
         if d.prev_rules.is_empty() {
             return;
         }
@@ -287,9 +306,12 @@ impl Kernel {
         let mut reward = 0.0;
         let gamma = self.rl.p.discount_rate;
         if s != NIL {
+            // (which kind of evidence a substate's reward is)
+            let trace = self.conf_on() && goal != self.top_goal;
+            let mut real: Option<bool> = None;
             let mut w = self.slots.get(s).wmes.first;
             while w != NIL {
-                let x = self.wmes.get(w);
+                let x = self.wmes.get(w).clone();
                 if self.is_id(x.val) {
                     let t = self.find_slot(x.val, self.pre.value);
                     if t != NIL {
@@ -298,6 +320,9 @@ impl Kernel {
                             let v = self.wmes.get(y).val;
                             if matches!(self.syms.sym(v), SSym::Int(_) | SSym::Float(_)) {
                                 reward += self.sym_number(v);
+                                if trace && real != Some(true) {
+                                    real = Some(self.conf_reward_is_real(&[y, w]));
+                                }
                             }
                             y = self.wmes.get(y).slink.next;
                         }
@@ -312,6 +337,9 @@ impl Kernel {
                 age += d.gap_age;
             }
             d.reward += reward * gamma.powf(age as f64);
+            if real.is_some() {
+                d.real = Some(d.real == Some(true) || real == Some(true));
+            }
         }
         self.rl.stats.total_reward = reward;
         self.rl.stats.global_reward += reward;
@@ -394,7 +422,7 @@ impl Kernel {
 
     /// `rl_set_rule_value`: the rule's action and its instantiations' preferences take the
     /// rule's new value.
-    fn rl_set_rule_value(&mut self, p: u32) {
+    pub(super) fn rl_set_rule_value(&mut self, p: u32) {
         let v = self.prods[p as usize].rl.ecr + self.prods[p as usize].rl.efr;
         let f = self.syms.intern(&SSym::of_float(v));
         self.prods[p as usize].rl.value = Some(v);
@@ -469,6 +497,26 @@ impl Kernel {
                 }
             }
             let delta_t = (d.reward + discount * op_value) - (sum_old_ecr + sum_old_efr);
+            let conf = self.conf_on().then_some((discount * discount * self.conf.next_se2.0, discount * discount * self.conf.next_se2.1));
+            // (a step without a reward is of the same kind as the last one with one)
+            let real = !self.conf.kinds || goal == self.top_goal || d.real.unwrap_or(d.was_real);
+            d.was_real = real;
+            d.real = None;
+            // (values are worked out from the outcomes where a rule alone gives its operator's value,
+            // and all outcomes count the same)
+            let again = conf.is_some() && self.conf.records && !has_lower && d.prev_rules.len() == 1 && pr.decay_mode == DECAY_EXP && pr.learning_policy == Q_LEARNING;
+            let end = self.conf.next.is_empty();
+            if conf.is_some() && !has_lower {
+                let next = std::mem::take(&mut self.conf.next);
+                // (a next value without operators to show for it is part of the outcome)
+                let r = if next.is_empty() { d.reward + discount * op_value } else { d.reward };
+                for k in 0..d.prev_rules.len() {
+                    // (less what the operator's other rules account for)
+                    let p = &self.prods[d.prev_rules[k] as usize].rl;
+                    let others = sum_old_ecr + sum_old_efr - (p.ecr + p.efr);
+                    self.note_outcome(d.prev_rules[k], real, r - others, &next, discount);
+                }
+            }
             let mut dot_w_e = 0.0;
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;
@@ -495,13 +543,23 @@ impl Kernel {
                 let delta_efr = if update_efr { adjusted_alpha * e * ((discount * op_value) - sum_old_efr) } else { 0.0 };
                 let new_ecr = old_ecr + delta_ecr;
                 let new_efr = old_efr + delta_efr;
-                let new_combined = new_ecr + new_efr;
                 let new_gql = old_gql + eta * (delta_ecr + delta_efr);
                 r.update_count += 1.0;
                 r.ecr = new_ecr;
                 r.efr = new_efr;
                 r.gql = new_gql;
+                // (evidence that came with the rule is kept up even with confidence off)
+                if let Some(next) = conf.or((r.conf.n() > 0.0).then_some((0.0, 0.0))) {
+                    // (each kind of evidence is averaged by its own count)
+                    let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
+                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
+                    if let (Some(v), true) = (self.conf_update_rule(p, real, a * e, delta_t, old_ecr + old_efr, next), conf.is_some()) {
+                        self.prods[p as usize].rl.efr = v - new_ecr;
+                    }
+                }
                 if tracing {
+                    let new_efr = self.prods[p as usize].rl.efr;
+                    let new_combined = new_ecr + new_efr;
                     let line = format!(
                         "RL update {} {} {} {} -> {} {} {}",
                         self.prods[p as usize].name,
@@ -550,12 +608,30 @@ impl Kernel {
                 }
                 self.rl_set_rule_value(p);
             }
+            if again {
+                let p = d.prev_rules[0];
+                self.refresh_value(p);
+                d.path.push(p);
+            }
+            let back = end || d.path.len() >= PATH;
             self.idm(goal).rl = Some(d);
+            if back {
+                self.carry_back(goal);
+            }
         }
         let d = self.rl_data(goal);
         d.gap_age = 0;
         d.hrl_age = 0;
         d.reward = 0.0;
+    }
+
+    /// The values of the operators there were in this state, worked out again from the last one
+    /// back.
+    pub fn carry_back(&mut self, goal: Sym) {
+        let Some(d) = self.idm(goal).rl.as_mut() else { return };
+        for p in std::mem::take(&mut d.path).into_iter().rev() {
+            self.refresh_value(p);
+        }
     }
 
     /// `rl_watkins_clear`.
@@ -570,7 +646,10 @@ impl Kernel {
             self.compute_value_of_candidate(cand, s, 0.0);
             let (v, c) = (self.prefs.get(cand).numeric_value, self.prefs.get(cand).rl_contribution);
             let goal = self.slots.get(s).id;
+            self.conf_set_next(s, cand);
             self.rl_perform_update(v, c, goal, true);
+            self.conf.next_se2 = (0.0, 0.0);
+            self.conf.next.clear();
         }
     }
 

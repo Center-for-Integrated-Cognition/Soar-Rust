@@ -160,7 +160,7 @@ impl Kernel {
             self.slots.get_mut(s).inst_with_temp_osk = wi;
             self.insts.get_mut(wi).osk_proposal_slot = s;
             // (`copy_proposal_OSK`: pushed one by one, so reversed)
-            if self.add_osk {
+            if self.osk_on() {
                 let l = self.slots.get(s).osk_prefs.clone();
                 let i = self.insts.get_mut(wi);
                 for p in l {
@@ -186,7 +186,7 @@ impl Kernel {
             if sl == NIL {
                 continue;
             }
-            if self.add_osk && !self.slots.get(sl).osk_prefs.is_empty() && self.level(id) == mgl && !acc {
+            if self.osk_on() && !self.slots.get(sl).osk_prefs.is_empty() && self.level(id) == mgl && !acc {
                 for &p in &self.slots.get(sl).osk_prefs {
                     out.insert(0, p);
                 }
@@ -217,7 +217,7 @@ impl Kernel {
 
     /// `run_preference_semantics` (no RL). Returns the impasse type and candidates.
     pub fn run_preference_semantics(&mut self, s: u32, consistency: bool) -> (u8, u32) {
-        let add = self.add_osk && !consistency && {
+        let add = self.osk_on() && !consistency && {
             let id = self.slots.get(s).id;
             self.level(id) > TOP_GOAL_LEVEL
         };
@@ -564,14 +564,40 @@ impl Kernel {
         }
         if !not_all_indifferent {
             if !consistency {
-                let r = self.choose_according_to_policy(s, candidates);
+                let mut forced = NIL;
+                if self.conf_on() && self.ncand(candidates) != NIL {
+                    if some_numeric {
+                        match self.conf_decide(s, candidates) {
+                            Some(c) => forced = c,
+                            None => {
+                                self.osk_exit(add, s, NIL, true);
+                                return (UNCERTAIN_IMPASSE, candidates);
+                            }
+                        }
+                    } else {
+                        // (a choice among operators nothing tells apart)
+                        self.conf.err = 1.0;
+                        self.conf.equal = true;
+                    }
+                }
+                let r = self.choose_according_to_policy(s, candidates, forced);
+                if some_numeric && r != self.conf_top(s, candidates) {
+                    self.conf.err = 1.0;
+                }
+                if self.conf.err > 0.0 {
+                    if some_numeric {
+                        self.conf.equal = self.conf_among_equals(r);
+                    }
+                    self.pick_note(s, r, candidates);
+                }
                 self.set_ncand(r, NIL);
                 if add {
                     let rv = self.pval(r);
                     if some_numeric {
                         let mut p = self.sp(s, NUMERIC_INDIFFERENT);
                         while p != NIL {
-                            if self.pval(p) == rv {
+                            // (a confident choice depends on the other candidates' values too)
+                            if self.pval(p) == rv || self.conf.filter == super::confidence::ChunkFilter::Confident {
                                 self.add_to_osk(s, p, false);
                             }
                             p = self.pnext(p);
@@ -643,7 +669,7 @@ impl Kernel {
     /// `exploration_choose_according_to_policy`, with the replay hints of the specification
     /// runs (a hint for this decision picks the candidate with that operator signature; the
     /// policy still draws its random numbers).
-    fn choose_according_to_policy(&mut self, s: u32, candidates: u32) -> u32 {
+    fn choose_according_to_policy(&mut self, s: u32, candidates: u32, forced: u32) -> u32 {
         use crate::config::Policy;
         let mut cl = vec![];
         let mut c = candidates;
@@ -707,6 +733,9 @@ impl Kernel {
         if let Some(h) = self.hints.iter().find(|h| h.0 == dc).map(|h| h.1.clone()) {
             r = cl.iter().copied().find(|&c| self.op_sig(self.pval(c)) == h).unwrap_or(cl[0]);
         }
+        if forced != NIL {
+            r = forced;
+        }
         if rl {
             use super::rl::{OFF_POLICY, ON_POLICY_GQL, Q_LEARNING};
             // (the selection functions divide each candidate's rho by its probability)
@@ -752,6 +781,10 @@ impl Kernel {
                 }
             }
             let goal = self.slots.get(s).id;
+            if self.conf_on() {
+                let next = if policy & OFF_POLICY != 0 { cl.iter().copied().find(|&c| self.prefs.get(c).numeric_value == top_value).unwrap_or(r) } else { r };
+                self.conf_set_next(s, next);
+            }
             if policy & OFF_POLICY != 0 {
                 self.rl_perform_update(top_value, top_rl, goal, true);
                 if policy == Q_LEARNING && self.prefs.get(r).numeric_value != top_value {
@@ -761,6 +794,8 @@ impl Kernel {
                 let (v, c) = (self.prefs.get(r).numeric_value, self.prefs.get(r).rl_contribution);
                 self.rl_perform_update(v, c, goal, true);
             }
+            self.conf.next_se2 = (0.0, 0.0);
+            self.conf.next.clear();
         }
         r
     }
@@ -876,6 +911,7 @@ impl Kernel {
             CONFLICT_IMPASSE => (self.pre.conflict, self.pre.multiple),
             TIE_IMPASSE => (self.pre.tie, self.pre.multiple),
             NO_CHANGE_IMPASSE => (self.pre.no_change, self.pre.none),
+            UNCERTAIN_IMPASSE => (self.conf.sym, self.pre.multiple),
             _ => (NIL, NIL),
         };
         if v1 != NIL {
@@ -1162,7 +1198,12 @@ impl Kernel {
         self.on_goal_removed(goal);
         if goal != self.top_goal && self.rl_on() {
             self.rl_tabulate_reward_value_for_goal(goal);
-            self.rl_perform_update(0.0, true, goal, false);
+            // (an operator cut off when an uncertain impasse ended did not end its episode)
+            if self.conf_cut_off(goal) {
+                self.carry_back(goal);
+            } else {
+                self.rl_perform_update(0.0, true, goal, false);
+            }
             self.rl_clear_refs(goal);
         }
         if goal == self.top_goal {
@@ -1287,6 +1328,9 @@ impl Kernel {
                 if v == self.pre.conflict {
                     return CONFLICT_IMPASSE;
                 }
+                if v == self.conf.sym && v != NIL {
+                    return UNCERTAIN_IMPASSE;
+                }
                 if v == self.pre.none {
                     return NONE_IMPASSE;
                 }
@@ -1325,6 +1369,7 @@ impl Kernel {
                 return true;
             }
         } else {
+            self.conf.err = 0.0;
             let (t, c) = self.run_preference_semantics(s, false);
             impasse_type = t;
             candidates = c;
@@ -1333,6 +1378,7 @@ impl Kernel {
                     CONSTRAINT_FAILURE_IMPASSE => "constraint".into(),
                     CONFLICT_IMPASSE => "conflict".into(),
                     TIE_IMPASSE => "tie".into(),
+                    UNCERTAIN_IMPASSE => "uncertain".into(),
                     NO_CHANGE_IMPASSE => "none".into(),
                     _ => {
                         let v = if c == NIL { NIL } else { self.pval(c) };
@@ -1388,6 +1434,7 @@ impl Kernel {
             self.wmes.get_mut(w).pref = candidates;
             self.pref_add_ref(candidates);
             self.add_wme_to_wm(w);
+            self.conf_selected(goal, w);
             let mut t = candidates;
             while t != NIL {
                 let nx = self.ncand(t);
@@ -1404,6 +1451,11 @@ impl Kernel {
             let lg = self.idd(goal).lower_goal;
             self.update_impasse_items(lg, candidates);
             return false;
+        }
+        if impasse_type == NO_CHANGE_IMPASSE && attribute_of_impasse == self.pre.state && self.idd(goal).impasse_type == UNCERTAIN_IMPASSE {
+            // (the substate has nothing more to add: the state above decides next)
+            self.conf.age = self.conf.budget;
+            return true;
         }
         let mut t = candidates;
         while t != NIL {
@@ -1436,6 +1488,9 @@ impl Kernel {
 
     /// `decide_context_slots`.
     pub fn decide_context_slots(&mut self) {
+        if self.conf.impasse {
+            self.conf_reopen();
+        }
         let mut goal = if self.highest_goal_whose_context_changed != NIL {
             self.highest_goal_whose_context_changed
         } else {
@@ -1512,7 +1567,7 @@ impl Kernel {
                 let next = self.prefs.get(p).ilink.next;
                 let (ty, os) = (self.prefs.get(p).ty, self.prefs.get(p).o_supported);
                 if ty == REJECT && os {
-                } else if in_ms || os {
+                } else if (in_ms || os) && !(ty == NUMERIC_INDIFFERENT && self.conf_on() && self.pick_has_higher_clone(p)) {
                     if !self.add_pref_to_tm(p) {
                         self.pref_add_ref(p);
                         self.pref_remove_ref(p);

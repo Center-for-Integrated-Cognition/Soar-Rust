@@ -1,0 +1,25 @@
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  RL only, e=0.1                  0.1048    0.0835    -0.149          1       17441     0.4
+blackjack  RL only, e=0.02                 0.0943    0.0744    -0.133          1       17504     0.4
+blackjack  RL only, e=0.1, rate 0.1        0.1016    0.0845    -0.137          1       17307     0.4
+blackjack  every decision, 10              0.0119    0.0046    -0.055      76403      432208    16.4
+blackjack  once per situation, 50          0.0199    0.0194    -0.054      13961       94845     4.3
+blackjack  once per situation, 200         0.0137    0.0132    -0.058      55681      324965    13.0
+blackjack  once per situation, 1000        0.0079    0.0092    -0.046     278201     1551018    74.5
+blackjack  uncertain                       0.0050    0.0041    -0.059      79609      451071    18.7
+dice       RL only, e=0.1                  0.1797    0.1261     0.228          1        4261     0.1
+dice       RL only, e=0.02                 0.2217    0.2129     0.191          1        3987     0.1
+dice       RL only, e=0.1, rate 0.1        0.2334    0.2244     0.175          1        3909     0.1
+dice       every decision, 10              0.0106    0.0015     0.410      38649      241305     6.7
+dice       once per situation, 50          0.0673    0.0645     0.347       1051       10950     0.3
+dice       once per situation, 200         0.0269    0.0278     0.377       5361       35207     1.0
+dice       once per situation, 1000        0.0128    0.0133     0.393      26201      151419     4.4
+dice       uncertain                       0.0057    0.0053     0.403       6256       41032     1.0
+maze       RL only, e=0.1                  0.1281    0.1004     0.884          1        4802     0.3
+maze       RL only, e=0.02                 0.1159    0.0108     0.956          1        5128     0.2
+maze       RL only, e=0.1, rate 0.1        0.2013    0.1748     0.869          1        5245     0.2
+maze       every decision, 10              0.0008    0.0007     0.962      33055      305570    28.8
+maze       once per situation, 50          0.0403    0.0378     0.931        371        8357     0.5
+maze       once per situation, 200         0.0423    0.0425     0.913       1761       21153     1.7
+maze       once per situation, 1000        0.0382    0.0397     0.910       8601       82946     9.2
+maze       uncertain                       0.0086    0.0075     0.953       1850       21490     1.8

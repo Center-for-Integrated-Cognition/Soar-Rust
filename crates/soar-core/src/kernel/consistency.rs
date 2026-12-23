@@ -45,6 +45,10 @@ impl Kernel {
             NONE_IMPASSE
         };
         let (new_impasse_type, candidates) = self.run_preference_semantics(s, true);
+        if current_impasse_type == UNCERTAIN_IMPASSE && new_impasse_type == NONE_IMPASSE {
+            // (whether the values are certain enough now is for the decision phase)
+            return candidates != NIL && self.prefs.get(candidates).next_candidate != NIL;
+        }
         if current_impasse_type != new_impasse_type {
             return false;
         }

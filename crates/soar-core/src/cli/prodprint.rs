@@ -586,6 +586,11 @@ impl Agent {
         w.put("\n    -->\n  ");
         w.put("  ");
         print_actions(&mut w, &acts, 4, internal);
+        let ev = self.kprod(&p.name).filter(|_| !p.template && acts.len() == 1).and_then(|i| self.k.conf_text(i));
+        if let Some((t, what)) = ev.filter(|_| matches!(acts[0], Action::Pref(_, _, PrefKind::NumericIndiff, _, _)) && w.s.ends_with(')')) {
+            w.s.pop();
+            w.put(&format!("{})\n    # {}", t, what));
+        }
         w.put("\n}\n");
         w.s
     }

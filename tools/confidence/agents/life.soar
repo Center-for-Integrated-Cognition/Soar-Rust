@@ -1,0 +1,117 @@
+# See ../life.py, which adds the world (^world), the agent's model of it (rules that give
+# the imagined operator a ^chance) and the settings.
+
+sp {life*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name life ^trial 0)}
+
+# --- the world
+sp {life*stop
+    (state <s> ^name life ^trial <t> ^world.end <t>)
+-->
+    (halt)}
+sp {life*propose*deal
+    (state <s> ^name life -^thing)
+-->
+    (<s> ^operator.name deal)}
+sp {life*apply*deal
+    (state <s> ^name life ^operator.name deal ^trial <t> ^world.phase <p>)
+    (<p> ^from <= <t> ^to > <t> ^kind <k>)
+-->
+    (<s> ^thing <i> ^phase <p>)
+    (<i> ^kind <k> ^f0 (rand-int 3) ^f1 (rand-int 3) ^f2 (rand-int 3) ^f3 (rand-int 3) ^f4 (rand-int 3) ^f5 (rand-int 3))}
+sp {life*apply*use
+    (state <s> ^name life ^operator <o> ^thing <i> ^phase <p>)
+    (<o> ^name use)
+-->
+    (<s> ^roll (+ 1 (rand-int 99)))}
+sp {life*use*works
+    (state <s> ^name life ^operator <o> ^thing <i> ^phase <p> ^roll <r>)
+    (<o> ^name use ^is <a>)
+    (<p> ^tool <t>)
+    (<t> ^is <a> ^x <x> ^y <y> ^chance <c>)
+    (<i> ^<x> <v> ^<y> <w>)
+    (<c> ^v <v> ^w <w> ^p >= <r>)
+-->
+    (<s> ^outcome 1)}
+sp {life*use*fails
+    (state <s> ^name life ^operator <o> ^thing <i> ^phase <p> ^roll <r>)
+    (<o> ^name use ^is <a>)
+    (<p> ^tool <t>)
+    (<t> ^is <a> ^x <x> ^y <y> ^chance <c>)
+    (<i> ^<x> <v> ^<y> <w>)
+    (<c> ^v <v> ^w <w> ^p < <r>)
+-->
+    (<s> ^outcome 0)}
+sp {life*use*end
+    (state <s> ^name life ^operator <o> ^thing <i> ^phase <p> ^roll <r> ^outcome <x> ^trial <t> ^reward-link <rl>)
+    (<o> ^name use ^is <a>)
+    (<i> ^kind <k> ^f0 <f0> ^f1 <f1> ^f2 <f2> ^f3 <f3> ^f4 <f4> ^f5 <f5>)
+-->
+    (write (crlf) |T | <t> | | <k> | | <a> | | <f0> | | <f1> | | <f2> | | <f3> | | <f4> | | <f5>)
+    (<rl> ^reward <y>)
+    (<y> ^value <x> ^for <t>)
+    (<s> ^thing <i> - ^phase <p> - ^roll <r> - ^outcome <x> - ^trial <t> - ^trial (+ <t> 1))}
+sp {life*reward*remove
+    (state <s> ^name life ^reward-link <rl> ^operator.name use ^trial <t>)
+    (<rl> ^reward <r>)
+    (<r> ^for < <t>)
+-->
+    (<rl> ^reward <r> -)}
+
+# --- the task
+sp {life*propose*use
+    (state <s> ^name life ^thing <i>)
+-->
+    (<s> ^operator <o1> + ^operator <o2> + ^operator <o3> +)
+    (<o1> ^name use ^is a)
+    (<o2> ^name use ^is b)
+    (<o3> ^name use ^is c)}
+
+# --- thinking: imagine what a tool would do, again and again
+sp {eval*elaborate
+    (state <s> ^impasse { << tie uncertain >> } ^superstate <ss>)
+    (<ss> ^name life ^thing <i>)
+-->
+    (<s> ^name eval ^thing <i> ^top <ss>)}
+sp {eval*propose*imagine
+    (state <s> ^name eval ^item <i> -^result)
+-->
+    (<s> ^operator <o> + ^operator <o> =)
+    (<o> ^name imagine ^item <i>)}
+sp {eval*apply*imagine
+    (state <s> ^name eval ^operator <o>)
+    (<o> ^name imagine ^chance <c>)
+-->
+    (<s> ^roll (+ 1 (rand-int 99)))}
+sp {eval*works
+    (state <s> ^name eval ^operator <o> ^roll { <r> <= <c> })
+    (<o> ^name imagine ^item <i> ^chance <c>)
+-->
+    (write (crlf) |I|)
+    (<s> ^result <x>)
+    (<x> ^item <i> ^value 1.0 ^roll <r>)}
+sp {eval*fails
+    (state <s> ^name eval ^operator <o> ^roll { <r> > <c> })
+    (<o> ^name imagine ^item <i> ^chance <c>)
+-->
+    (write (crlf) |I|)
+    (<s> ^result <x>)
+    (<x> ^item <i> ^value 0.0 ^roll <r>)}
+sp {eval*return
+    (state <s> ^name eval ^result <x> ^top <ss>)
+    (<x> ^item <i> ^value <v>)
+    (<ss> ^operator <i> +)
+-->
+    (<ss> ^operator <i> = <v>)}
+sp {eval*propose*next
+    (state <s> ^name eval ^result <x>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name next ^result <x>)}
+sp {eval*apply*next
+    (state <s> ^name eval ^operator <o> ^result <x> ^roll <r>)
+    (<o> ^name next)
+-->
+    (<s> ^result <x> - ^roll <r> -)}

@@ -237,9 +237,91 @@ impl Agent {
                 }
                 _ => Err("Syntax: decide select <id>".into()),
             },
+            Some("confidence") => self.decide_confidence(&a[2..]),
             Some("?" | "help") => Ok(self.decide_summary()),
             Some(_) => Err("Invalid decide command.  Use 'decide ?' to see a list of valid settings.".into()),
         }
+    }
+
+    /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
+    fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
+        use crate::kernel::confidence::Results;
+        const USE: &str = "Syntax: decide confidence [impasse on|off | evidence|kinds|records|judge on|off | margin|z|variance|budget|max-error|agree <value> | results auto|whole|start | rules]";
+        if a == ["rules"] {
+            let mut o = String::new();
+            for (i, p) in self.k.prods.iter().enumerate().filter(|(_, p)| p.rl.rule && p.rl.conf.n() > 0.0) {
+                let r = &p.rl;
+                o.push_str(&format!("{}  value {}  error {}  updates {}  simulated {}\n", p.name, g6(r.ecr + r.efr), g6(self.k.conf_se2(i as u32).0.sqrt()), g6(r.conf.n()), g6(r.conf.sim.n)));
+            }
+            return Ok(o);
+        }
+        if let [name, v] = a {
+            let x: Option<f64> = v.parse().ok().filter(|x: &f64| x.is_finite() && *x >= 0.0);
+            let k = &mut self.k;
+            match (*name, *v, x) {
+                ("impasse", "on", _) => {
+                    k.conf.sym = k.syms.intern(&crate::sym::Sym::str("uncertain"));
+                    k.conf.impasse = true;
+                }
+                ("impasse", "off", _) => k.conf.impasse = false,
+                ("evidence", "on", _) => k.conf.plain = false,
+                ("evidence", "off", _) => k.conf.plain = true,
+                ("results", "auto", _) => k.conf.results = Results::Auto,
+                ("results", "whole", _) => k.conf.results = Results::Whole,
+                ("results", "start", _) => k.conf.results = Results::Start,
+                ("kinds", "on" | "off", _) => k.conf.kinds = *v == "on",
+                ("records", "on" | "off", _) => k.conf.records = *v == "on",
+                ("judge", "on" | "off", _) => k.conf.judge = *v == "on",
+                ("margin", _, Some(x)) => k.conf.margin = x,
+                ("z", _, Some(x)) => k.conf.z = x,
+                ("variance", _, Some(x)) => k.conf.variance = x,
+                ("budget", _, Some(x)) => k.conf.budget = x as u32,
+                ("max-error", _, Some(x)) => k.conf.max_error = x,
+                ("agree", _, Some(x)) => k.conf.agree = x as usize,
+                _ => return Err(USE.into()),
+            }
+            return Ok(format!("confidence {} is now {}\n", name, v));
+        }
+        if !a.is_empty() {
+            return Err(USE.into());
+        }
+        let c = &self.k.conf;
+        let [made, better, equal, out, stuck] = c.stats;
+        Ok(format!(
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  records    {} (values from the one-step records)\n  judge      {} (the model, by its one-step outcomes)\n  results    {} (what a numeric result says of a value)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
+            if c.impasse { "on" } else { "off" },
+            g6(c.margin),
+            g6(c.z),
+            g6(c.variance),
+            c.budget,
+            g6(c.max_error),
+            c.agree,
+            if c.plain { "off" } else { "on" },
+            if c.kinds { "on" } else { "off" },
+            if c.records { "on" } else { "off" },
+            if c.judge { "on" } else { "off" },
+            match c.results {
+                Results::Auto => "auto",
+                Results::Whole => "whole",
+                Results::Start => "start",
+            },
+            self.chunk_param_value("allow-uncertain-operators"),
+            made,
+            better,
+            equal,
+            out,
+            stuck,
+            c.traced[0],
+            c.traced[1],
+            g6(self.k.conf_bias2().sqrt()),
+            c.refused,
+            c.picks.stats[0],
+            c.picks.stats[1],
+            c.picks.stats[3],
+            c.picks.lifts[0],
+            c.picks.lifts[1],
+            c.picks.stats[2]
+        ))
     }
 
     /// Apply one exploration setting: to the settings a later `source` builds with, and to the
