@@ -24,6 +24,16 @@ pub enum ChunkFilter {
     Confident,
 }
 
+/// What a substate's numeric result says of its operator's value (`decide confidence results`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Results {
+    /// All of it with a discount rate of 0, and otherwise where it starts.
+    #[default]
+    Auto,
+    Whole,
+    Start,
+}
+
 /// The least step of the carried error.
 const CARRY: f64 = 0.1;
 
@@ -90,10 +100,12 @@ pub struct RlConf {
     pub said: [f64; 3],
     /// How far apart the real and the simulated outcomes are (`Kernel::outcomes_apart`).
     pub apart: (f64, f64),
+    /// Results the value started from (without evidence yet).
+    pub starts: f64,
 }
 
 impl RlConf {
-    pub const NONE: RlConf = RlConf { real: Evidence::NONE, sim: Evidence::NONE, said: [0.0; 3], apart: (0.0, 0.0) };
+    pub const NONE: RlConf = RlConf { real: Evidence::NONE, sim: Evidence::NONE, said: [0.0; 3], apart: (0.0, 0.0), starts: 0.0 };
 
     pub fn n(&self) -> f64 {
         self.real.n + self.sim.n
@@ -213,6 +225,7 @@ pub struct Confidence {
     pub records: bool,
     /// The model is judged by its one-step outcomes (off: it is taken to be right).
     pub judge: bool,
+    pub results: Results,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -261,6 +274,7 @@ impl Default for Confidence {
             kinds: true,
             records: true,
             judge: true,
+            results: Results::Auto,
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
@@ -529,14 +543,31 @@ impl Kernel {
     /// An uncertain impasse may be made here: not inside another one (whose substates work
     /// with the values as they are).
     fn conf_may_impasse(&self, goal: Sym) -> bool {
+        !self.conf_cut_off(goal)
+    }
+
+    /// The state goes because an uncertain impasse, its own or one above it, is over: what it was
+    /// doing was cut off, and nothing can be said of what would have followed.
+    pub fn conf_cut_off(&self, goal: Sym) -> bool {
         let mut g = goal;
         while g != NIL {
             if self.idd(g).impasse_type == UNCERTAIN_IMPASSE {
-                return false;
+                return true;
             }
             g = self.idd(g).higher_goal;
         }
-        true
+        false
+    }
+
+    /// A numeric result is an estimate of all that follows its operator, and so evidence for the
+    /// value. Otherwise it is only what the value starts from.
+    pub fn conf_whole(&self) -> bool {
+        match self.conf.results {
+            Results::Whole => true,
+            Results::Start => false,
+            // (with a discount rate of 0 nothing that follows counts)
+            Results::Auto => self.rl.p.discount_rate == 0.0,
+        }
     }
 
     /// The numeric decision in this slot. `None`: make (or keep) an uncertain impasse;

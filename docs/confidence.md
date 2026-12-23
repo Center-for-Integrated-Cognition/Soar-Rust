@@ -48,7 +48,7 @@ compared with each other one. It is *better* (the interval around the difference
 **Impasse.** An unresolved decision makes a substate with `^impasse uncertain`, `^attribute
 operator`, `^choices multiple` and the `^item`s. It ends when the comparison is settled, when the
 substate has nothing left to do (a state no-change), or when the budget runs out; the exploration
-policy then picks. A better operator is taken without exploring. There is no uncertain impasse
+policy then picks. An operator that is cut off when it ends leaves no record of its outcome. A better operator is taken without exploring. There is no uncertain impasse
 inside another.
 
 **Chunking.** With `chunk allow-uncertain-operators confident`, a chunk that rests on an
@@ -58,10 +58,17 @@ part of an operator's application:
 | The result | What is learned |
 |---|---|
 | comes about whichever operator is picked | The chunk, after the same result has come about six times (`agree`) without the pick in question, and never failed to. Until then it is held, and the substate supports its result as usual |
-| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance). A later result of the same rule for the same operator, or a later chunk with the same conditions, goes into its value and evidence. (By default 9.6.6 drops the second of two such chunks with the same conditions) |
+| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance), or only from a starting value (below). A later result of the same rule for the same operator, or a later chunk with the same conditions, goes into its value and evidence. (By default 9.6.6 drops the second of two such chunks with the same conditions) |
 | is the pick, among equivalent operators: `A >` one time, `B >` another | One chunk that prefers both and makes them indifferent |
 | is what the pick does, such as an element that names it | The alternatives, as operators that compete (below) |
 | comes from the agent's own `rand-int` or `rand-float` in the substate | Nothing, unless it is a numeric preference |
+
+**Starting values.** With a discount rate above 0, the value of an RL rule includes what follows its
+operator. A result may be an estimate of all that, or only a place to start, and the kernel cannot
+tell which. To take a starting value for evidence makes the agent sure too early, while the reverse
+only costs it more thinking. So a result is evidence with a discount rate of 0, where nothing that
+follows counts, and otherwise a starting value, which has no count until the rule has outcomes.
+`decide confidence results whole|start` says which it is.
 
 **Competing operators.** When the substate applies an operator O, and each candidate has had its
 turn at least `agree` times in the same situation with the same result each time, chunking makes:
@@ -94,6 +101,7 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence kinds on\|off` | on | real and simulated evidence apart; off: all counts as real |
 | `decide confidence records on\|off` | on | values from the one-step records; off: RL's usual update |
 | `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
+| `decide confidence results auto\|whole\|start` | auto | what a numeric result says of its operator's value: `whole`, evidence for all of it; `start`, where it starts; `auto`, whole with a discount rate of 0 |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
 

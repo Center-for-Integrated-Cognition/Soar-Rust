@@ -377,6 +377,16 @@ impl Kernel {
     }
 
     fn pick_observe(&mut self, p: u32, v: f64) {
+        if !self.conf_whole() {
+            // (a mean of starting values, until there is evidence)
+            let r = &mut self.prods[p as usize].rl;
+            if r.conf.n() == 0.0 && r.update_count == 0.0 {
+                r.conf.starts = r.conf.starts.max(1.0) + 1.0;
+                r.efr += (v - r.ecr - r.efr) / r.conf.starts;
+                self.rl_set_rule_value(p);
+            }
+            return;
+        }
         let r = &mut self.prods[p as usize].rl;
         // (it is worked out inside the agent, so it counts as simulated)
         let real = !self.conf.kinds;
@@ -393,8 +403,11 @@ impl Kernel {
         self.rl_set_rule_value(p);
     }
 
-    /// A chunk that is an RL rule starts from one observation.
+    /// A chunk that is an RL rule starts from one observation, if its result is one.
     pub fn pick_new_rl_chunk(&mut self, p: u32) {
+        if !self.conf_whole() {
+            return;
+        }
         let exp = self.rl.p.decay_mode == DECAY_EXP;
         let r = &mut self.prods[p as usize].rl;
         if r.rule && r.conf == RlConf::NONE {

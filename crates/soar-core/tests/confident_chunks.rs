@@ -162,3 +162,13 @@ fn evidence_can_be_counted_as_one_kind() {
     let off = learned("imagine.soar", &[&rl[..], &["decide confidence kinds off"]].concat(), 500);
     assert!(!off.is_empty() && !off.iter().any(|r| r.contains("simulated count")));
 }
+
+#[test]
+fn a_result_is_a_starting_value_where_more_follows() {
+    let rl = |discount: &'static str| ["rl --set learning on", "rl --set decay-mode exp", "rl --set temporal-extension off", discount, "decide confidence impasse on", CONFIDENT];
+    // (nothing that follows counts, so what is imagined is the value, and is evidence for it)
+    let whole = learned("imagine.soar", &rl("rl --set discount-rate 0"), 4);
+    assert!(!whole.is_empty() && whole.iter().all(|r| r.contains("simulated count")), "{:?}", whole);
+    let start = learned("imagine.soar", &rl("rl --set discount-rate 0.9"), 4);
+    assert!(!start.is_empty() && !start.iter().any(|r| r.contains("count")), "{:?}", start);
+}
