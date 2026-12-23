@@ -207,6 +207,12 @@ pub struct Confidence {
     pub agree: usize,
     /// Print (and save) rules without the evidence, as Soar 9.6.6 can read them.
     pub plain: bool,
+    /// Real and simulated evidence are kept apart (off: all counts as real).
+    pub kinds: bool,
+    /// Values are worked out again from the one-step records (off: RL's usual update).
+    pub records: bool,
+    /// The model is judged by its one-step outcomes (off: it is taken to be right).
+    pub judge: bool,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -252,6 +258,9 @@ impl Default for Confidence {
             max_error: 0.001,
             agree: 6,
             plain: false,
+            kinds: true,
+            records: true,
+            judge: true,
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
@@ -310,7 +319,7 @@ impl Kernel {
     /// The rule's evidence has changed (or, with `gone`, no longer counts).
     pub fn conf_note_bias(&mut self, prod: u32, gone: bool) {
         let (prior, m) = (self.conf.variance, self.conf.margin.max(1e-3));
-        let apart = if gone { None } else { self.outcomes_apart(prod, prior) };
+        let apart = if gone || !self.conf.judge { None } else { self.outcomes_apart(prod, prior) };
         if gone {
             self.prods[prod as usize].rl.outcomes = None;
         }

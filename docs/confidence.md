@@ -91,6 +91,9 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
 | `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
 | `decide confidence evidence on\|off` | on | write the evidence into printed and saved rules |
+| `decide confidence kinds on\|off` | on | real and simulated evidence apart; off: all counts as real |
+| `decide confidence records on\|off` | on | values from the one-step records; off: RL's usual update |
+| `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
 

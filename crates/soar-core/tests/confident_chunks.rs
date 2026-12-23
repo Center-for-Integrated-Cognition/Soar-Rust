@@ -153,3 +153,12 @@ fn a_value_comes_back_along_a_chain_at_once() {
     // (one walk of five steps: with one-step updates only the last step would have a value)
     assert_eq!(t.lines().filter(|l| l.contains("  value 1  ")).count(), 5, "{}", t);
 }
+
+#[test]
+fn evidence_can_be_counted_as_one_kind() {
+    let rl = ["rl --set learning on", "rl --set decay-mode exp", "rl --set temporal-extension off", "rl --set discount-rate 0", "decide confidence impasse on", CONFIDENT];
+    let on = learned("imagine.soar", &rl, 500);
+    assert!(on.iter().any(|r| r.contains("simulated count")));
+    let off = learned("imagine.soar", &[&rl[..], &["decide confidence kinds off"]].concat(), 500);
+    assert!(!off.is_empty() && !off.iter().any(|r| r.contains("simulated count")));
+}
