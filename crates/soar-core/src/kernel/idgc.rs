@@ -145,6 +145,7 @@ impl Kernel {
                 self.previous_active_goal,
                 self.highest_active_goal,
                 self.prev_top_state,
+                self.conf.sym,
             ] {
                 root(s);
             }

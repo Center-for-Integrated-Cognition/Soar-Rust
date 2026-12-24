@@ -172,3 +172,34 @@ fn a_result_is_a_starting_value_where_more_follows() {
     let start = learned("imagine.soar", &rl("rl --set discount-rate 0.9"), 4);
     assert!(!start.is_empty() && !start.iter().any(|r| r.contains("count")), "{:?}", start);
 }
+
+#[test]
+fn the_impasse_name_outlives_the_impasses() {
+    // (no rule names the impasse, so between two of them nothing else refers to `uncertain`,
+    // and unused symbols are freed now and then)
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "decide srand 2",
+        "rl --set learning on",
+        "rl --set decay-mode exp",
+        "rl --set temporal-extension off",
+        "rl --set discount-rate 0",
+        "decide confidence impasse on",
+        "sp {init (state <s> ^superstate nil) --> (<s> ^trial 0)}",
+        "sp {deal (state <s> ^superstate nil -^thing) --> (<s> ^operator.name deal)}",
+        "sp {deal*apply (state <s> ^operator.name deal) --> (<s> ^thing.side (rand-int 1))}",
+        "sp {use (state <s> ^superstate nil ^thing) --> (<s> ^operator <a> + ^operator <b> +) (<a> ^is 0) (<b> ^is 1)}",
+        "sp {rl*0 (state <s> ^operator <o> +) (<o> ^is 0) --> (<s> ^operator <o> = 0.0)}",
+        "sp {rl*1 (state <s> ^operator <o> +) (<o> ^is 1) --> (<s> ^operator <o> = 0.0)}",
+        "sp {right (state <s> ^operator.is <x> ^thing.side <x> ^trial <t> ^reward-link <r>) --> (<r> ^reward <w>) (<w> ^value 1 ^for <t>)}",
+        "sp {next (state <s> ^operator.is ^thing <i> ^trial <t>) --> (<s> ^thing <i> - ^trial <t> - ^trial (+ <t> 1))}",
+        "sp {forget (state <s> ^operator.name deal ^reward-link <r>) (<r> ^reward <w>) (<w> ^for) --> (<r> ^reward <w> -)}",
+        "run 6000",
+    ] {
+        a.execute(c).unwrap();
+    }
+    let (p, r) = a.execute("decide confidence").unwrap();
+    let t = format!("{p}{r}");
+    assert!(t.contains("Uncertain impasses: ") && !t.contains("Uncertain impasses: 0 "), "{t}");
+}
