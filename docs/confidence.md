@@ -368,6 +368,54 @@ Open:
 - Limit 2 tries every pair after enough failures, also where one property is enough: noise
   looks like a failure.
 
+## Past episodes in place of an action model
+
+Asked for by John Laird, 2026-12-24, as the step after the failed-expectation impasse. `library/recall.soar`
+lets lookahead go on where the agent has no rules that apply an operator in the copy of the
+situation. In the operator no-change impasse that follows, it asks episodic memory for the last time the operator was used in
+the same situation (`^require`), steps to the next episode (`^next` with `^changes only`), and makes those
+changes in the copy. The two commands are from John's action-model library of December 2026.
+
+- **Only on need.** It runs in that impasse and adds no decisions to the agent otherwise. With `epmem --set phase selection`
+  the episode holds the selected operator, so nothing has to record the action.
+- **Only the real state is stored.** Substates ask, and are neither stored nor retrieved (John, 2026-12-24).
+- **No setup by task or operator**, except that what the agent works out itself (here, that its goal is
+  reached) must be excluded from episodic memory. Otherwise it would come back as part of what happened.
+- **An operator never used in that situation gives no prediction**, and lookahead gives the simulation up.
+- A simulation asks at most 5 times (`^recall-limit`).
+
+**A change in the kernel** (`silent.rs`). Simulations now run into operators that nothing can
+predict. The values before them inherit that uncertainty, and the impasse used to think on to the end of its budget. Such an
+operator's error now counts as one that thinking cannot reduce, wherever it comes up in a simulation. In the maze below
+with six goals this cut the decisions of an agent without a model from 153,076 to 10,878, for about the same number of moves.
+
+**The test** (`tools/confidence/recall.py`): Sutton's Dyna maze, 9x6 cells, deterministic, 60 episodes, 8
+seeds. RL rules test the cell, the goal and the move. The goal is always the same, or one of six at random. The numbers are
+moves beyond the shortest way, per episode.
+
+| Goal | Agent | Episodes 1-15 | 16-30 | 31-45 | 46-60 | All | Decisions |
+|---|---|---|---|---|---|---|---|
+| one | RL only | 168.4 | 18.0 | 4.4 | 4.5 | 48.8 | 3,911 |
+| | uncertain impasse, no model | 47.9 | 6.1 | 5.8 | 5.3 | 16.3 | 5,835 |
+| | uncertain impasse, episodes | 26.2 | 3.7 | 3.2 | 3.1 | 9.1 | 285,884 |
+| six | RL only | 158.7 | 84.6 | 56.0 | 49.0 | 87.1 | 5,938 |
+| | uncertain impasse, no model | 58.6 | 21.8 | 6.6 | 5.4 | 23.1 | 10,878 |
+| | uncertain impasse, episodes | 89.6 | 7.7 | 3.1 | 3.2 | 25.9 | 283,346 |
+
+With six goals the first 15 episodes vary widely. Over 24 other seeds they took 94.6 extra moves without a
+model (standard error 9.2) and 76.1 with episodes (8.8), which is no clear difference.
+
+Open:
+- **Cost.** An imagined move takes about 8 decisions, and the agent makes 26 to 49 times the decisions of one without a model.
+  Model elements in semantic memory, compiled to a rule after 3 confirmations, would bring that down (John's design); neither is used yet.
+- **The same situation means the same constants on the state, all of them.** One irrelevant property that keeps changing would
+  end the predictions. The properties that RL rules test are what should be compared. Structures are neither
+  compared nor changed; for objects John's library has the mapping.
+- **Chance.** It takes the last such episode, so in a world of chance it would be sure of one outcome. Not tested.
+- **A remembered outcome is not new evidence**, but it is counted as simulated evidence. This does no harm in a
+  deterministic world.
+- A random walk of 5 steps rarely finds a goal that the RL values say nothing about yet.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,

@@ -1,0 +1,257 @@
+# Sutton's Dyna maze: 9x6 cells with walls. A move always goes the way meant. The agent sees its cell
+# and the ways open to it. Where a move leads is known to the world's rules alone, which work only
+# on the real state. The goal is the agent's own, on a structure: ^desired.x and .y. With
+# ^stats.goals once it is always (8,5); otherwise it is another one of six after each episode.
+
+# (what the agent works out itself is not part of what happened)
+epmem --set exclusions done
+epmem --set exclusions reward
+
+sp {grid*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name grid ^stats <st> ^map <m>)
+    (<m> ^step <a0>) (<a0> ^x 0 ^y 0 ^go north ^to-x 0 ^to-y 1)
+    (<m> ^step <a1>) (<a1> ^x 0 ^y 0 ^go east ^to-x 1 ^to-y 0)
+    (<m> ^step <a2>) (<a2> ^x 0 ^y 1 ^go north ^to-x 0 ^to-y 2)
+    (<m> ^step <a3>) (<a3> ^x 0 ^y 1 ^go south ^to-x 0 ^to-y 0)
+    (<m> ^step <a4>) (<a4> ^x 0 ^y 1 ^go east ^to-x 1 ^to-y 1)
+    (<m> ^step <a5>) (<a5> ^x 0 ^y 2 ^go north ^to-x 0 ^to-y 3)
+    (<m> ^step <a6>) (<a6> ^x 0 ^y 2 ^go south ^to-x 0 ^to-y 1)
+    (<m> ^step <a7>) (<a7> ^x 0 ^y 2 ^go east ^to-x 1 ^to-y 2)
+    (<m> ^step <a8>) (<a8> ^x 0 ^y 3 ^go north ^to-x 0 ^to-y 4)
+    (<m> ^step <a9>) (<a9> ^x 0 ^y 3 ^go south ^to-x 0 ^to-y 2)
+    (<m> ^step <a10>) (<a10> ^x 0 ^y 3 ^go east ^to-x 1 ^to-y 3)
+    (<m> ^step <a11>) (<a11> ^x 0 ^y 4 ^go north ^to-x 0 ^to-y 5)
+    (<m> ^step <a12>) (<a12> ^x 0 ^y 4 ^go south ^to-x 0 ^to-y 3)
+    (<m> ^step <a13>) (<a13> ^x 0 ^y 4 ^go east ^to-x 1 ^to-y 4)
+    (<m> ^step <a14>) (<a14> ^x 0 ^y 5 ^go south ^to-x 0 ^to-y 4)
+    (<m> ^step <a15>) (<a15> ^x 0 ^y 5 ^go east ^to-x 1 ^to-y 5)
+    (<m> ^step <a16>) (<a16> ^x 1 ^y 0 ^go north ^to-x 1 ^to-y 1)
+    (<m> ^step <a17>) (<a17> ^x 1 ^y 0 ^go east ^to-x 2 ^to-y 0)
+    (<m> ^step <a18>) (<a18> ^x 1 ^y 0 ^go west ^to-x 0 ^to-y 0)
+    (<m> ^step <a19>) (<a19> ^x 1 ^y 1 ^go north ^to-x 1 ^to-y 2)
+    (<m> ^step <a20>) (<a20> ^x 1 ^y 1 ^go south ^to-x 1 ^to-y 0)
+    (<m> ^step <a21>) (<a21> ^x 1 ^y 1 ^go east ^to-x 2 ^to-y 1)
+    (<m> ^step <a22>) (<a22> ^x 1 ^y 1 ^go west ^to-x 0 ^to-y 1)
+    (<m> ^step <a23>) (<a23> ^x 1 ^y 2 ^go north ^to-x 1 ^to-y 3)
+    (<m> ^step <a24>) (<a24> ^x 1 ^y 2 ^go south ^to-x 1 ^to-y 1)
+    (<m> ^step <a25>) (<a25> ^x 1 ^y 2 ^go west ^to-x 0 ^to-y 2)
+    (<m> ^step <a26>) (<a26> ^x 1 ^y 3 ^go north ^to-x 1 ^to-y 4)
+    (<m> ^step <a27>) (<a27> ^x 1 ^y 3 ^go south ^to-x 1 ^to-y 2)
+    (<m> ^step <a28>) (<a28> ^x 1 ^y 3 ^go west ^to-x 0 ^to-y 3)
+    (<m> ^step <a29>) (<a29> ^x 1 ^y 4 ^go north ^to-x 1 ^to-y 5)
+    (<m> ^step <a30>) (<a30> ^x 1 ^y 4 ^go south ^to-x 1 ^to-y 3)
+    (<m> ^step <a31>) (<a31> ^x 1 ^y 4 ^go west ^to-x 0 ^to-y 4)
+    (<m> ^step <a32>) (<a32> ^x 1 ^y 5 ^go south ^to-x 1 ^to-y 4)
+    (<m> ^step <a33>) (<a33> ^x 1 ^y 5 ^go east ^to-x 2 ^to-y 5)
+    (<m> ^step <a34>) (<a34> ^x 1 ^y 5 ^go west ^to-x 0 ^to-y 5)
+    (<m> ^step <a35>) (<a35> ^x 2 ^y 0 ^go north ^to-x 2 ^to-y 1)
+    (<m> ^step <a36>) (<a36> ^x 2 ^y 0 ^go east ^to-x 3 ^to-y 0)
+    (<m> ^step <a37>) (<a37> ^x 2 ^y 0 ^go west ^to-x 1 ^to-y 0)
+    (<m> ^step <a38>) (<a38> ^x 2 ^y 1 ^go south ^to-x 2 ^to-y 0)
+    (<m> ^step <a39>) (<a39> ^x 2 ^y 1 ^go east ^to-x 3 ^to-y 1)
+    (<m> ^step <a40>) (<a40> ^x 2 ^y 1 ^go west ^to-x 1 ^to-y 1)
+    (<m> ^step <a41>) (<a41> ^x 2 ^y 5 ^go east ^to-x 3 ^to-y 5)
+    (<m> ^step <a42>) (<a42> ^x 2 ^y 5 ^go west ^to-x 1 ^to-y 5)
+    (<m> ^step <a43>) (<a43> ^x 3 ^y 0 ^go north ^to-x 3 ^to-y 1)
+    (<m> ^step <a44>) (<a44> ^x 3 ^y 0 ^go east ^to-x 4 ^to-y 0)
+    (<m> ^step <a45>) (<a45> ^x 3 ^y 0 ^go west ^to-x 2 ^to-y 0)
+    (<m> ^step <a46>) (<a46> ^x 3 ^y 1 ^go north ^to-x 3 ^to-y 2)
+    (<m> ^step <a47>) (<a47> ^x 3 ^y 1 ^go south ^to-x 3 ^to-y 0)
+    (<m> ^step <a48>) (<a48> ^x 3 ^y 1 ^go east ^to-x 4 ^to-y 1)
+    (<m> ^step <a49>) (<a49> ^x 3 ^y 1 ^go west ^to-x 2 ^to-y 1)
+    (<m> ^step <a50>) (<a50> ^x 3 ^y 2 ^go north ^to-x 3 ^to-y 3)
+    (<m> ^step <a51>) (<a51> ^x 3 ^y 2 ^go south ^to-x 3 ^to-y 1)
+    (<m> ^step <a52>) (<a52> ^x 3 ^y 2 ^go east ^to-x 4 ^to-y 2)
+    (<m> ^step <a53>) (<a53> ^x 3 ^y 3 ^go north ^to-x 3 ^to-y 4)
+    (<m> ^step <a54>) (<a54> ^x 3 ^y 3 ^go south ^to-x 3 ^to-y 2)
+    (<m> ^step <a55>) (<a55> ^x 3 ^y 3 ^go east ^to-x 4 ^to-y 3)
+    (<m> ^step <a56>) (<a56> ^x 3 ^y 4 ^go north ^to-x 3 ^to-y 5)
+    (<m> ^step <a57>) (<a57> ^x 3 ^y 4 ^go south ^to-x 3 ^to-y 3)
+    (<m> ^step <a58>) (<a58> ^x 3 ^y 4 ^go east ^to-x 4 ^to-y 4)
+    (<m> ^step <a59>) (<a59> ^x 3 ^y 5 ^go south ^to-x 3 ^to-y 4)
+    (<m> ^step <a60>) (<a60> ^x 3 ^y 5 ^go east ^to-x 4 ^to-y 5)
+    (<m> ^step <a61>) (<a61> ^x 3 ^y 5 ^go west ^to-x 2 ^to-y 5)
+    (<m> ^step <a62>) (<a62> ^x 4 ^y 0 ^go north ^to-x 4 ^to-y 1)
+    (<m> ^step <a63>) (<a63> ^x 4 ^y 0 ^go east ^to-x 5 ^to-y 0)
+    (<m> ^step <a64>) (<a64> ^x 4 ^y 0 ^go west ^to-x 3 ^to-y 0)
+    (<m> ^step <a65>) (<a65> ^x 4 ^y 1 ^go north ^to-x 4 ^to-y 2)
+    (<m> ^step <a66>) (<a66> ^x 4 ^y 1 ^go south ^to-x 4 ^to-y 0)
+    (<m> ^step <a67>) (<a67> ^x 4 ^y 1 ^go west ^to-x 3 ^to-y 1)
+    (<m> ^step <a68>) (<a68> ^x 4 ^y 2 ^go north ^to-x 4 ^to-y 3)
+    (<m> ^step <a69>) (<a69> ^x 4 ^y 2 ^go south ^to-x 4 ^to-y 1)
+    (<m> ^step <a70>) (<a70> ^x 4 ^y 2 ^go east ^to-x 5 ^to-y 2)
+    (<m> ^step <a71>) (<a71> ^x 4 ^y 2 ^go west ^to-x 3 ^to-y 2)
+    (<m> ^step <a72>) (<a72> ^x 4 ^y 3 ^go north ^to-x 4 ^to-y 4)
+    (<m> ^step <a73>) (<a73> ^x 4 ^y 3 ^go south ^to-x 4 ^to-y 2)
+    (<m> ^step <a74>) (<a74> ^x 4 ^y 3 ^go east ^to-x 5 ^to-y 3)
+    (<m> ^step <a75>) (<a75> ^x 4 ^y 3 ^go west ^to-x 3 ^to-y 3)
+    (<m> ^step <a76>) (<a76> ^x 4 ^y 4 ^go north ^to-x 4 ^to-y 5)
+    (<m> ^step <a77>) (<a77> ^x 4 ^y 4 ^go south ^to-x 4 ^to-y 3)
+    (<m> ^step <a78>) (<a78> ^x 4 ^y 4 ^go east ^to-x 5 ^to-y 4)
+    (<m> ^step <a79>) (<a79> ^x 4 ^y 4 ^go west ^to-x 3 ^to-y 4)
+    (<m> ^step <a80>) (<a80> ^x 4 ^y 5 ^go south ^to-x 4 ^to-y 4)
+    (<m> ^step <a81>) (<a81> ^x 4 ^y 5 ^go east ^to-x 5 ^to-y 5)
+    (<m> ^step <a82>) (<a82> ^x 4 ^y 5 ^go west ^to-x 3 ^to-y 5)
+    (<m> ^step <a83>) (<a83> ^x 5 ^y 0 ^go east ^to-x 6 ^to-y 0)
+    (<m> ^step <a84>) (<a84> ^x 5 ^y 0 ^go west ^to-x 4 ^to-y 0)
+    (<m> ^step <a85>) (<a85> ^x 5 ^y 2 ^go north ^to-x 5 ^to-y 3)
+    (<m> ^step <a86>) (<a86> ^x 5 ^y 2 ^go east ^to-x 6 ^to-y 2)
+    (<m> ^step <a87>) (<a87> ^x 5 ^y 2 ^go west ^to-x 4 ^to-y 2)
+    (<m> ^step <a88>) (<a88> ^x 5 ^y 3 ^go north ^to-x 5 ^to-y 4)
+    (<m> ^step <a89>) (<a89> ^x 5 ^y 3 ^go south ^to-x 5 ^to-y 2)
+    (<m> ^step <a90>) (<a90> ^x 5 ^y 3 ^go east ^to-x 6 ^to-y 3)
+    (<m> ^step <a91>) (<a91> ^x 5 ^y 3 ^go west ^to-x 4 ^to-y 3)
+    (<m> ^step <a92>) (<a92> ^x 5 ^y 4 ^go north ^to-x 5 ^to-y 5)
+    (<m> ^step <a93>) (<a93> ^x 5 ^y 4 ^go south ^to-x 5 ^to-y 3)
+    (<m> ^step <a94>) (<a94> ^x 5 ^y 4 ^go east ^to-x 6 ^to-y 4)
+    (<m> ^step <a95>) (<a95> ^x 5 ^y 4 ^go west ^to-x 4 ^to-y 4)
+    (<m> ^step <a96>) (<a96> ^x 5 ^y 5 ^go south ^to-x 5 ^to-y 4)
+    (<m> ^step <a97>) (<a97> ^x 5 ^y 5 ^go east ^to-x 6 ^to-y 5)
+    (<m> ^step <a98>) (<a98> ^x 5 ^y 5 ^go west ^to-x 4 ^to-y 5)
+    (<m> ^step <a99>) (<a99> ^x 6 ^y 0 ^go north ^to-x 6 ^to-y 1)
+    (<m> ^step <a100>) (<a100> ^x 6 ^y 0 ^go east ^to-x 7 ^to-y 0)
+    (<m> ^step <a101>) (<a101> ^x 6 ^y 0 ^go west ^to-x 5 ^to-y 0)
+    (<m> ^step <a102>) (<a102> ^x 6 ^y 1 ^go north ^to-x 6 ^to-y 2)
+    (<m> ^step <a103>) (<a103> ^x 6 ^y 1 ^go south ^to-x 6 ^to-y 0)
+    (<m> ^step <a104>) (<a104> ^x 6 ^y 1 ^go east ^to-x 7 ^to-y 1)
+    (<m> ^step <a105>) (<a105> ^x 6 ^y 2 ^go north ^to-x 6 ^to-y 3)
+    (<m> ^step <a106>) (<a106> ^x 6 ^y 2 ^go south ^to-x 6 ^to-y 1)
+    (<m> ^step <a107>) (<a107> ^x 6 ^y 2 ^go east ^to-x 7 ^to-y 2)
+    (<m> ^step <a108>) (<a108> ^x 6 ^y 2 ^go west ^to-x 5 ^to-y 2)
+    (<m> ^step <a109>) (<a109> ^x 6 ^y 3 ^go north ^to-x 6 ^to-y 4)
+    (<m> ^step <a110>) (<a110> ^x 6 ^y 3 ^go south ^to-x 6 ^to-y 2)
+    (<m> ^step <a111>) (<a111> ^x 6 ^y 3 ^go west ^to-x 5 ^to-y 3)
+    (<m> ^step <a112>) (<a112> ^x 6 ^y 4 ^go north ^to-x 6 ^to-y 5)
+    (<m> ^step <a113>) (<a113> ^x 6 ^y 4 ^go south ^to-x 6 ^to-y 3)
+    (<m> ^step <a114>) (<a114> ^x 6 ^y 4 ^go west ^to-x 5 ^to-y 4)
+    (<m> ^step <a115>) (<a115> ^x 6 ^y 5 ^go south ^to-x 6 ^to-y 4)
+    (<m> ^step <a116>) (<a116> ^x 6 ^y 5 ^go west ^to-x 5 ^to-y 5)
+    (<m> ^step <a117>) (<a117> ^x 7 ^y 0 ^go north ^to-x 7 ^to-y 1)
+    (<m> ^step <a118>) (<a118> ^x 7 ^y 0 ^go east ^to-x 8 ^to-y 0)
+    (<m> ^step <a119>) (<a119> ^x 7 ^y 0 ^go west ^to-x 6 ^to-y 0)
+    (<m> ^step <a120>) (<a120> ^x 7 ^y 1 ^go north ^to-x 7 ^to-y 2)
+    (<m> ^step <a121>) (<a121> ^x 7 ^y 1 ^go south ^to-x 7 ^to-y 0)
+    (<m> ^step <a122>) (<a122> ^x 7 ^y 1 ^go east ^to-x 8 ^to-y 1)
+    (<m> ^step <a123>) (<a123> ^x 7 ^y 1 ^go west ^to-x 6 ^to-y 1)
+    (<m> ^step <a124>) (<a124> ^x 7 ^y 2 ^go south ^to-x 7 ^to-y 1)
+    (<m> ^step <a125>) (<a125> ^x 7 ^y 2 ^go east ^to-x 8 ^to-y 2)
+    (<m> ^step <a126>) (<a126> ^x 7 ^y 2 ^go west ^to-x 6 ^to-y 2)
+    (<m> ^step <a127>) (<a127> ^x 8 ^y 0 ^go north ^to-x 8 ^to-y 1)
+    (<m> ^step <a128>) (<a128> ^x 8 ^y 0 ^go west ^to-x 7 ^to-y 0)
+    (<m> ^step <a129>) (<a129> ^x 8 ^y 1 ^go north ^to-x 8 ^to-y 2)
+    (<m> ^step <a130>) (<a130> ^x 8 ^y 1 ^go south ^to-x 8 ^to-y 0)
+    (<m> ^step <a131>) (<a131> ^x 8 ^y 1 ^go west ^to-x 7 ^to-y 1)
+    (<m> ^step <a132>) (<a132> ^x 8 ^y 2 ^go north ^to-x 8 ^to-y 3)
+    (<m> ^step <a133>) (<a133> ^x 8 ^y 2 ^go south ^to-x 8 ^to-y 1)
+    (<m> ^step <a134>) (<a134> ^x 8 ^y 2 ^go west ^to-x 7 ^to-y 2)
+    (<m> ^step <a135>) (<a135> ^x 8 ^y 3 ^go north ^to-x 8 ^to-y 4)
+    (<m> ^step <a136>) (<a136> ^x 8 ^y 3 ^go south ^to-x 8 ^to-y 2)
+    (<m> ^step <a137>) (<a137> ^x 8 ^y 4 ^go north ^to-x 8 ^to-y 5)
+    (<m> ^step <a138>) (<a138> ^x 8 ^y 4 ^go south ^to-x 8 ^to-y 3)
+    (<m> ^step <a139>) (<a139> ^x 8 ^y 5 ^go south ^to-x 8 ^to-y 4)
+    (<s> ^goals <g>)
+    (<g> ^goal <g0>) (<g0> ^n 0 ^x 8 ^y 5)
+    (<g> ^goal <g1>) (<g1> ^n 1 ^x 8 ^y 0)
+    (<g> ^goal <g2>) (<g2> ^n 2 ^x 0 ^y 0)
+    (<g> ^goal <g3>) (<g3> ^n 3 ^x 3 ^y 5)
+    (<g> ^goal <g4>) (<g4> ^n 4 ^x 5 ^y 3)
+    (<g> ^goal <g5>) (<g5> ^n 5 ^x 6 ^y 2)}
+
+sp {rl*grid
+    :template
+    (state <s> ^name grid ^x <x> ^y <y> ^desired <g> ^operator <o> +)
+    (<g> ^n <n>)
+    (<o> ^name move ^dir <d> ^play yes)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+sp {grid*propose*move
+    (state <s> ^name grid ^x <x> ^y <y> ^open <d> -^done)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name move ^dir <d> ^x <x> ^y <y> ^play yes)}
+
+# (the operator says where it starts, so that it makes one move)
+sp {grid*world*x
+    (state <s> ^name grid ^superstate nil ^operator <o> ^x <x> ^map.step <p>)
+    (<o> ^name move ^dir <d> ^x <x> ^y <y>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-x { <x2> <> <x> })
+-->
+    (<s> ^x <x> - ^x <x2>)}
+
+sp {grid*world*y
+    (state <s> ^name grid ^superstate nil ^operator <o> ^y <y> ^map.step <p>)
+    (<o> ^name move ^dir <d> ^x <x> ^y <y>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-y { <y2> <> <y> })
+-->
+    (<s> ^y <y> - ^y <y2>)}
+
+# (the ways open from the new cell)
+sp {grid*world*open
+    (state <s> ^name grid ^superstate nil ^operator <o> ^map.step <p>)
+    (<o> ^name move ^dir <d> ^x <x> ^y <y>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-x <x2> ^to-y <y2>)
+    (<s> ^map.step <q>)
+    (<q> ^x <x2> ^y <y2> ^go <e>)
+-->
+    (<s> ^open <e>)}
+
+sp {grid*world*closed
+    (state <s> ^name grid ^superstate nil ^operator <o> ^map <m> ^open <e>)
+    (<o> ^name move ^dir <d> ^x <x> ^y <y>)
+    (<m> ^step <p>)
+    (<p> ^x <x> ^y <y> ^go <d> ^to-x <x2> ^to-y <y2>)
+   -{(<m> ^step <q>)
+     (<q> ^x <x2> ^y <y2> ^go <e>)}
+-->
+    (<s> ^open <e> -)}
+
+# (the agent knows when its goal is reached, in a copy too)
+sp {grid*goal
+    (state <s> ^name grid ^x <x> ^y <y> ^desired <g>)
+    (<g> ^x <x> ^y <y>)
+-->
+    (<s> ^done yes ^reward 1)}
+
+sp {grid*propose*clear
+    (state <s> ^name grid ^superstate nil ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {grid*apply*clear
+    (state <s> ^name grid ^operator.name clear ^{ << x y open >> <a> } <v>)
+-->
+    (<s> ^<a> <v> -)}
+
+sp {grid*apply*clear*goal
+    (state <s> ^name grid ^operator.name clear ^desired <g>)
+-->
+    (<s> ^desired <g> -)}
+
+sp {grid*propose*start
+    (state <s> ^name grid ^superstate nil -^x ^goals.goal <g>)
+   -{(<s> ^stats.goals once)
+     (<g> ^n > 0)}
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name start ^goal <g>)}
+
+sp {grid*apply*start
+    (state <s> ^name grid ^operator <o>)
+    (<o> ^name start ^goal <g>)
+-->
+    (<s> ^x 0 ^y 3 ^open north south east ^desired <g>)}
+
+sp {grid*log*goal
+    (state <s> ^name grid ^superstate nil ^operator <o>)
+    (<o> ^name start ^goal.n <n>)
+-->
+    (write (crlf) |G | <n>)}
+
+sp {grid*log
+    (state <s> ^name grid ^superstate nil ^operator <o>)
+    (<o> ^play yes ^dir <n>)
+-->
+    (write (crlf) |D | <n>)}

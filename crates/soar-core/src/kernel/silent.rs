@@ -6,6 +6,9 @@
 //! cannot be reduced by thinking, so it is counted with the model's error, which already
 //! keeps uncertain impasses from arising where they cannot help.
 //!
+//! The same holds further on in a simulation, where an operator comes up that nothing applies: what
+//! the values before it inherit from its error cannot be reduced by thinking either.
+//!
 //! This is kept by RL rule, and tried again after 8, 16, 32, ... decisions, since a model may
 //! cover some situations and not others, or be learned later.
 
@@ -98,6 +101,11 @@ impl Kernel {
                 mark.extend(self.expect_rules_for(s, x.0).iter().map(|x| x.0));
             }
         }
+        self.silent_mark(mark);
+        self.conf.silent.begun.clear();
+    }
+
+    fn silent_mark(&mut self, mut mark: Vec<u32>) {
         mark.sort_unstable();
         mark.dedup();
         for p in mark {
@@ -108,7 +116,31 @@ impl Kernel {
                 m.0 = m.1;
             }
         }
-        self.conf.silent.begun.clear();
+    }
+
+    /// Is this the rule of an operator that is waiting to be tried again?
+    pub fn silent_rule(&self, prod: u32) -> bool {
+        self.conf.silent.rules.get(&prod).is_some_and(|m| m.0 > 0) && self.prods[prod as usize].rl.conf.sim.n == 0.0
+    }
+
+    /// Is this a state in a simulation whose operator is at an impasse where nothing is left to do?
+    pub fn silent_unanswered(&self, goal: Sym) -> bool {
+        if !self.conf.impasse {
+            return false;
+        }
+        let below = self.idd(goal).lower_goal;
+        if below == NIL || self.idd(below).impasse_type != ONC_IMPASSE {
+            return false;
+        }
+        let last = self.idd(below).lower_goal;
+        last != NIL && self.idd(last).impasse_type == SNC_IMPASSE
+    }
+
+    /// The state goes, and its last operator got no outcome.
+    pub fn silent_mark_last(&mut self, goal: Sym) {
+        let v = self.idd(goal).rl.as_ref().map_or(vec![], |d| d.prev_rules.clone());
+        let v = v.into_iter().filter(|&p| self.prods[p as usize].rl.conf.sim.n == 0.0).collect();
+        self.silent_mark(v);
     }
 
     /// A decision goes by among these candidates.

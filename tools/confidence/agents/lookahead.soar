@@ -45,7 +45,7 @@ sp {lookahead*apply*copy
            <> impasse <> attribute <> choices <> item <> item-count <> non-numeric
            <> non-numeric-count <> quiescence} <v>)
 -->
-    (<s> ^<a> <v> ^first <i>)}
+    (<s> ^<a> <v> ^first <i> ^imagined yes)}
 
 # the operator to try is the one like the chosen item
 sp {lookahead*first*reject
@@ -78,3 +78,23 @@ sp {lookahead*apply*finish
 -->
     (write (crlf) |L|)
     (<c> ^n (+ <n> 1))}
+
+# --- no model: nothing applies the operator in the copy, and nothing is left to be done about it.
+# (The try counts, but its last operator gets no outcome.)
+sp {lookahead*propose*give-up
+    (state <s> ^impasse no-change ^attribute state ^superstate <n>)
+    (<n> ^impasse no-change ^attribute operator ^superstate.imagined yes)
+-->
+    (<s> ^operator.name give-up)}
+
+sp {lookahead*apply*give-up
+    (state <s> ^operator.name give-up ^superstate.superstate.superstate.tries <c>)
+    (<c> ^n <n>)
+-->
+    (<c> ^n <n> - ^n (+ <n> 1))}
+
+sp {lookahead*apply*give-up*first
+    (state <s> ^operator.name give-up ^superstate.superstate.superstate.tries <c>)
+   -(<c> ^n)
+-->
+    (<c> ^n 1)}
