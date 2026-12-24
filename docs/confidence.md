@@ -327,8 +327,9 @@ trials, and includes about 0.015 to 0.025 for epsilon-greedy exploration.
 | templates for all, by hand | 0.016 | 0.032 | | |
 | templates for what matters, by hand | 0.014 | 0.015 | | |
 
-An impasse takes about 2 decisions. In tests/confident_chunks.rs the property that matters is on an object the
-operator points to, and the library finds it unchanged.
+An impasse takes about 2 decisions. In a second task (tests/confident_chunks.rs) the property
+that matters is on an object the operator points to. It showed that the library did not look there,
+which it now does for any task. It has been tried on these two small tasks only.
 
 Open:
 - **Many properties.** With 20, one at a time, the regret after 4,000 trials is 0.071, against 0.044 for
