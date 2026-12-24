@@ -226,6 +226,9 @@ pub struct Confidence {
     /// The model is judged by its one-step outcomes (off: it is taken to be right).
     pub judge: bool,
     pub results: Results,
+    /// Make an impasse after a failed expectation (`kernel/expect.rs`).
+    pub expect: bool,
+    pub exp: super::expect::Expectation,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -275,6 +278,8 @@ impl Default for Confidence {
             records: true,
             judge: true,
             results: Results::Auto,
+            expect: false,
+            exp: Default::default(),
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
@@ -314,10 +319,16 @@ fn tail(z: f64) -> f64 {
 }
 
 impl Kernel {
+    /// Impasses are made over numeric decisions: uncertain ones, or after a failed expectation.
+    #[inline]
+    pub fn conf_impasses(&self) -> bool {
+        self.conf.impasse || self.conf.expect
+    }
+
     /// Evidence is tracked.
     #[inline]
     pub fn conf_on(&self) -> bool {
-        self.conf.impasse || self.conf.filter != ChunkFilter::On
+        self.conf_impasses() || self.conf.filter != ChunkFilter::On
     }
 
     /// The model's squared error, by the RL rules that have both kinds of evidence. A rule
@@ -562,7 +573,8 @@ impl Kernel {
     /// A numeric result is an estimate of all that follows its operator, and so evidence for the
     /// value. Otherwise it is only what the value starts from.
     pub fn conf_whole(&self) -> bool {
-        match self.conf.results {
+        // (after a failed expectation the substate says what to test, not what to expect)
+        !self.conf.exp.open && match self.conf.results {
             Results::Whole => true,
             Results::Start => false,
             // (with a discount rate of 0 nothing that follows counts)
@@ -576,7 +588,7 @@ impl Kernel {
         let goal = self.slots.get(s).id;
         let lg = self.idd(goal).lower_goal;
         let there = lg != NIL && self.idd(lg).impasse_type == UNCERTAIN_IMPASSE;
-        let may = self.conf.impasse && (there || self.conf_may_impasse(goal));
+        let may = self.conf_impasses() && (there || self.conf_may_impasse(goal));
         if there {
             self.conf.age += 1;
             // (an operator at work in the substate is left to finish)
@@ -584,6 +596,19 @@ impl Kernel {
                 return None;
             }
         }
+        let after = there && self.conf.exp.open;
+        if after {
+            // (it lasts until there is a new RL rule, or the substate has nothing left to do)
+            if self.conf.age <= self.conf.budget && self.conf.exp.learned == 0 {
+                return None;
+            }
+            self.expect_close();
+        } else if !there && may && self.expect_failed(s, candidates) {
+            self.conf.age = 0;
+            self.conf_update_before_impasse(s, candidates, goal);
+            return None;
+        }
+        let may = may && self.conf.impasse;
         let st = self.conf_assess(s, candidates);
         if may && st == Standing::Unresolved && !self.conf.stuck {
             if !there && self.conf.budget > 0 {
@@ -596,7 +621,7 @@ impl Kernel {
                 return None;
             }
         }
-        if there {
+        if there && !after {
             self.conf.stats[match st {
                 Standing::Better(..) => 1,
                 Standing::Equivalent => 2,

@@ -203,3 +203,71 @@ fn the_impasse_name_outlives_the_impasses() {
     let t = format!("{p}{r}");
     assert!(t.contains("Uncertain impasses: ") && !t.contains("Uncertain impasses: 0 "), "{t}");
 }
+
+/// Pick one of two boxes; a box whose color is 1 pays 1. (What matters is a property of what the
+/// operator points to.)
+fn boxes(setup: &[&str], n: u32) -> (Agent, Vec<String>) {
+    let a = Agent::new();
+    let lib = format!("source {}/../../library/attend.soar", env!("CARGO_MANIFEST_DIR"));
+    let task = [
+        "trace 0",
+        "decide srand 5",
+        "chunk always",
+        "rl --set learning on",
+        "rl --set decay-mode exp",
+        "rl --set temporal-extension off",
+        "rl --set discount-rate 0",
+        "decide indifferent-selection --epsilon-greedy",
+        CONFIDENT,
+        &lib,
+        "sp {b*init (state <s> ^superstate nil) --> (<s> ^name b ^stage new ^attend-limit 1)}",
+        "sp {b*new (state <s> ^name b ^stage new) --> (<s> ^operator.name new)}",
+        "sp {b*new*a (state <s> ^operator.name new ^stage new) --> (<s> ^stage new - ^stage one ^box <b1> ^box <b2>) (<b1> ^color (rand-int 2) ^size (rand-int 2)) (<b2> ^color (rand-int 2) ^size (rand-int 2))}",
+        "sp {b*new*rm (state <s> ^operator.name new ^stage new ^{ << box score >> <a> } <x>) --> (<s> ^<a> <x> -)}",
+        "sp {b*pick (state <s> ^name b ^stage one ^box <b>) --> (<s> ^operator <o> +) (<o> ^name pick ^box <b>)}",
+        "sp {b*rl (state <s> ^name b ^operator <o> +) (<o> ^name pick) --> (<s> ^operator <o> = 0.0)}",
+        "sp {b*pick*a (state <s> ^operator <o> ^stage one) (<o> ^name pick ^box.color <c>) --> (<s> ^stage one - ^stage new ^score <c>)}",
+        "sp {b*reward (state <s> ^score 1 ^reward-link <r>) --> (<r> ^reward.value 1)}",
+    ];
+    for c in task.iter().chain(setup) {
+        a.execute(c).unwrap();
+    }
+    a.execute(&format!("run {n}")).unwrap();
+    let (p, r) = a.execute("print --chunks -f").unwrap();
+    let rules = format!("{p}{r}").split("sp {").skip(1).map(str::to_string).collect();
+    (a, rules)
+}
+
+/// Impasses after a failed expectation, and those that led to nothing new.
+fn failed(a: &Agent) -> (u32, u32) {
+    let (p, r) = a.execute("decide confidence").unwrap();
+    let t = format!("{p}{r}");
+    let l = t.lines().find(|l| l.starts_with("Failed expectations: ")).unwrap().to_string();
+    let n: Vec<u32> = l.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
+    (n[0], n[1])
+}
+
+#[test]
+fn a_failed_expectation_leads_to_rules_that_test_more() {
+    let (a, rules) = boxes(&["decide confidence expectation on"], 3000);
+    // (the color of the box the operator would pick, as a constant)
+    for c in 0..3 {
+        let test = format!("^color {c})");
+        assert!(rules.iter().any(|r| r.contains(&test) && r.contains("^name pick ^box <b1>")), "{c}: {rules:?}");
+    }
+    // nothing of the substate, and one property each
+    for r in &rules {
+        assert!(!r.contains("attend-limit") && !r.contains("impasse") && !r.contains("superstate"), "{r}");
+        assert!(r.matches("^color ").count() + r.matches("^size ").count() + r.matches("^stage ").count() == 1, "{r}");
+    }
+    // it stops: with nothing left to add there are no more impasses
+    let before = failed(&a);
+    a.execute("run 3000").unwrap();
+    assert!(before.0 > 0 && failed(&a).0 <= before.0 + 1, "{before:?} {:?}", failed(&a));
+}
+
+#[test]
+fn no_expectation_impasse_unless_turned_on() {
+    let (a, rules) = boxes(&[], 1000);
+    assert!(rules.is_empty() && failed(&a) == (0, 0));
+}

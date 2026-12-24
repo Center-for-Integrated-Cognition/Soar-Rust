@@ -824,6 +824,8 @@ impl Kernel {
         if self.prods[prod as usize].rl.rule {
             self.rl_remove_refs_for_prod(prod);
             self.conf_note_bias(prod, true);
+            self.conf.exp.tried.remove(&prod);
+            self.conf.exp.failed.retain(|&p| p != prod);
         }
         let pnode = self.prods[prod as usize].p_node;
         if pnode == NIL {

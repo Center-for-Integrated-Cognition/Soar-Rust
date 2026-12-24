@@ -72,6 +72,7 @@ impl Kernel {
     fn spec_impasse_text(&self, ty: u8, attr: Sym) -> &'static str {
         match ty {
             TIE_IMPASSE => "operator tie",
+            UNCERTAIN_IMPASSE if self.conf.exp.open => "operator failed-expectation",
             UNCERTAIN_IMPASSE => "operator uncertain",
             CONFLICT_IMPASSE => "operator conflict",
             CONSTRAINT_FAILURE_IMPASSE => "operator constraint-failure",

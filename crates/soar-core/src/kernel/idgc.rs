@@ -149,6 +149,7 @@ impl Kernel {
             ] {
                 root(s);
             }
+            self.conf.exp.syms.all().into_iter().for_each(&mut root);
             self.promoted_ids.iter().for_each(|&s| root(s));
             self.parent_list.iter().for_each(|&s| root(s));
             for &(a, b, c, _) in &self.dc_wmes {

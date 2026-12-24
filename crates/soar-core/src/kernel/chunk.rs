@@ -1573,7 +1573,7 @@ impl Kernel {
                 self.ebc.tested_deep_copy = true;
             }
         }
-        for p in self.insts.get(inst).osk_prefs.clone() {
+        for p in if self.expect_result() { vec![] } else { self.insts.get(inst).osk_prefs.clone() } {
             self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p, None);
             self.tr_bt_end();
@@ -2292,6 +2292,7 @@ impl Kernel {
             CONSTRAINT_FAILURE_IMPASSE => "*Failure",
             CONFLICT_IMPASSE => "*Conflict",
             TIE_IMPASSE => "*Tie",
+            UNCERTAIN_IMPASSE if self.conf.exp.open => "*Expectation",
             UNCERTAIN_IMPASSE => "*Uncertain",
             ONC_IMPASSE => "*OpNoChange",
             SNC_IMPASSE => "*StateNoChange",
@@ -2392,7 +2393,8 @@ impl Kernel {
         }
         if self.conf.filter == super::confidence::ChunkFilter::Confident {
             self.pick_results_came(mg);
-            if self.pick_update_numeric(inst) {
+            // (a starting value after a failed expectation is no news about an earlier rule)
+            if !self.conf.exp.open && self.pick_update_numeric(inst) {
                 self.ebc_clean_up();
                 return;
             }
@@ -3159,6 +3161,9 @@ impl Kernel {
     fn ebc_add_chunk_production(&mut self, p: &Production, o: Vec<(Option<usize>, Cond)>, iprod: u32) -> u32 {
         let pi = self.add_production_unlinked(p, o, ProdType::Chunk);
         self.mark_rl_rule(p, pi, ProdType::Chunk);
+        if self.conf.exp.open && self.prods[pi as usize].rl.rule {
+            self.conf.exp.learned += 1;
+        }
         if self.conf.filter == super::confidence::ChunkFilter::Confident {
             self.pick_new_rl_chunk(pi);
         }

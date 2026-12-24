@@ -1,0 +1,33 @@
+6 properties, 2000 trials, 20 seeds. Regret: what the best operator pays on average, less the one taken
+task noise kind     regret:first-fifth last-fifth total  decisions/trial  impasses nothing-new in-last-fifth  chunks
+   1     0 general               0.162      0.152   314             2.00         0           0             0       0
+   1     0 all                   0.049      0.023    58             2.00         0           0             0       0
+   1     0 told                  0.054      0.023    59             2.00         0           0             0       0
+   1     0 attend1               0.067      0.023    65             2.05        50          14             0      36
+   1     0 attend2               0.060      0.025    64             2.31       309          28            18     281
+   1    20 general               0.097      0.092   186             2.00         0           0             0       0
+   1    20 all                   0.053      0.016    53             2.00         0           0             0       0
+   1    20 told                  0.030      0.014    35             2.00         0           0             0       0
+   1    20 attend1               0.060      0.019    60             2.05        50          14             0      36
+   1    20 attend2               0.052      0.014    46             2.36       362          56             2     306
+   2     0 general               0.219      0.209   418             2.00         0           0             0       0
+   2     0 all                   0.089      0.033    93             2.00         0           0             0       0
+   2     0 told                  0.049      0.024    57             2.00         0           0             0       0
+   2     0 attend1               0.130      0.076   180             2.05        50          14             0      36
+   2     0 attend2               0.115      0.033   110             2.36       359          53             5     306
+   2    20 general               0.136      0.128   257             2.00         0           0             0       0
+   2    20 all                   0.082      0.032    90             2.00         0           0             0       0
+   2    20 told                  0.047      0.015    42             2.00         0           0             0       0
+   2    20 attend1               0.094      0.060   139             2.05        50          14             0      36
+   2    20 attend2               0.083      0.030    93             2.36       362          56             1     306
+
+20 properties, 4000 trials, 12 seeds. Regret: what the best operator pays on average, less the one taken
+task noise kind     regret:first-fifth last-fifth total  decisions/trial  impasses nothing-new in-last-fifth  chunks
+   1     0 general               0.172      0.178   700             2.00         0           0             0       0
+   1     0 all                   0.076      0.031   177             2.00         0           0             0       0
+   1     0 told                  0.033      0.024   107             2.00         0           0             0       0
+   1     0 attend1               0.113      0.059   306             2.07       139          19             0     120
+   1    20 general               0.106      0.108   425             2.00         0           0             0       0
+   1    20 all                   0.077      0.044   215             2.00         0           0             0       0
+   1    20 told                  0.022      0.014    66             2.00         0           0             0       0
+   1    20 attend1               0.091      0.071   311             2.07       139          19             0     120
