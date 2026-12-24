@@ -226,6 +226,10 @@ pub struct Confidence {
     /// The model is judged by its one-step outcomes (off: it is taken to be right).
     pub judge: bool,
     pub results: Results,
+    /// Make an impasse after a failed expectation (`kernel/expect.rs`).
+    pub expect: bool,
+    pub exp: super::expect::Expectation,
+    pub silent: super::silent::Silent,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -239,7 +243,7 @@ pub struct Confidence {
     /// sums of what they say (`RlConf::said`).
     bias: [f64; 3],
     /// The unresolved decision is one that more simulation would not settle.
-    stuck: bool,
+    pub stuck: bool,
     /// Rewards of substates that came from a real one, and that did not.
     pub traced: [u64; 2],
     /// The error probability of the selection being made (0: it is certain).
@@ -275,6 +279,9 @@ impl Default for Confidence {
             records: true,
             judge: true,
             results: Results::Auto,
+            expect: false,
+            exp: Default::default(),
+            silent: Default::default(),
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
@@ -314,10 +321,16 @@ fn tail(z: f64) -> f64 {
 }
 
 impl Kernel {
+    /// Impasses are made over numeric decisions: uncertain ones, or after a failed expectation.
+    #[inline]
+    pub fn conf_impasses(&self) -> bool {
+        self.conf.impasse || self.conf.expect
+    }
+
     /// Evidence is tracked.
     #[inline]
     pub fn conf_on(&self) -> bool {
-        self.conf.impasse || self.conf.filter != ChunkFilter::On
+        self.conf_impasses() || self.conf.filter != ChunkFilter::On
     }
 
     /// The model's squared error, by the RL rules that have both kinds of evidence. A rule
@@ -492,7 +505,10 @@ impl Kernel {
         let mut v = vec![];
         let mut c = candidates;
         while c != NIL {
-            let (q, e) = self.conf_value(s, c);
+            let (q, mut e) = self.conf_value(s, c);
+            if self.conf.impasse && self.silent(s, self.prefs.get(c).value) {
+                e.1 = e.0;
+            }
             v.push((c, q, e));
             c = self.prefs.get(c).next_candidate;
         }
@@ -506,6 +522,10 @@ impl Kernel {
             let (e, fixed) = (top.2 .0 + x.2 .0, top.2 .1 + x.2 .1);
             let se = e.sqrt();
             if se == f64::INFINITY {
+                if fixed == f64::INFINITY {
+                    open = true;
+                    continue;
+                }
                 self.conf.stuck = false;
                 return Standing::Unresolved;
             }
@@ -562,7 +582,8 @@ impl Kernel {
     /// A numeric result is an estimate of all that follows its operator, and so evidence for the
     /// value. Otherwise it is only what the value starts from.
     pub fn conf_whole(&self) -> bool {
-        match self.conf.results {
+        // (after a failed expectation the substate says what to test, not what to expect)
+        !self.conf.exp.open && match self.conf.results {
             Results::Whole => true,
             Results::Start => false,
             // (with a discount rate of 0 nothing that follows counts)
@@ -576,7 +597,7 @@ impl Kernel {
         let goal = self.slots.get(s).id;
         let lg = self.idd(goal).lower_goal;
         let there = lg != NIL && self.idd(lg).impasse_type == UNCERTAIN_IMPASSE;
-        let may = self.conf.impasse && (there || self.conf_may_impasse(goal));
+        let may = self.conf_impasses() && (there || self.conf_may_impasse(goal));
         if there {
             self.conf.age += 1;
             // (an operator at work in the substate is left to finish)
@@ -584,19 +605,38 @@ impl Kernel {
                 return None;
             }
         }
+        let after = there && self.conf.exp.open;
+        if after {
+            // (it lasts until there is a new RL rule, or the substate has nothing left to do)
+            if self.conf.age <= self.conf.budget && self.conf.exp.learned == 0 {
+                return None;
+            }
+            self.expect_close();
+        } else if !there && may && !self.expect_think_first(s, candidates) && self.expect_failed(s, candidates) {
+            self.conf.age = 0;
+            self.conf_update_before_impasse(s, candidates, goal);
+            return None;
+        }
+        let may = may && self.conf.impasse;
+        if may && !there {
+            self.silent_wait(s, candidates);
+        }
         let st = self.conf_assess(s, candidates);
         if may && st == Standing::Unresolved && !self.conf.stuck {
             if !there && self.conf.budget > 0 {
                 self.conf.age = 0;
                 self.conf.stats[0] += 1;
                 self.conf_update_before_impasse(s, candidates, goal);
+                self.silent_begin(s, candidates);
                 return None;
             }
-            if there && self.conf.age <= self.conf.budget {
+            // (after a failed expectation it decides; the next decision may be an uncertain one)
+            if there && !after && self.conf.age <= self.conf.budget {
                 return None;
             }
         }
-        if there {
+        if there && !after {
+            self.silent_end(s, self.conf.age > self.conf.budget);
             self.conf.stats[match st {
                 Standing::Better(..) => 1,
                 Standing::Equivalent => 2,

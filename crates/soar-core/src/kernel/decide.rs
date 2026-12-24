@@ -911,7 +911,7 @@ impl Kernel {
             CONFLICT_IMPASSE => (self.pre.conflict, self.pre.multiple),
             TIE_IMPASSE => (self.pre.tie, self.pre.multiple),
             NO_CHANGE_IMPASSE => (self.pre.no_change, self.pre.none),
-            UNCERTAIN_IMPASSE => (self.conf.sym, self.pre.multiple),
+            UNCERTAIN_IMPASSE => (if self.conf.exp.open { self.conf.exp.syms.impasse } else { self.conf.sym }, self.pre.multiple),
             _ => (NIL, NIL),
         };
         if v1 != NIL {
@@ -1232,6 +1232,9 @@ impl Kernel {
         self.update_impasse_items(goal, NIL);
         self.ep_reset(goal);
         self.smem_reset_goal(goal);
+        if self.idd(goal).impasse_type == UNCERTAIN_IMPASSE {
+            self.conf.exp.open = false;
+        }
         let h = self.idd(goal).impasse_wmes;
         self.remove_wme_list_from_wm(h);
         self.idm(goal).impasse_wmes = Head::default();
@@ -1328,7 +1331,7 @@ impl Kernel {
                 if v == self.pre.conflict {
                     return CONFLICT_IMPASSE;
                 }
-                if v == self.conf.sym && v != NIL {
+                if v != NIL && (v == self.conf.sym || v == self.conf.exp.syms.impasse) {
                     return UNCERTAIN_IMPASSE;
                 }
                 if v == self.pre.none {
@@ -1378,7 +1381,7 @@ impl Kernel {
                     CONSTRAINT_FAILURE_IMPASSE => "constraint".into(),
                     CONFLICT_IMPASSE => "conflict".into(),
                     TIE_IMPASSE => "tie".into(),
-                    UNCERTAIN_IMPASSE => "uncertain".into(),
+                    UNCERTAIN_IMPASSE => if self.conf.exp.open { "failed-expectation" } else { "uncertain" }.into(),
                     NO_CHANGE_IMPASSE => "none".into(),
                     _ => {
                         let v = if c == NIL { NIL } else { self.pval(c) };
@@ -1473,6 +1476,9 @@ impl Kernel {
             self.create_new_context(attribute_of_impasse, impasse_type, attribute_of_impasse == op);
             let lg = self.idd(goal).lower_goal;
             self.update_impasse_items(lg, candidates);
+            if impasse_type == UNCERTAIN_IMPASSE && self.conf.exp.open {
+                self.expect_describe(lg, s);
+            }
             self.on_new_impasse(goal, impasse_type, attribute_of_impasse);
         } else {
             self.on_wait_snc(goal);
@@ -1488,7 +1494,7 @@ impl Kernel {
 
     /// `decide_context_slots`.
     pub fn decide_context_slots(&mut self) {
-        if self.conf.impasse {
+        if self.conf_impasses() {
             self.conf_reopen();
         }
         let mut goal = if self.highest_goal_whose_context_changed != NIL {

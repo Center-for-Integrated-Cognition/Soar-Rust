@@ -517,6 +517,9 @@ impl Kernel {
                     self.note_outcome(d.prev_rules[k], real, r - others, &next, discount);
                 }
             }
+            if self.conf.expect && real && !has_lower && delta_t < -self.conf.margin && !self.conf_cut_off(goal) {
+                self.conf.exp.failed = d.prev_rules.clone();
+            }
             let mut dot_w_e = 0.0;
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;

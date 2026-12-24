@@ -284,6 +284,90 @@ column "before", the usual update):
 Eligibility traces (0.95) do not help the usual update: 0% from 6 steps on. The few runs that still
 stay settle by chance: the interval is 2 standard errors wide.
 
+## After a failed expectation
+
+Which properties should an RL rule test? General rules average over situations that differ, and the
+average can look certain. Asked for by John Laird, 2026-12-23: something on a need basis, driven by
+impasses or failed expectations, that adds no decisions when all goes well and keeps no records in
+working memory. It works without an internal action model.
+
+**The impasse** (`decide confidence expectation on`, `kernel/expect.rs`). RL already works out how far
+a real reward, with what follows it, is from the value its operator had. When it falls short by more
+than the margin in the top state, the RL rules behind that value are noted. The next time one of them speaks for
+a candidate there is a substate with `^impasse failed-expectation`, the operators in question
+(`^failed`), and what their RL rules tested (`^rule`; the form is at `expect_describe`). It ends when an
+RL rule has been learned, when the substate has nothing left to do, or with the budget. It does not
+need `decide confidence impasse on`, and by itself leaves exploration as it is.
+
+**When it stops.** If the substate finds nothing new to test, its RL rules are marked with how many of
+them there were for the operator. A failure leads to another impasse only if one of the operator's
+rules is unmarked, or if fewer rules speak for it than were marked. This is a small table outside
+working memory, which starts again when a rule is excised and is not saved.
+
+**The library** (`library/attend.soar`). A problem space with one operator, attend. It takes the most
+general of the RL rules with something left to try and one more property: a symbol or an integer on the
+operator, on the state, on what these point to, or on the input link and what that points to. It
+goes through what the rule tested and the property, and returns a numeric preference of 0. The chunk is
+an RL rule with the conditions of the first one plus the property, as constants. This is close to the
+way Miller's SCA learns concepts from general to specific, but a step is taken only after a failure. No rule in it
+names an operator or a property of a task. A task can add preferences among the attend operators
+(they do not get into the chunk), and set `^attend-limit`: how many properties may be put
+together, 2 if absent.
+
+**Test** (`tools/confidence/attend.py`; results/attend-2026-12-24.txt). A thing with 6 properties of 3
+values each, two operators, and a payoff that depends on one property (or on two together), a
+different one for each operator. 2,000 trials, 20 seeds, 20% of the payoffs flipped. Regret is over the last 400
+trials, and includes about 0.015 to 0.025 for epsilon-greedy exploration.
+
+| RL rules | one property matters | two matter together | impasses | in the last 400 trials |
+|---|---|---|---|---|
+| general only | 0.092 | 0.128 | | |
+| the library, one at a time | 0.019 | 0.060 | 50 | 0 |
+| the library, up to two | 0.014 | 0.030 | 362 | 1 to 2 |
+| templates for all, by hand | 0.016 | 0.032 | | |
+| templates for what matters, by hand | 0.014 | 0.015 | | |
+
+An impasse takes about 2 decisions. In a second task (tests/confident_chunks.rs) the property
+that matters is on an object the operator points to. It showed that the library did not look there,
+which it now does for any task. It has been tried on these two small tasks only.
+
+**Together with the uncertain impasse** (`tools/confidence/both.py`; 1,000 trials, 6 seeds, two properties
+matter, 20% of payoffs flipped). The two answer different questions: the uncertain impasse asks which operator is better,
+the other one what its rules should test. Only one is there at a time, and neither arises inside the
+other. With both on, an unresolved decision goes to an uncertain impasse first, once after a failure. The
+other one follows at a later decision if the operator's rules got no simulated evidence, or if
+the model's error is above the margin. So where a model is right it has the say, about chance
+too, and its chunks already test what it depends on.
+
+| Model | Impasses on | regret, last 200 trials | decisions per trial |
+|---|---|---|---|
+| none | uncertain | 0.118 | 2.0 |
+| none | failed expectation | 0.036 | 2.7 |
+| none | both | 0.038 | 2.7 |
+| of both operators | uncertain | 0.000 | 217 |
+| of both operators | both | 0.002 | 305 |
+| of one operator | uncertain | 0.021 | 23 |
+| of one operator | both | 0.017 | 64 |
+
+**Operators that simulation says nothing about** (`kernel/silent.rs`; John agreed 2026-12-24). An operator is
+silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: it had nothing left
+to do, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
+is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
+arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions, because a
+model may cover some situations only, or be learned later. Before this, a model of one operator took 427
+decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
+impasse, regret rises from 0.008 to 0.021 for a quarter of the thinking (6 seeds). Blackjack, dice and maze (8 seeds) are
+about as before: regret 0.0072, 0.0031 and 0.0077, from 0.0063, 0.0036 and 0.0077.
+
+Open:
+- **Many properties.** With 20, one at a time, the regret after 4,000 trials is 0.071, against 0.044 for
+  templates for all of them and 0.108 for the general rules. Up to two together would need thousands of rules.
+- **Properties that never repeat**, such as a counter on the state. There is always a new value, so it
+  does not stop: with a counter in view nearly every impasse learned a rule for one of its values.
+- Which property to try is random. Episodic and semantic memory are not used yet.
+- Limit 2 tries every pair after enough failures, also where one property is enough: noise
+  looks like a failure.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
@@ -333,7 +417,7 @@ stay settle by chance: the interval is 2 standard errors wide.
 Backtracing the rewards takes 1.9% of the instructions in blackjack, and less in the maze. Working
 out the values again takes about 15% more time per decision in blackjack, for 10% fewer decisions.
 
-With everything off: 984 agents (Soar's UnitTests and PerformanceTests, and this repository's
+With everything off: 985 agents (Soar's UnitTests and PerformanceTests, and this repository's
 test agents), each as is and with chunking and RL on, give the same output as the build before
 (trace 3, 60 decisions, then the rules printed). Unit tests for the statistics are in
 `kernel/confidence.rs`.
