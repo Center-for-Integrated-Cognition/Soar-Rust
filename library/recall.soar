@@ -31,7 +31,7 @@ sp {recall*elaborate*state
 sp {recall*elaborate*limit
     (state <s> ^impasse uncertain)
 -->
-    (<s> ^recall-limit 5)}
+    (<s> ^walk-limit 5)}
 
 # --- the last time in this situation
 sp {recall*elaborate*situation
@@ -43,8 +43,8 @@ sp {recall*elaborate*situation
 sp {recall*elaborate*situation*state
     (state <s> ^name recall ^situation <q> ^imagined-state <t>)
     (<t> ^{ <a> <> imagined <> type <> superstate <> impasse <> attribute <> choices
-            <> quiescence <> item-count <> non-numeric-count } <v>)
-   -(<t> ^{ << operator item non-numeric first recalled io epmem smem svs reward-link >> <a> } <v>)
+            <> quiescence <> item-count <> non-numeric-count <> operator <> item <> non-numeric
+            <> first <> moves <> counted <> io <> epmem <> smem <> svs <> reward-link } <v>)
    -(<v> ^<x> <y>)
 -->
     (<q> ^<a> <v>)}
@@ -57,8 +57,7 @@ sp {recall*elaborate*situation*operator
     (<qo> ^<a> <v>)}
 
 sp {recall*propose*query
-    (state <s> ^name recall -^asked ^imagined-state <t>)
-   -{(<t> ^recalled <k> ^superstate.recall-limit <= <k>)}
+    (state <s> ^name recall -^asked)
 -->
     (<s> ^operator <o> +)
     (<o> ^name recall-query)}
@@ -78,26 +77,11 @@ sp {recall*propose*step
 
 sp {recall*apply*step
     (state <s> ^operator.name recall-step ^epmem <e> ^asked <q>)
-    (<e> ^command <c> ^result.retrieved <r>)
+    (<e> ^command <c> ^result <x>)
+    (<x> ^retrieved <r> ^memory-id <m>)
 -->
     (<c> ^query <q> - ^require <q> - ^next <n> ^changes only)
-    (<s> ^before <r>)}
-
-# (how many steps this simulation has taken; at ^recall-limit no more is asked)
-sp {recall*apply*query*count
-    (state <s> ^operator.name recall-query ^imagined-state.recalled <k>)
--->
-    (<s> ^steps-before <k>)}
-
-sp {recall*apply*step*count
-    (state <s> ^operator.name recall-step ^steps-before <k> ^imagined-state <t>)
--->
-    (<t> ^recalled <k> - ^recalled (+ <k> 1))}
-
-sp {recall*apply*step*count*first
-    (state <s> ^operator.name recall-step -^steps-before ^imagined-state <t>)
--->
-    (<t> ^recalled 1)}
+    (<s> ^before <r> ^episode <m>)}
 
 sp {recall*propose*predict
     (state <s> ^name recall ^epmem.result.changes)
@@ -108,7 +92,7 @@ sp {recall*propose*predict
 sp {recall*apply*predict*remove
     (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
     (<h> ^<< removed changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator } ^<< old value >> <v>)
+    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< old value >> <v>)
     (<t> ^<a> <v>)
 -->
     (<t> ^<a> <v> -)}
@@ -116,7 +100,38 @@ sp {recall*apply*predict*remove
 sp {recall*apply*predict*add
     (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
     (<h> ^<< added changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator } ^<< new value >> <v>)
+    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< new value >> <v>)
    -(<v> ^<y> <z>)
 -->
     (<t> ^<a> <v>)}
+
+# --- the length of a simulation, counted in the copy itself: at the limit it is given up. (The try counts,
+# but its last operator gets no outcome.)
+sp {recall*apply*count*first
+    (state <t> ^imagined yes ^operator <o> -^moves)
+    (<o> ^name { <> copy <> finish })
+-->
+    (<t> ^moves 1 ^counted <o>)}
+
+sp {recall*apply*count
+    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted { <p> <> <o> })
+    (<o> ^name { <> copy <> finish })
+-->
+    (<t> ^moves <k> - ^moves (+ <k> 1) ^counted <p> - ^counted <o>)}
+
+sp {recall*apply*give-up
+    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <o> ^superstate <p>)
+    (<p> ^walk-limit < <k> ^tries <c>)
+    (<c> ^n <n>)
+   -(<t> ^given-up yes)
+-->
+    (<t> ^given-up yes)
+    (<c> ^n <n> - ^n (+ <n> 1))}
+
+sp {recall*apply*give-up*first
+    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <o> ^superstate <p>)
+    (<p> ^walk-limit < <k> ^tries <c>)
+   -(<c> ^n)
+-->
+    (<t> ^given-up yes)
+    (<c> ^n 1)}

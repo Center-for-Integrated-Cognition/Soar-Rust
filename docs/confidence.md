@@ -382,7 +382,7 @@ changes in the copy. The two commands are from John's action-model library of De
 - **No setup by task or operator**, except that what the agent works out itself (here, that its goal is
   reached) must be excluded from episodic memory. Otherwise it would come back as part of what happened.
 - **An operator never used in that situation gives no prediction**, and lookahead gives the simulation up.
-- A simulation asks at most 5 times (`^recall-limit`).
+- At most 5 moves of a simulation are answered this way (`^walk-limit`).
 
 **A change in the kernel** (`silent.rs`). Simulations now run into operators that nothing can
 predict. The values before them inherit that uncertainty, and the impasse used to think on to the end of its budget. Such an
@@ -393,25 +393,52 @@ with six goals this cut the decisions of an agent without a model from 153,076 t
 seeds. RL rules test the cell, the goal and the move. The goal is always the same, or one of six at random. The numbers are
 moves beyond the shortest way, per episode.
 
-| Goal | Agent | Episodes 1-15 | 16-30 | 31-45 | 46-60 | All | Decisions |
-|---|---|---|---|---|---|---|---|
-| one | RL only | 168.4 | 18.0 | 4.4 | 4.5 | 48.8 | 3,911 |
-| | uncertain impasse, no model | 47.9 | 6.1 | 5.8 | 5.3 | 16.3 | 5,835 |
-| | uncertain impasse, episodes | 26.2 | 3.7 | 3.2 | 3.1 | 9.1 | 285,884 |
-| six | RL only | 158.7 | 84.6 | 56.0 | 49.0 | 87.1 | 5,938 |
-| | uncertain impasse, no model | 58.6 | 21.8 | 6.6 | 5.4 | 23.1 | 10,878 |
-| | uncertain impasse, episodes | 89.6 | 7.7 | 3.1 | 3.2 | 25.9 | 283,346 |
+| Goal | Agent | Episodes 1-15 | 16-30 | 31-45 | 46-60 | All | Decisions | in 31-60 |
+|---|---|---|---|---|---|---|---|---|
+| one | RL only | 168.4 | 18.0 | 4.4 | 4.5 | 48.8 | 3,900 | |
+| | uncertain impasse, no model | 47.9 | 6.1 | 5.8 | 5.3 | 16.3 | 5,800 | 1,400 |
+| | episodes | 70.8 | 2.4 | 2.6 | 2.2 | 19.5 | 152,600 | 3,700 |
+| | episodes and elements | 81.6 | 2.8 | 2.9 | 2.6 | 22.5 | 76,900 | 1,400 |
+| six | RL only | 158.7 | 84.6 | 56.0 | 49.0 | 87.1 | 5,900 | |
+| | uncertain impasse, no model | 58.6 | 21.8 | 6.6 | 5.4 | 23.1 | 10,800 | 2,000 |
+| | episodes | 77.4 | 6.7 | 2.0 | 1.4 | 21.9 | 303,200 | 47,300 |
+| | episodes and elements | 41.5 | 25.2 | 1.6 | 1.8 | 17.5 | 146,800 | 12,300 |
 
-With six goals the first 15 episodes vary widely. Over 24 other seeds they took 94.6 extra moves without a
-model (standard error 9.2) and 76.1 with episodes (8.8), which is no clear difference.
+The first 15 episodes vary widely. Over 24 other seeds they took, in extra moves per episode (standard error):
+one goal, no model 53.2 (7.8), elements 33.5 (4.1); six goals, no model 94.6 (9.2), elements 59.0 (9.2). Both differences are clear of chance (2.2 and 2.7 standard errors).
+
+The first version of `recall.soar` (pull request 19) had two mistakes, so the numbers given with it no longer hold. Its
+count of moves was kept where changing it ended the substate, so imagined walks stopped after one or two
+moves instead of five. And a proposed operator that differed between two episodes counted as a change of the state.
+
+### Model elements
+
+`library/elements.soar` (load it after `recall.soar`), after the model elements of John's December library: what an
+operator did in a situation is kept in semantic memory first, and becomes a rule after 3 confirmations and no violation.
+
+- **An element** holds the situation, the operator, the changes, the counts of confirmations and violations, and the oldest and newest
+  episode it was checked against.
+- **It is checked in the impasse, when a prediction is needed**, against another episode of the same
+  operator in the same situation: older ones first, then what has happened since. The same changes confirm it. Others make
+  it unreliable for good, and then episodes predict. With no other episode to check, it predicts as it is.
+- **After 3 confirmations** (`^confirmations`) it predicts without a check, and chunking compiles that.
+  Use `chunk only`: the library marks just these substates, so nothing unconfirmed is compiled. The rules test the
+  situation and the operator as constants, in imagined states only, and make the changes with no impasse.
+- **No decisions are added outside the impasse.**
+
+In the maze this halves the decisions. In the second half of the run with six goals it takes a quarter of those with
+episodes alone, and with one goal as many as without a model. An agent learned about 240 to 280 rules.
 
 Open:
-- **Cost.** An imagined move takes about 8 decisions, and the agent makes 26 to 49 times the decisions of one without a model.
-  Model elements in semantic memory, compiled to a rule after 3 confirmations, would bring that down (John's design); neither is used yet.
-- **The same situation means the same constants on the state, all of them.** One irrelevant property that keeps changing would
-  end the predictions. The properties that RL rules test are what should be compared. Structures are neither
-  compared nor changed; for objects John's library has the mapping.
-- **Chance.** It takes the last such episode, so in a world of chance it would be sure of one outcome. Not tested.
+- **Cost.** Over the whole run the agent still makes 13 times the decisions of one without a model. Most come early, while
+  little is confirmed.
+- **One element is one exact situation**: all constants on the state. One irrelevant property that keeps changing would
+  end the predictions, and nothing carries over to a similar situation. The properties that RL rules test are what should be compared.
+  Structures are neither compared nor changed; for objects John's library has the mapping. An attribute
+  that is absent is not tested by a compiled rule.
+- **Chance.** An outcome of chance that comes out the same in the first four episodes checked is compiled, for a
+  50:50 chance 1 time in 8. The rule is not taken back. An unreliable element falls back on the last episode, which is one outcome and
+  not the odds.
 - **A remembered outcome is not new evidence**, but it is counted as simulated evidence. This does no harm in a
   deterministic world.
 - A random walk of 5 steps rarely finds a goal that the RL values say nothing about yet.
