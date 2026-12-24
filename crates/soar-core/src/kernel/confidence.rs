@@ -383,7 +383,8 @@ impl Kernel {
 
     /// The squared standard error of the rule's value, and the part simulation cannot remove.
     pub fn conf_se2(&self, prod: u32) -> (f64, f64) {
-        self.prods[prod as usize].rl.conf.se2(self.conf.variance, self.conf_bias2())
+        let e = self.prods[prod as usize].rl.conf.se2(self.conf.variance, self.conf_bias2());
+        if self.silent_rule(prod) { (e.0, e.0) } else { e }
     }
 
     /// The reward (these elements) on a substate's reward-link is real if it was made from a reward on the

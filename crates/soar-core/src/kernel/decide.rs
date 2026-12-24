@@ -1192,6 +1192,7 @@ impl Kernel {
     pub fn remove_existing_context_and_descendents(&mut self, goal: Sym) {
         let was_top = self.idd(goal).higher_goal == NIL;
         let lg = self.idd(goal).lower_goal;
+        let unanswered = self.silent_unanswered(goal);
         if lg != NIL {
             self.remove_existing_context_and_descendents(lg);
         }
@@ -1200,6 +1201,9 @@ impl Kernel {
             self.rl_tabulate_reward_value_for_goal(goal);
             // (an operator cut off when an uncertain impasse ended did not end its episode)
             if self.conf_cut_off(goal) {
+                if unanswered {
+                    self.silent_mark_last(goal);
+                }
                 self.carry_back(goal);
             } else {
                 self.rl_perform_update(0.0, true, goal, false);

@@ -1,0 +1,122 @@
+# recall: past episodes stand in for a missing action model (Soar-Rust pilot; docs/confidence.md)
+#
+# Lookahead applies an operator to a copy of the situation. When the agent has no rules that
+# apply it there, the operator does not change (an operator no-change impasse). This library
+# answers that impasse from episodic memory: it finds the last time the operator was used in the
+# same situation, steps to the next episode, and makes the changes of that step in the copy.
+#   - It runs only in that impasse. The agent makes no decision for it otherwise: episodes are
+#     stored by the architecture, at the selection phase, when the operator is on the state.
+#   - Only the real state is stored. Substates ask, and are never stored or retrieved.
+#   - An operator never used in that situation gives no prediction, and lookahead gives up that
+#     simulation, with no result. Operators that never get one are left to real experience (kernel/silent.rs).
+#
+# It names no task, operator or attribute. What it needs:
+#   - the copy is marked ^imagined yes (agents/lookahead.soar does);
+#   - the situation is in constants on the state. Structures are neither compared nor changed;
+#     what the agent keeps for itself goes under one of them, or is excluded from episodic memory.
+# The same situation means the same constants, all of them.
+
+epmem --set trigger dc
+epmem --set phase selection
+epmem --set learning on
+
+sp {recall*elaborate*state
+    (state <s> ^impasse no-change ^attribute operator ^superstate <t>)
+    (<t> ^imagined yes ^operator <o>)
+    (<o> ^name { <> copy <> finish })
+-->
+    (<s> ^name recall ^imagined-state <t> ^imagined-operator <o>)}
+
+# (a walk that comes to nothing should not use up the time there is to think)
+sp {recall*elaborate*limit
+    (state <s> ^impasse uncertain)
+-->
+    (<s> ^recall-limit 5)}
+
+# --- the last time in this situation
+sp {recall*elaborate*situation
+    (state <s> ^name recall)
+-->
+    (<s> ^situation <q>)
+    (<q> ^operator <qo>)}
+
+sp {recall*elaborate*situation*state
+    (state <s> ^name recall ^situation <q> ^imagined-state <t>)
+    (<t> ^{ <a> <> imagined <> type <> superstate <> impasse <> attribute <> choices
+            <> quiescence <> item-count <> non-numeric-count } <v>)
+   -(<t> ^{ << operator item non-numeric first recalled io epmem smem svs reward-link >> <a> } <v>)
+   -(<v> ^<x> <y>)
+-->
+    (<q> ^<a> <v>)}
+
+sp {recall*elaborate*situation*operator
+    (state <s> ^name recall ^situation.operator <qo> ^imagined-operator <o>)
+    (<o> ^<a> <v>)
+   -(<v> ^<x> <y>)
+-->
+    (<qo> ^<a> <v>)}
+
+sp {recall*propose*query
+    (state <s> ^name recall -^asked ^imagined-state <t>)
+   -{(<t> ^recalled <k> ^superstate.recall-limit <= <k>)}
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name recall-query)}
+
+sp {recall*apply*query
+    (state <s> ^operator.name recall-query ^situation <q> ^epmem.command <c>)
+-->
+    (<s> ^asked <q>)
+    (<c> ^query <q> ^require <q>)}
+
+# --- what followed
+sp {recall*propose*step
+    (state <s> ^name recall ^asked <q> ^epmem.result.success <q>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name recall-step)}
+
+sp {recall*apply*step
+    (state <s> ^operator.name recall-step ^epmem <e> ^asked <q>)
+    (<e> ^command <c> ^result.retrieved <r>)
+-->
+    (<c> ^query <q> - ^require <q> - ^next <n> ^changes only)
+    (<s> ^before <r>)}
+
+# (how many steps this simulation has taken; at ^recall-limit no more is asked)
+sp {recall*apply*query*count
+    (state <s> ^operator.name recall-query ^imagined-state.recalled <k>)
+-->
+    (<s> ^steps-before <k>)}
+
+sp {recall*apply*step*count
+    (state <s> ^operator.name recall-step ^steps-before <k> ^imagined-state <t>)
+-->
+    (<t> ^recalled <k> - ^recalled (+ <k> 1))}
+
+sp {recall*apply*step*count*first
+    (state <s> ^operator.name recall-step -^steps-before ^imagined-state <t>)
+-->
+    (<t> ^recalled 1)}
+
+sp {recall*propose*predict
+    (state <s> ^name recall ^epmem.result.changes)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name recall-predict)}
+
+sp {recall*apply*predict*remove
+    (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
+    (<h> ^<< removed changed >> <x>)
+    (<x> ^id <r> ^attribute { <a> <> operator } ^<< old value >> <v>)
+    (<t> ^<a> <v>)
+-->
+    (<t> ^<a> <v> -)}
+
+sp {recall*apply*predict*add
+    (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
+    (<h> ^<< added changed >> <x>)
+    (<x> ^id <r> ^attribute { <a> <> operator } ^<< new value >> <v>)
+   -(<v> ^<y> <z>)
+-->
+    (<t> ^<a> <v>)}
