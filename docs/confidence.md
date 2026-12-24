@@ -387,7 +387,7 @@ changes in the copy. The two commands are from John's action-model library of De
 **A change in the kernel** (`silent.rs`). Simulations now run into operators that nothing can
 predict. The values before them inherit that uncertainty, and the impasse used to think on to the end of its budget. Such an
 operator's error now counts as one that thinking cannot reduce, wherever it comes up in a simulation. In the maze below
-with six goals this cut the decisions of an agent without a model from about 155,000 (4 seeds) to 10,900 (8 seeds).
+with six goals this cut the decisions of an agent without a model from 153,076 to 10,878, for about the same number of moves.
 
 **The test** (`tools/confidence/recall.py`): Sutton's Dyna maze, 9x6 cells, deterministic, 60 episodes, 8
 seeds. RL rules test the cell, the goal and the move. The goal is always the same, or one of six at random. The numbers are
