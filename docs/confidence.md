@@ -331,6 +331,28 @@ An impasse takes about 2 decisions. In a second task (tests/confident_chunks.rs)
 that matters is on an object the operator points to. It showed that the library did not look there,
 which it now does for any task. It has been tried on these two small tasks only.
 
+**Together with the uncertain impasse** (`tools/confidence/both.py`; 1,000 trials, 6 seeds, two properties
+matter, 20% of payoffs flipped). The two answer different questions: the uncertain impasse asks which operator is better,
+the other one what its rules should test. Only one is there at a time, and neither arises inside the
+other. With both on, an unresolved decision goes to an uncertain impasse first, once after a failure. The
+other one follows at a later decision if the operator's rules got no simulated evidence, or if
+the model's error is above the margin. So where a model is right it has the say, about chance
+too, and its chunks already test what it depends on.
+
+| Model | Impasses on | regret, last 200 trials | decisions per trial |
+|---|---|---|---|
+| none | uncertain | 0.118 | 3.9 |
+| none | failed expectation | 0.036 | 2.7 |
+| none | both | 0.035 | 4.0 |
+| of both operators | uncertain | 0.000 | 217 |
+| of both operators | both | 0.002 | 305 |
+| of one operator | uncertain | 0.008 | 99 |
+| of one operator | both | 0.019 | 427 |
+
+They work together with no model and with a full one. A model of only some operators is an open conflict:
+rules learned for the others start uncertain, no simulation can settle that, and the agent
+simulates up to the budget at nearly every decision.
+
 Open:
 - **Many properties.** With 20, one at a time, the regret after 4,000 trials is 0.071, against 0.044 for
   templates for all of them and 0.108 for the general rules. Up to two together would need thousands of rules.

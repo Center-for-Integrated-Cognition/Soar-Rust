@@ -242,7 +242,7 @@ pub struct Confidence {
     /// sums of what they say (`RlConf::said`).
     bias: [f64; 3],
     /// The unresolved decision is one that more simulation would not settle.
-    stuck: bool,
+    pub stuck: bool,
     /// Rewards of substates that came from a real one, and that did not.
     pub traced: [u64; 2],
     /// The error probability of the selection being made (0: it is certain).
@@ -603,7 +603,7 @@ impl Kernel {
                 return None;
             }
             self.expect_close();
-        } else if !there && may && self.expect_failed(s, candidates) {
+        } else if !there && may && !self.expect_think_first(s, candidates) && self.expect_failed(s, candidates) {
             self.conf.age = 0;
             self.conf_update_before_impasse(s, candidates, goal);
             return None;
@@ -617,7 +617,8 @@ impl Kernel {
                 self.conf_update_before_impasse(s, candidates, goal);
                 return None;
             }
-            if there && self.conf.age <= self.conf.budget {
+            // (after a failed expectation it decides; the next decision may be an uncertain one)
+            if there && !after && self.conf.age <= self.conf.budget {
                 return None;
             }
         }

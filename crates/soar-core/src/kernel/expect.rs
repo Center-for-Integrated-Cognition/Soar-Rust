@@ -56,6 +56,8 @@ pub struct Expectation {
     pub failed: Vec<u32>,
     /// The operators the impasse is about, each with the RL rules that speak for it.
     items: Vec<(Sym, Vec<u32>)>,
+    /// An uncertain impasse came first, since the last failure.
+    thought: bool,
     /// RL rules learned in this impasse.
     pub learned: u32,
     /// RL rules for which nothing new was found, and the fewest RL rules that spoke for the
@@ -105,6 +107,17 @@ impl Kernel {
         v
     }
 
+    /// With uncertain impasses on, an unresolved decision goes to one of these first, once after a
+    /// failure: if the agent has a model of its operators, that says more than a guess at what to test.
+    pub fn expect_think_first(&mut self, s: u32, candidates: u32) -> bool {
+        if !self.conf.impasse || self.conf.exp.failed.is_empty() || self.conf.exp.thought {
+            return false;
+        }
+        let first = self.conf_assess(s, candidates) == super::confidence::Standing::Unresolved && !self.conf.stuck;
+        self.conf.exp.thought = first;
+        first
+    }
+
     /// Is there a candidate whose RL rules failed to say what would come, and might be too
     /// general? Then the impasse is opened.
     pub fn expect_failed(&mut self, s: u32, candidates: u32) -> bool {
@@ -112,11 +125,19 @@ impl Kernel {
             return false;
         }
         let (mut met, mut items) = (false, vec![]);
+        let trusted = self.conf_bias2() <= self.conf.margin.powi(2);
         let mut c = candidates;
         while c != NIL {
             let op = self.prefs.get(c).value;
             let r: Vec<u32> = self.expect_rules_for(s, op).iter().map(|x| x.0).collect();
             let n = r.len() as u32;
+            // (a model that is right so far speaks for what to expect here, chance included, and
+            // its simulations already make rules that test what it depends on)
+            if trusted && r.iter().any(|&p| self.prods[p as usize].rl.conf.sim.n > 0.0) {
+                met = true;
+                c = self.prefs.get(c).next_candidate;
+                continue;
+            }
             if r.iter().any(|p| self.conf.exp.failed.contains(p)) {
                 met = true;
                 if r.iter().any(|p| self.conf.exp.tried.get(p).is_none_or(|&m| n < m)) {
@@ -127,6 +148,7 @@ impl Kernel {
         }
         let e = &mut self.conf.exp;
         if met {
+            e.thought = false;
             e.failed.clear();
         }
         if items.is_empty() {
