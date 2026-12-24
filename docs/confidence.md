@@ -138,7 +138,7 @@ preferences are taken as exact.
 
 ## The test
 
-`tools/confidence/agents/lookahead.soar` is one set of rules for any task. In the impasse it picks
+`library/lookahead.soar` is one set of rules for any task. In the impasse it picks
 an operator, applies it to a copy of the state, and follows the agent's own policy there to the
 end; the RL rules learn from the simulated reward as they do from a real one. The three tasks
 (blackjack, one turn of the dice game Pig, Russell and Norvig's 4x3 maze) hold only their own

@@ -27,8 +27,8 @@ fn small_world(recall: bool, more: &[&str]) -> (u32, Vec<String>, String) {
         "rl --set learning-policy q-learning".into(),
         "decide indifferent-selection --epsilon-greedy".into(),
         "decide confidence impasse on".into(),
-        format!("source {dir}/tools/confidence/agents/lookahead.soar"),
-        format!("source {dir}/tools/confidence/agents/rewards.soar"),
+        format!("source {dir}/library/lookahead.soar"),
+        format!("source {dir}/library/rewards.soar"),
         // (the agent works out itself when it is done and what that is worth)
         "epmem --set exclusions done".into(),
         "epmem --set exclusions reward".into(),

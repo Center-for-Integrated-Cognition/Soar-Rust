@@ -9,7 +9,7 @@
 # Nothing here names a task's operators or properties. It needs no action model.
 #
 # Settings it needs:
-#   chunk always
+#   chunk only (or always): the library marks its own substates (force-learn)
 #   chunk allow-uncertain-operators confident
 #   rl --set learning on
 #   decide confidence expectation on
@@ -24,7 +24,8 @@
 sp {elaborate*attend
    (state <s> ^impasse failed-expectation)
 -->
-   (<s> ^name attend)}
+   (<s> ^name attend)
+   (force-learn <s>)}
 
 sp {attend*elaborate*limit*default
    (state <s> ^name attend ^superstate <ss>)
@@ -64,7 +65,7 @@ sp {attend*elaborate*place*operator*object
 
 sp {attend*elaborate*place*object
    (state <s> ^name attend ^failed <o> ^superstate <ss>)
-   (<ss> ^{ <l> <> io <> superstate <> operator <> smem <> epmem <> svs <> reward-link } <x>)
+   (<ss> ^{ <l> <> io <> superstate <> operator <> smem <> epmem <> svs <> reward-link <> stats } <x>)
 -->
    (<s> ^place <p>)
    (<p> ^object <x> ^where <l> ^path <k> ^for <o>)
@@ -105,7 +106,7 @@ sp {attend*elaborate*property*symbol
    (state <s> ^name attend ^place <p>)
    (<p> ^object <x>)
    (<x> ^{ <a> <> superstate <> impasse <> choices <> quiescence <> type <> attribute
-           <> attend-limit } { <v> <=> nil })
+           <> attend-limit <> name } { <v> <=> nil })
 -->
    (<p> ^property <q>)
    (<q> ^id <x> ^attribute <a> ^value <v>)}

@@ -11,7 +11,7 @@
 #     simulation, with no result. Operators that never get one are left to real experience (kernel/silent.rs).
 #
 # It names no task, operator or attribute. What it needs:
-#   - the copy is marked ^imagined yes (agents/lookahead.soar does);
+#   - the copy is marked ^imagined yes (lookahead.soar does);
 #   - the situation is in constants on the state. Structures are neither compared nor changed;
 #     what the agent keeps for itself goes under one of them, or is excluded from episodic memory.
 # The same situation means the same constants, all of them.

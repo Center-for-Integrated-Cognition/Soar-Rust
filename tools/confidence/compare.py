@@ -14,6 +14,7 @@ import collections, concurrent.futures as cf, functools, json, os, re, subproces
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AG = os.path.join(HERE, "agents")
+LIB = os.path.join(HERE, "..", "..", "library")
 SOAR = os.environ.get("SOAR_RUST", "target/release/soar-lite")
 SEEDS = int(os.environ.get("SEEDS", "5"))
 EPISODES = {"blackjack": int(os.environ.get("HANDS", "5000")), "dice": 1000, "maze": 500}
@@ -109,9 +110,9 @@ def config(task, seed, kind, episodes, **o):
             sim = r.replace("^name blackjack", "^name blackjack ^superstate <> nil", 1).replace("(min 10 (+ 1 (rand-int 12)))", "(+ 1 (rand-int 9))").replace("\n", "*simulated\n", 1)
             text = text.replace(r, real + sim)
     c = [f"decide srand {seed}", "chunk never", "soar max-elaborations 1000", "trace 0"]
-    files = [os.path.join(AG, "rewards.soar"), os.path.join(AG, "measure.soar")]
+    files = [os.path.join(LIB, "rewards.soar"), os.path.join(AG, "measure.soar")]
     if kind != "rl":
-        files.append(os.path.join(AG, "lookahead.soar"))
+        files.append(os.path.join(LIB, "lookahead.soar"))
     if kind in ("every", "once"):
         files.append(os.path.join(AG, "fixed-lookahead.soar"))
         text = re.sub(r"(:template\n    \(state <s> )", r"\1^thought yes ", text)
