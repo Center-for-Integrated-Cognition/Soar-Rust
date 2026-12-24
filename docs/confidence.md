@@ -341,17 +341,23 @@ too, and its chunks already test what it depends on.
 
 | Model | Impasses on | regret, last 200 trials | decisions per trial |
 |---|---|---|---|
-| none | uncertain | 0.118 | 3.9 |
+| none | uncertain | 0.118 | 2.0 |
 | none | failed expectation | 0.036 | 2.7 |
-| none | both | 0.035 | 4.0 |
+| none | both | 0.038 | 2.7 |
 | of both operators | uncertain | 0.000 | 217 |
 | of both operators | both | 0.002 | 305 |
-| of one operator | uncertain | 0.008 | 99 |
-| of one operator | both | 0.019 | 427 |
+| of one operator | uncertain | 0.021 | 23 |
+| of one operator | both | 0.017 | 64 |
 
-They work together with no model and with a full one. A model of only some operators is an open conflict:
-rules learned for the others start uncertain, no simulation can settle that, and the agent
-simulates up to the budget at nearly every decision.
+**Operators that simulation says nothing about** (`kernel/silent.rs`; John agreed 2026-12-24). An operator is
+silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: it had nothing left
+to do, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
+is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
+arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions, because a
+model may cover some situations only, or be learned later. Before this, a model of one operator took 427
+decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
+impasse, regret rises from 0.008 to 0.021 for a quarter of the thinking (6 seeds). Blackjack, dice and maze (8 seeds) are
+about as before: regret 0.0072, 0.0031 and 0.0077, from 0.0063, 0.0036 and 0.0077.
 
 Open:
 - **Many properties.** With 20, one at a time, the regret after 4,000 trials is 0.071, against 0.044 for

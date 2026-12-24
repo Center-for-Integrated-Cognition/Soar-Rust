@@ -229,6 +229,7 @@ pub struct Confidence {
     /// Make an impasse after a failed expectation (`kernel/expect.rs`).
     pub expect: bool,
     pub exp: super::expect::Expectation,
+    pub silent: super::silent::Silent,
     /// `uncertain`, made when the impasse is first turned on (so that symbol order is
     /// otherwise as in Soar 9.6.6).
     pub sym: Sym,
@@ -280,6 +281,7 @@ impl Default for Confidence {
             results: Results::Auto,
             expect: false,
             exp: Default::default(),
+            silent: Default::default(),
             sym: NIL,
             age: 0,
             next_se2: (0.0, 0.0),
@@ -503,7 +505,10 @@ impl Kernel {
         let mut v = vec![];
         let mut c = candidates;
         while c != NIL {
-            let (q, e) = self.conf_value(s, c);
+            let (q, mut e) = self.conf_value(s, c);
+            if self.conf.impasse && self.silent(s, self.prefs.get(c).value) {
+                e.1 = e.0;
+            }
             v.push((c, q, e));
             c = self.prefs.get(c).next_candidate;
         }
@@ -517,6 +522,10 @@ impl Kernel {
             let (e, fixed) = (top.2 .0 + x.2 .0, top.2 .1 + x.2 .1);
             let se = e.sqrt();
             if se == f64::INFINITY {
+                if fixed == f64::INFINITY {
+                    open = true;
+                    continue;
+                }
                 self.conf.stuck = false;
                 return Standing::Unresolved;
             }
@@ -609,12 +618,16 @@ impl Kernel {
             return None;
         }
         let may = may && self.conf.impasse;
+        if may && !there {
+            self.silent_wait(s, candidates);
+        }
         let st = self.conf_assess(s, candidates);
         if may && st == Standing::Unresolved && !self.conf.stuck {
             if !there && self.conf.budget > 0 {
                 self.conf.age = 0;
                 self.conf.stats[0] += 1;
                 self.conf_update_before_impasse(s, candidates, goal);
+                self.silent_begin(s, candidates);
                 return None;
             }
             // (after a failed expectation it decides; the next decision may be an uncertain one)
@@ -623,6 +636,7 @@ impl Kernel {
             }
         }
         if there && !after {
+            self.silent_end(s, self.conf.age > self.conf.budget);
             self.conf.stats[match st {
                 Standing::Better(..) => 1,
                 Standing::Equivalent => 2,

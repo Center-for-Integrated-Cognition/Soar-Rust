@@ -22,6 +22,7 @@ pub mod hooks;
 pub mod decide;
 pub mod confidence;
 pub mod expect;
+pub mod silent;
 pub mod onestep;
 pub mod pick;
 pub mod consistency;

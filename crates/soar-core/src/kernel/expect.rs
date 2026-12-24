@@ -91,7 +91,7 @@ impl Kernel {
     }
 
     /// The RL rules that give a candidate its value, with their instantiations.
-    fn expect_rules_for(&self, s: u32, op: Sym) -> Vec<(u32, u32)> {
+    pub fn expect_rules_for(&self, s: u32, op: Sym) -> Vec<(u32, u32)> {
         let mut v = vec![];
         let mut p = self.slots.get(s).prefs[NUMERIC_INDIFFERENT as usize].first;
         while p != NIL {

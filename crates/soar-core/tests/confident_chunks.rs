@@ -201,7 +201,9 @@ fn the_impasse_name_outlives_the_impasses() {
     }
     let (p, r) = a.execute("decide confidence").unwrap();
     let t = format!("{p}{r}");
-    assert!(t.contains("Uncertain impasses: ") && !t.contains("Uncertain impasses: 0 "), "{t}");
+    let n: u32 = t.split("Uncertain impasses: ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    // (nothing is known in the substate, so there are ever fewer)
+    assert!((2..40).contains(&n), "{t}");
 }
 
 /// Pick one of two boxes; a box whose color is 1 pays 1. (What matters is a property of what the
