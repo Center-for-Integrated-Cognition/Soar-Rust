@@ -38,9 +38,10 @@ def agent(seed, noise, task, kind):
     fs = ' '.join(f'^f{k} (rand-int {NV - 1})' for k in range(NF))
     fv = ' '.join(f'^f{k} <x{k}>' for k in range(NF))
     fw = '| |'.join(f' <x{k}> ' for k in range(NF))
+    chunk = os.environ.get('CHUNK', 'chunk only')
     o = [f"""decide srand {seed}
 trace 0
-chunk always
+{chunk}
 rl -s learning on
 rl -s decay-mode exp
 rl -s temporal-extension off

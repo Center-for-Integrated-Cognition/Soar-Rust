@@ -138,7 +138,7 @@ preferences are taken as exact.
 
 ## The test
 
-`tools/confidence/agents/lookahead.soar` is one set of rules for any task. In the impasse it picks
+`library/lookahead.soar` is one set of rules for any task. In the impasse it picks
 an operator, applies it to a copy of the state, and follows the agent's own policy there to the
 end; the RL rules learn from the simulated reward as they do from a real one. The three tasks
 (blackjack, one turn of the dice game Pig, Russell and Norvig's 4x3 maze) hold only their own
@@ -442,6 +442,41 @@ Open:
 - **A remembered outcome is not new evidence**, but it is counted as simulated evidence. This does no harm in a
   deterministic world.
 - A random walk of 5 steps rarely finds a goal that the RL values say nothing about yet.
+
+### Everything together
+
+`library/all.soar` loads all libraries with one set of settings (`attend.soar` now works with `chunk only`).
+`tools/confidence/together.py` runs it, and the same with parts left out, in three tasks: the maze with six goals, a part of
+John's Workroom (5 places, 3 things, 4 goals), and a blocks world in which moving a block breaks those above it
+(4 blocks, 4 goals). The agent knows which operators are legal and when its goal is reached, and not what its operators do. Reward comes
+only at the goal. 8 seeds; the score of an episode is 0.95 to the power of the moves it wastes, 0 if it fails. In brackets: standard error;
+then thousands of decisions in the first and the second half of the run. Full output: `tools/confidence/results/together-2026-12-24.txt`.
+
+| Agent | maze | Workroom | blocks | Workroom that changes |
+|---|---|---|---|---|
+| RL alone | 0.69 (0.02), 1.6 + 0.6 | 0.64 (0.04), 1.6 + 0.5 | 0.10 (0.03), 0.4 + 0.4 | 0.35 (0.01), 2.5 + 1.8 |
+| lookahead, no model | 0.63 (0.03), 10 + 3 | 0.60 (0.05), 23 + 7 | 0.13 (0.05), 8 + 5 | 0.36 (0.02), 43 + 26 |
+| with recall | 0.81 (0.02), 258 + 59 | 0.74 (0.02), 139 + 54 | 0.38 (0.03), 47 + 83 | 0.47 (0.02), 150 + 137 |
+| with recall and elements | 0.80 (0.02), 155 + 12 | 0.72 (0.02), 92 + 41 | 0.29 (0.06), 47 + 66 | 0.47 (0.02), 137 + 137 |
+| given a right model | | 0.93 (0.02), 48 + 4 | 0.94 (0.01), 80 + 17 | |
+
+"Workroom that changes": the brush and the drill are in another place in each episode.
+
+- **A model learned from episodes helps in all four**, and lookahead without one does not.
+- **Elements do not raise the score. They save decisions**, and only where situations come back (the maze: a fifth in the second half). In the
+  Workroom that changes they save none, and a run takes four times as long as with recall alone (644 s against 149 s).
+  In the blocks world the lower score is within chance (1.4 standard errors).
+- **The price is high**: 60 to 160 times the decisions of RL alone. It pays where a real move costs much more than a decision.
+- **What is missing is a model that covers new situations.** With a right model the blocks world is nearly solved. A copy of the exact situation
+  predicts 46% of moves 50 to 150 in a random walk there, and 34% in the Workroom; the most similar episode with the same operator would be
+  right in 77% and 94%, and wrong in 22% and 3% (worked out outside Soar). A quick version of that in the agent did worse in the blocks world (0.13, 4 seeds) and was
+  not looked into.
+- **attend never acts here.** When one RL rule tests the whole situation there is nothing to add, and the runs are identical. When it starts from
+  general rules it stays far behind RL alone (Workroom 0.24 against 0.67 in trial runs with 4 seeds; a smaller margin gives more impasses, and most runs
+  did not finish). It is for tasks that reward each move.
+- **Values worked out again from the one-step records** (`records`) are worth keeping: without them the Workroom takes twice the decisions for the
+  same score. `kinds` and `judge` make no difference in the blocks world: they are for models that are wrong, and one copied from
+  episodes in a deterministic world is right.
 
 ## Limits
 
