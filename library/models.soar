@@ -9,6 +9,9 @@
 # Conditions and effects are facts (world.soar) that name an object by its part in the operator, where it has one:
 # `argument1`, `on of argument1` (what argument1 is on), `on to argument1` (the one thing on it), `the at` (when one thing
 # only is at a place). So what one block did tells what another will do.
+# Further away, for what has no such name: by a relation that never changes (`step-1 of argument2`), what is there
+# (`on to step-1 of argument2`), or the only one of which two things are so (`the available clear`). A value that a property
+# gets can be that of a part (`number of argument2`).
 #
 #   - Everything happens in the impasse of recall.soar, when a prediction is needed. The agent makes no decision for it otherwise.
 #   - The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at once.
@@ -100,6 +103,95 @@ sp {models*elaborate*name*the
     (<v> ^name-for <m>)
     (<m> ^handle <b> ^as (concat |the | <nt>) ^rank 30)}
 
+# (by a relation that never changes, ^share-relation: `step-1 of argument2` is the place one step on, and
+# `step-1 to on of argument1` the place one step back from where argument1 is)
+sp {models*elaborate*shared*of
+    (state <s> ^name recall ^<< now was >>.called <x> ^imagined-state <t>)
+    (<x> ^handle <h> ^rank <= 30)
+    (<t> ^problem-space.share-relation <n> ^world.<n> <r>)
+    (<r> ^argument1.object-handle <h> ^argument2.object-handle <b> -^argument3)
+-->
+    (<x> ^step <f>)
+    (<f> ^name (string <n>) ^way | of | ^leads-to <b> ^more 40)}
+
+sp {models*elaborate*shared*to
+    (state <s> ^name recall ^<< now was >>.called <x> ^imagined-state <t>)
+    (<x> ^handle <h> ^rank <= 30)
+    (<t> ^problem-space.share-relation <n> ^world.<n> <r>)
+    (<r> ^argument2.object-handle <h> ^argument1.object-handle <b> -^argument3)
+-->
+    (<x> ^step <f>)
+    (<f> ^name (string <n>) ^way | to | ^leads-to <b> ^more 80)}
+
+sp {models*elaborate*name*shared
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <x>)
+    (<x> ^as <a> ^rank <k> ^step <f>)
+    (<f> ^name <n> ^way <w> ^leads-to <b> ^more <m>)
+   -{(<x> ^step { <g> <> <f> })
+     (<g> ^name <n> ^way <w>)}
+-->
+    (<v> ^name-for <y>)
+    (<y> ^handle <b> ^as (concat <n> <w> <a>) ^rank (+ <k> <m>) ^lead yes)}
+
+# (`the available clear`: the only one of which both are so)
+sp {models*elaborate*name*the*both
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f> ^fact { <g> <> <f> })
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 none ^text.name-text <nt>)
+    (<g> ^kind relation ^name { <n2> <> <n> } ^argument1 <b> ^argument2 none ^text.name-text <nt2>)
+   -{(<v> ^fact <f2>)
+     (<f2> ^kind relation ^name <n> ^argument1 { <b2> <> <b> } ^argument2 none)
+     (<v> ^fact <g2>)
+     (<g2> ^kind relation ^name <n2> ^argument1 <b2> ^argument2 none)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat |the | <nt> | | <nt2>) ^rank (- 500 (strlen <nt>)) ^lead yes)}
+
+# (and one step on from these)
+sp {models*elaborate*name*lead*of
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <c> ^fact <f>)
+    (<c> ^lead yes ^handle <h> ^as <a> ^rank <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <h> ^argument2 { <b> <> none } ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <h> ^argument2 <> <b>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | of | <a>) ^rank (+ <k> 100))}
+
+sp {models*elaborate*name*lead*to
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <c> ^fact <f>)
+    (<c> ^lead yes ^handle <h> ^as <a> ^rank <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 <h> ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <> <b> ^argument2 <h>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | to | <a>) ^rank (+ <k> 200))}
+
+# (a value: `number of argument2`, of an object that never changes)
+sp {models*elaborate*value
+    (state <s> ^name recall ^<< now was >>.operator-object <x> ^imagined-state.world.objects.object <o>)
+    (<x> ^handle <h>)
+    (<o> ^object-handle <h> ^static true
+         ^{ <p> <> object-handle <> type <> anchored <> static <> origin-object-handle } <y>)
+   -(<y> ^<any> <thing>)
+-->
+    (<x> ^value <z>)
+    (<z> ^name (string <p>) ^is <y>)}
+
+sp {models*elaborate*name*value
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank <r>)
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^value <z>)
+    (<r> ^name <a> ^rank <k>)
+    (<z> ^name <p> ^is <y>)
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <y> ^as (concat <p> | of | <a>) ^rank (+ <k> 900) ^value yes)}
+
 # (the one that comes first; two that are equally good are not used)
 sp {models*elaborate*called
     (state <s> ^name recall ^<< now was >> <v>)
@@ -131,6 +223,15 @@ sp {models*elaborate*part*2
     (<v> ^<< fact effect >> <f> ^called <n>)
     (<f> ^kind relation ^argument2 <h>)
     (<n> ^handle <h> ^as <a>)
+-->
+    (<f> ^part2 <a>)}
+
+# (what a property becomes)
+sp {models*elaborate*part*2*value
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f> ^called <n>)
+    (<f> ^kind property ^change add ^argument2 <y>)
+    (<n> ^value yes ^handle <y> ^as <a>)
 -->
     (<f> ^part2 <a>)}
 
@@ -175,6 +276,9 @@ sp {models*elaborate*part*2*itself*effect
     (<f> ^kind <k> ^argument2 <h>)
    -{(<f> ^kind relation)
      (<v> ^called.handle <h>)}
+   -{(<f> ^kind property ^change add)
+     (<v> ^called <n>)
+     (<n> ^value yes ^handle <h>)}
 -->
     (<f> ^part2 <h>)}
 
@@ -371,8 +475,9 @@ sp {models*elaborate*missing
 -->
     (<s> ^missing <e>)}
 
+# (nothing is lost by joining one whose conditions all hold)
 sp {models*elaborate*too-general
-    (state <s> ^name recall ^model.element <e> ^was <v> ^seen ^unlike <y> -^unlike <e>)
+    (state <s> ^name recall ^model.element <e> ^was <v> ^seen ^missing <e> ^unlike <y> -^unlike <e>)
    -{(<e> ^condition <w>)
      (<v> ^general <w>)
     -(<y> ^condition <w>)}

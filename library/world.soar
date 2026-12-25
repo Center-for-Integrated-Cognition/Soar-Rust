@@ -7,6 +7,7 @@
 #
 # What a task declares on its problem space, as for the shared library:
 #   ^copy-relation               a relation that its operators keep (in, on and above need no declaration)
+#   ^share-relation              a relation that never changes, between objects that never change
 #   ^dont-copy-object-attribute  an attribute that it works out itself
 # A relation has one to three arguments, which are objects. ^static true: an object that never changes.
 #
@@ -17,6 +18,9 @@
 #        (<f> ^word |state at rack none none| ^kind state ^name at ^argument1 rack ...)   a constant on the state
 #      They are worked out only in the substate that asks. Objects are named by handle, as identifiers
 #      differ between a world, its copies and its episodes.
+
+# (there are many objects: rules match one at a time)
+production optimize-attribute object 20
 
 # --- 1. the copy (the operator `copy` of lookahead.soar)
 sp {world*apply*copy
@@ -99,6 +103,13 @@ sp {world*apply*copy*relation*declared
 -->
     (<nw> ^<n> <nr>)
     (<nr> ^duplicate-of <r>)}
+
+# (a relation that never changes, between objects that never change, is the same one)
+sp {world*apply*copy*relation*shared
+    (state <s> ^operator.name copy ^world <nw> ^superstate.superstate.problem-space.share-relation <n>)
+    (<nw> ^duplicate-of.<n> <r>)
+-->
+    (<nw> ^<n> <r>)}
 
 sp {world*apply*copy*relation*argument
     (state <s> ^operator.name copy ^world <nw>)

@@ -165,3 +165,37 @@ fn one_general_element_for_all_places() {
     }
     assert!(rules.iter().all(|r| !r.contains("confirm") && !r.contains("smem") && !r.contains("epmem")), "{rules:?}");
 }
+
+#[test]
+fn elements_name_the_next_place_and_a_value() {
+    // (places never change, and each has a next one and a color; `go` to a place ends at the next one; a robot with no paint takes the color)
+    let rules = places(&[
+        "excise models*elaborate*confirmations",
+        "sp {confirmations (state <s> ^name recall) --> (<s> ^confirmations 1)}",
+        "excise p*init",
+        "sp {p*init (state <s> ^superstate nil) --> (<s> ^name places ^world <w>) (<w> ^objects <os> ^at <r> ^next <n1> <n2> <n3> <n4>) \
+         (<os> ^object <b> <p1> <p2> <p3> <p4>) (<b> ^object-handle robot ^type robot ^paint none) \
+         (<p1> ^object-handle one ^type place ^static true ^color red) (<p2> ^object-handle two ^type place ^static true ^color blue) \
+         (<p3> ^object-handle three ^type place ^static true ^color green) (<p4> ^object-handle four ^type place ^static true ^color gray) \
+         (<n1> ^argument1 <p1> ^argument2 <p2>) (<n2> ^argument1 <p2> ^argument2 <p3>) (<n3> ^argument1 <p3> ^argument2 <p4>) \
+         (<n4> ^argument1 <p4> ^argument2 <p1>) (<r> ^argument1 <b> ^argument2 <p1>)}",
+        "sp {p*shared (state <s> ^name places ^problem-space <p>) --> (<p> ^share-relation next)}",
+        "excise p*go",
+        "sp {p*go (state <s> ^name places ^world <w> -^done yes) (<w> ^at.argument2 <x> ^next <n>) (<n> ^argument1 <p> ^argument2 <> <x>) \
+         --> (<s> ^operator <o> +) (<o> ^name go ^task-operator true ^argument1 <p>)}",
+        "excise p*world",
+        "sp {p*world :o-support (state <s> ^superstate nil ^operator <o> ^world <w>) (<o> ^name go ^argument1 <p> -^over) (<w> ^at <r> ^next <n>) \
+         (<n> ^argument1 <p> ^argument2 <q>) (<r> ^argument2 <x>) --> (<r> ^argument2 <x> - <q>) (<o> ^over yes)}",
+        "sp {p*world*paint (state <s> ^superstate nil ^operator <o> ^world.objects.object <b>) (<o> ^name go ^argument1.color <c>) (<b> ^paint none) \
+         --> (<b> ^paint none - <c>)}",
+        "sp {p*again*paint (state <s> ^superstate nil ^operator.name again ^world.objects.object <b>) (<b> ^paint { <> none <c> }) --> (<b> ^paint <c> - none)}",
+    ]);
+    let moves = rules.iter().find(|r| r.contains("^next") && r.contains("- ^argument2 <"));
+    let paints = rules.iter().find(|r| r.contains("^color <") && r.contains("^paint <"));
+    for r in [moves, paints] {
+        let r = r.unwrap_or_else(|| panic!("{rules:#?}"));
+        for p in ["one", "two", "three", "four", "red", "blue", "green", "gray"] {
+            assert!(!r.contains(&format!("object-handle {p}")) && !r.contains(&format!("^color {p}")), "{r}");
+        }
+    }
+}
