@@ -1,0 +1,913 @@
+# models: general model elements learned from episodes (Soar-Rust pilot; docs/confidence.md). Source it after recall.soar.
+#
+# What an operator does is kept in semantic memory, in a few elements per operator:
+#
+#   (<m> ^element-type operator-model ^operator-test <word> ... ^newest N ^element <e> ...)
+#   (<e> ^element-type model-element ^operator-test <word> ... ^condition <word> ... ^effect <g> ... ^called <name> ... ^confirmed N ^violated N)
+#   (<g> ^word <word> ^fact <word> ^change add|remove ^kind .. ^name .. ^argument1 .. ^argument2 .. ^argument3 ..)
+#
+# Conditions and effects are facts (world.soar) that name an object by its part in the operator, where it has one:
+# `argument1`, `on of argument1` (what argument1 is on), `on to argument1` (the one thing on it), `the at` (when one thing
+# only is at a place). So what one block did tells what another will do.
+# Further away, for what has no such name: by a relation that never changes (`step-1 of argument2`), what is there
+# (`on to step-1 of argument2`), or the only one of which two things are so (`the available clear`). A value that a property
+# gets can be that of a part (`number of argument2`).
+#
+#   - Everything happens in the impasse of recall.soar, when a prediction is needed. The agent makes no decision for it otherwise.
+#   - The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at once.
+#     Same effects as an element: the element keeps the conditions that both have. Otherwise: a new element, with
+#     all of the situation as its conditions. (Nor are two joined if what is left is also so in an element with other effects.)
+#   - The most specific element whose conditions hold predicts. If none holds, one whose effects are possible here does.
+#   - If there is none, lookahead gives up, as in recall.soar.
+#   - An element with 3 confirmations and no violation is compiled to rules, which then answer without the impasse.
+
+smem --set learning on
+
+# (in place of the limit of recall.soar: this model does not end where the agent has not been, and once compiled a step takes one decision)
+sp {recall*elaborate*limit
+    (state <s> ^impasse uncertain)
+-->
+    (<s> ^walk-limit 50)}
+
+# --- 1. what an object is called: its part in the operator (view: ^now, or ^was for an episode)
+sp {models*elaborate*view*operator
+    (state <s> ^name recall ^then <v>)
+    (<v> ^of.operator <o>)
+    (<o> ^<a>.object-handle <h>)
+-->
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^handle <h>)}
+
+sp {models*elaborate*view*operator*now
+    (state <s> ^name recall ^now <v> ^imagined-operator <o>)
+    (<o> ^<a>.object-handle <h>)
+-->
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^handle <h>)}
+
+sp {models*apply*step*operator
+    (state <s> ^operator.name recall-step ^was <v> ^then.operator-object <x>)
+    (<x> ^name <a> ^handle <h>)
+-->
+    (<v> ^operator-object <y>)
+    (<y> ^name <a> ^handle <h>)}
+
+sp {models*elaborate*ranks
+    (state <s> ^name recall)
+-->
+    (<s> ^argument-rank <r1> <r2> <r3>)
+    (<r1> ^name argument1 ^rank 1 ^of 11 ^to 21)
+    (<r2> ^name argument2 ^rank 2 ^of 12 ^to 22)
+    (<r3> ^name argument3 ^rank 3 ^of 13 ^to 23)}
+
+sp {models*elaborate*name*argument
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank <r>)
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^handle <h>)
+    (<r> ^name <a> ^rank <k>)
+-->
+    (<v> ^name-for <n>)
+    (<n> ^handle <h> ^as <a> ^rank <k>)}
+
+sp {models*elaborate*name*of
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank <r>)
+    (<v> ^operator-object <x> ^fact <f>)
+    (<x> ^name <a> ^handle <h>)
+    (<r> ^name <a> ^of <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <h> ^argument2 { <b> <> none } ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <h> ^argument2 <> <b>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | of | <a>) ^rank <k>)}
+
+sp {models*elaborate*name*to
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank <r>)
+    (<v> ^operator-object <x> ^fact <f>)
+    (<x> ^name <a> ^handle <h>)
+    (<r> ^name <a> ^to <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 <h> ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <> <b> ^argument2 <h>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | to | <a>) ^rank <k>)}
+
+sp {models*elaborate*name*the
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument2 { <b> <> none } ^text.name-text <nt>)
+   -{(<v> ^fact { <g> <> <f> })
+     (<g> ^kind relation ^name <n>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat |the | <nt>) ^rank 30)}
+
+# (`the opposite`: the only one that is so)
+sp {models*elaborate*name*the*one
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 none ^text.name-text <nt>)
+   -{(<v> ^fact { <g> <> <f> })
+     (<g> ^kind relation ^name <n>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat |the | <nt>) ^rank 35)}
+
+# (by a relation that never changes, ^share-relation: `step-1 of argument2` is the place one step on, and
+# `step-1 to on of argument1` the place one step back from where argument1 is)
+sp {models*elaborate*shared*of
+    (state <s> ^name recall ^<< now was >>.called <x> ^imagined-state <t>)
+    (<x> ^handle <h> ^rank <= 30)
+    (<t> ^problem-space.share-relation <n> ^world.<n> <r>)
+    (<r> ^argument1.object-handle <h> ^argument2.object-handle <b> -^argument3)
+-->
+    (<x> ^step <f>)
+    (<f> ^name (string <n>) ^way | of | ^leads-to <b> ^more 40)}
+
+sp {models*elaborate*shared*to
+    (state <s> ^name recall ^<< now was >>.called <x> ^imagined-state <t>)
+    (<x> ^handle <h> ^rank <= 30)
+    (<t> ^problem-space.share-relation <n> ^world.<n> <r>)
+    (<r> ^argument2.object-handle <h> ^argument1.object-handle <b> -^argument3)
+-->
+    (<x> ^step <f>)
+    (<f> ^name (string <n>) ^way | to | ^leads-to <b> ^more 80)}
+
+sp {models*elaborate*name*shared
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <x>)
+    (<x> ^as <a> ^rank <k> ^step <f>)
+    (<f> ^name <n> ^way <w> ^leads-to <b> ^more <m>)
+   -{(<x> ^step { <g> <> <f> })
+     (<g> ^name <n> ^way <w>)}
+-->
+    (<v> ^name-for <y>)
+    (<y> ^handle <b> ^as (concat <n> <w> <a>) ^rank (+ <k> <m>) ^lead yes)}
+
+# (`the available clear`: the only one of which both are so)
+sp {models*elaborate*name*the*both
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f> ^fact { <g> <> <f> })
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 none ^text.name-text <nt>)
+    (<g> ^kind relation ^name { <n2> <> <n> } ^argument1 <b> ^argument2 none ^text.name-text <nt2>)
+   -{(<v> ^fact <f2>)
+     (<f2> ^kind relation ^name <n> ^argument1 { <b2> <> <b> } ^argument2 none)
+     (<v> ^fact <g2>)
+     (<g2> ^kind relation ^name <n2> ^argument1 <b2> ^argument2 none)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat |the | <nt> | | <nt2>) ^rank (- 500 (strlen <nt>)) ^lead yes)}
+
+# (and one step on from these)
+sp {models*elaborate*name*lead*of
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <c> ^fact <f>)
+    (<c> ^lead yes ^handle <h> ^as <a> ^rank <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <h> ^argument2 { <b> <> none } ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <h> ^argument2 <> <b>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | of | <a>) ^rank (+ <k> 100))}
+
+sp {models*elaborate*name*lead*to
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <c> ^fact <f>)
+    (<c> ^lead yes ^handle <h> ^as <a> ^rank <k>)
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 <h> ^text.name-text <nt>)
+   -{(<v> ^fact <g>)
+     (<g> ^kind relation ^name <n> ^argument1 <> <b> ^argument2 <h>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat <nt> | to | <a>) ^rank (+ <k> 200))}
+
+# (a value: `number of argument2`, of an object that never changes)
+sp {models*elaborate*value
+    (state <s> ^name recall ^<< now was >>.operator-object <x> ^imagined-state.world.objects.object <o>)
+    (<x> ^handle <h>)
+    (<o> ^object-handle <h> ^static true
+         ^{ <p> <> object-handle <> type <> anchored <> static <> origin-object-handle } <y>)
+   -(<y> ^<any> <thing>)
+-->
+    (<x> ^value <z>)
+    (<z> ^name (string <p>) ^is <y>)}
+
+sp {models*elaborate*name*value
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank <r>)
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^value <z>)
+    (<r> ^name <a> ^rank <k>)
+    (<z> ^name <p> ^is <y>)
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <y> ^as (concat <p> | of | <a>) ^rank (+ <k> 900) ^value yes)}
+
+# (the one that comes first; two that are equally good are not used)
+sp {models*elaborate*called
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^name-for <n>)
+    (<n> ^handle <h> ^as <a> ^rank <k>)
+   -{(<v> ^name-for <m>)
+     (<m> ^handle <h> ^rank < <k>)}
+   -{(<v> ^name-for <m>)
+     (<m> ^handle <h> ^rank <k> ^as <> <a>)}
+-->
+    (<v> ^called <n>)}
+
+sp {models*elaborate*seen*called
+    (state <s> ^name recall ^seen <e> ^was.called <n>)
+-->
+    (<e> ^called <n>)}
+
+# --- the facts and effects in those terms (^text: a rule compiled from them tests these names, and not variables)
+sp {models*elaborate*part*1
+    (state <s> ^name recall ^<< now was seen >> <v>)
+    (<v> ^<< fact effect >> <f> ^called <n>)
+    (<f> ^kind << relation property >> ^argument1 <h>)
+    (<n> ^handle <h> ^as <a>)
+-->
+    (<f> ^part1 <a>)}
+
+sp {models*elaborate*part*2
+    (state <s> ^name recall ^<< now was seen >> <v>)
+    (<v> ^<< fact effect >> <f> ^called <n>)
+    (<f> ^kind relation ^argument2 <h>)
+    (<n> ^handle <h> ^as <a>)
+-->
+    (<f> ^part2 <a>)}
+
+# (what a property becomes)
+sp {models*elaborate*part*2*value
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f> ^called <n>)
+    (<f> ^kind property ^change add ^argument2 <y>)
+    (<n> ^value yes ^handle <y> ^as <a>)
+-->
+    (<f> ^part2 <a>)}
+
+sp {models*elaborate*part*3
+    (state <s> ^name recall ^<< now was seen >> <v>)
+    (<v> ^<< fact effect >> <f> ^called <n>)
+    (<f> ^kind relation ^argument3 <h>)
+    (<n> ^handle <h> ^as <a>)
+-->
+    (<f> ^part3 <a>)}
+
+sp {models*elaborate*part*1*itself
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind <k> ^argument1 <h> ^text.text-1 <x>)
+   -{(<f> ^kind << relation property >>)
+     (<v> ^called.handle <h>)}
+-->
+    (<f> ^part1 <x>)}
+
+sp {models*elaborate*part*1*itself*effect
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f>)
+    (<f> ^kind <k> ^argument1 <h>)
+   -{(<f> ^kind << relation property >>)
+     (<v> ^called.handle <h>)}
+-->
+    (<f> ^part1 <h>)}
+
+sp {models*elaborate*part*2*itself
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind <k> ^argument2 <h> ^text.text-2 <x>)
+   -{(<f> ^kind relation)
+     (<v> ^called.handle <h>)}
+-->
+    (<f> ^part2 <x>)}
+
+sp {models*elaborate*part*2*itself*effect
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f>)
+    (<f> ^kind <k> ^argument2 <h>)
+   -{(<f> ^kind relation)
+     (<v> ^called.handle <h>)}
+   -{(<f> ^kind property ^change add)
+     (<v> ^called <n>)
+     (<n> ^value yes ^handle <h>)}
+-->
+    (<f> ^part2 <h>)}
+
+sp {models*elaborate*part*3*itself
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind <k> ^argument3 <h> ^text.text-3 <x>)
+   -{(<f> ^kind relation)
+     (<v> ^called.handle <h>)}
+-->
+    (<f> ^part3 <x>)}
+
+sp {models*elaborate*part*3*itself*effect
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f>)
+    (<f> ^kind <k> ^argument3 <h>)
+   -{(<f> ^kind relation)
+     (<v> ^called.handle <h>)}
+-->
+    (<f> ^part3 <h>)}
+
+sp {models*elaborate*general*fact
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind <k> ^part1 <a> ^part2 <b> ^part3 <c> ^text.name-text <n>)
+-->
+    (<v> ^general (concat <k> | | <n> | | <a> | | <b> | | <c>))}
+
+sp {models*elaborate*general*effect
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f>)
+    (<f> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c>)
+-->
+    (<f> ^general (concat <h> | | <k> | | <n> | | <a> | | <b> | | <c>)
+         ^fact (concat <k> | | <n> | | <a> | | <b> | | <c>))
+    (<v> ^general (concat <h> | | <k> | | <n> | | <a> | | <b> | | <c>))}
+
+# --- 2. the model of this operator
+sp {models*elaborate*cue
+    (state <s> ^name recall)
+-->
+    (<s> ^model-cue <q>)
+    (<q> ^element-type operator-model)}
+
+# (its arguments are left out: they are what the elements are about)
+sp {models*elaborate*cue*operator
+    (state <s> ^name recall ^model-cue <q> ^now <v>)
+    (<v> ^operator-fact <f>)
+    (<f> ^word <w> ^name <a>)
+   -(<v> ^operator-object.name <a>)
+-->
+    (<q> ^operator-test <w>)}
+
+sp {models*elaborate*episode-cue
+    (state <s> ^name recall)
+-->
+    (<s> ^episode-cue <q>)
+    (<q> ^operator <o>)}
+
+sp {models*elaborate*episode-cue*operator
+    (state <s> ^name recall ^episode-cue.operator <q> ^imagined-operator <o>)
+    (<o> ^<a> <x>)
+   -(<x> ^<y> <z>)
+-->
+    (<q> ^<a> <x>)}
+
+# (until the impasse is over nothing real happens, so a model that was brought up to date is kept there)
+sp {models*elaborate*other*more
+    (state <s> ^name recall ^model-cue <q> ^imagined-state.superstate.operator-model <m>)
+    (<m> ^operator-test <x>)
+   -(<q> ^operator-test <x>)
+-->
+    (<s> ^other-model <m>)}
+
+sp {models*elaborate*other*less
+    (state <s> ^name recall ^model-cue <q> ^imagined-state.superstate.operator-model <m>)
+    (<q> ^operator-test <x>)
+   -(<m> ^operator-test <x>)
+-->
+    (<s> ^other-model <m>)}
+
+sp {models*elaborate*current
+    (state <s> ^name recall ^model-cue.operator-test ^imagined-state.superstate.operator-model <m> -^other-model <m> -^own)
+-->
+    (<s> ^model <m> ^model-current yes)}
+
+sp {models*propose*load
+    (state <s> ^name recall -^model-asked -^model-current -^own)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name model-load)}
+
+sp {models*apply*load
+    (state <s> ^operator.name model-load ^model-cue <q> ^smem.command <c>)
+-->
+    (<s> ^model-asked <q>)
+    (<c> ^query <q> ^depth 3)}
+
+sp {models*elaborate*more
+    (state <s> ^name recall ^model-asked <q> ^smem.result.retrieved <m>)
+    (<m> ^operator-test <x>)
+   -(<q> ^operator-test <x>)
+-->
+    (<s> ^model-tests-more <m>)}
+
+sp {models*elaborate*model
+    (state <s> ^name recall ^model-asked <q> ^smem.result <r> -^model-tests-more)
+    (<r> ^success <q> ^retrieved <m>)
+-->
+    (<s> ^model <m>)}
+
+sp {models*elaborate*no-model
+    (state <s> ^name recall ^model-asked <q> ^smem.result.<x> <q> -^model)
+-->
+    (<s> ^no-model <q>)}
+
+# --- 3. the episodes since the last time, the newest first
+sp {models*propose*ask
+    (state <s> ^name recall ^<< model no-model >> <m> -^model-current -^own -^asked)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name model-ask)}
+
+sp {models*apply*ask
+    (state <s> ^operator.name model-ask ^episode-cue <q> ^epmem.command <c>)
+-->
+    (<s> ^asked <q>)
+    (<c> ^query <q> ^require <q>)}
+
+sp {models*apply*ask*after
+    (state <s> ^operator.name model-ask ^model.newest <n> ^epmem.command <c>)
+-->
+    (<c> ^after <n>)}
+
+sp {models*apply*ask*before
+    (state <s> ^operator.name model-ask ^last <n> ^epmem.command <c>)
+-->
+    (<c> ^before <n>)}
+
+sp {models*apply*ask*keep
+    (state <s> ^operator.name model-ask ^model <m>)
+-->
+    (<s> ^model <m>)}
+
+sp {models*apply*ask*new
+    (state <s> ^operator.name model-ask ^no-model)
+-->
+    (<s> ^model <m>)
+    (<m> ^element-type operator-model)}
+
+# (`model-ask` is over once it has asked)
+sp {models*apply*store*tests
+    (state <s> ^operator.name model-store ^model-cue <q> ^model <m>)
+    (<q> ^operator-test <x>)
+-->
+    (<m> ^operator-test <x>)}
+
+sp {models*apply*ask*clear
+    (state <s> ^operator.name recall-step ^epmem.command <c>)
+    (<c> ^{ << before after >> <a> } <n>)
+-->
+    (<c> ^<a> <n> -)}
+
+# (recall.soar's own search for the same situation is not used)
+sp {models*elaborate*instead
+    (state <s> ^impasse no-change ^attribute operator ^superstate.imagined yes)
+-->
+    (<s> ^general-model yes)}
+
+sp {models*reject*recall
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^name << recall-query recall-predict >>)
+-->
+    (<s> ^operator <o> -)}
+
+# --- compare what happened with the elements
+sp {models*elaborate*unlike*seen
+    (state <s> ^name recall ^model.element <e> ^seen.general <x>)
+   -(<e> ^effect.word <x>)
+-->
+    (<s> ^unlike <e>)}
+
+sp {models*elaborate*unlike*expected
+    (state <s> ^name recall ^model.element <e> ^seen <x>)
+    (<e> ^effect.word <w>)
+   -(<x> ^general <w>)
+-->
+    (<s> ^unlike <e>)}
+
+sp {models*elaborate*missing
+    (state <s> ^name recall ^model.element <e> ^was <v> ^seen)
+    (<e> ^condition <w>)
+   -(<v> ^general <w>)
+-->
+    (<s> ^missing <e>)}
+
+# (nothing is lost by joining one whose conditions all hold)
+sp {models*elaborate*too-general
+    (state <s> ^name recall ^model.element <e> ^was <v> ^seen ^missing <e> ^unlike <y> -^unlike <e>)
+   -{(<e> ^condition <w>)
+     (<v> ^general <w>)
+    -(<y> ^condition <w>)}
+-->
+    (<s> ^too-general <e>)}
+
+sp {models*propose*join
+    (state <s> ^name recall ^seen ^model.element <e> -^unlike <e> -^too-general <e>)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name model-learn ^element <e>)}
+
+sp {models*prefer*join
+    (state <s> ^name recall ^operator <o1> + ^operator <o2> +)
+    (<o1> ^name model-learn ^element <e>)
+    (<o2> ^name model-learn ^element <y>)
+   -(<s> ^missing <e>)
+    (<s> ^missing <y>)
+-->
+    (<s> ^operator <o1> > <o2>)}
+
+sp {models*propose*new
+    (state <s> ^name recall ^seen)
+-->
+    (<s> ^operator <o> + <)
+    (<o> ^name model-learn ^new yes)}
+
+# (two steps, as the parts of a new element need it to be there. ^learned: the second)
+sp {models*apply*join*condition
+    (state <s> ^operator <o> ^was <v> -^learned)
+    (<o> ^name model-learn ^element <e>)
+    (<e> ^condition <w>)
+   -(<v> ^general <w>)
+-->
+    (<e> ^condition <w> -)}
+
+sp {models*apply*join*confirmed
+    (state <s> ^operator <o> -^learned)
+    (<o> ^name model-learn ^element <e>)
+    (<e> ^confirmed <n>)
+-->
+    (<e> ^confirmed <n> - ^confirmed (+ <n> 1))
+    (<s> ^learned <e> ^to-store <e>)}
+
+sp {models*apply*violated
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned)
+    (<e> ^violated <n>)
+-->
+    (<e> ^violated <n> - ^violated (+ <n> 1))
+    (<s> ^to-store <e>)}
+
+sp {models*apply*new
+    (state <s> ^operator <o> ^model <m> -^learned)
+    (<o> ^name model-learn ^new yes)
+-->
+    (<m> ^element <e>)
+    (<e> ^element-type model-element ^confirmed 0 ^violated 0)
+    (<s> ^learned <e> ^to-store <e>)}
+
+sp {models*apply*new*operator
+    (state <s> ^operator <o> ^learned <e> ^model-cue.operator-test <w>)
+    (<o> ^name model-learn ^new yes)
+-->
+    (<e> ^operator-test <w>)}
+
+sp {models*apply*new*condition
+    (state <s> ^operator <o> ^learned <e> ^was.general <w>)
+    (<o> ^name model-learn ^new yes)
+-->
+    (<e> ^condition <w>)}
+
+sp {models*apply*new*effect
+    (state <s> ^operator <o> ^learned <e> ^seen.effect <f>)
+    (<o> ^name model-learn ^new yes)
+    (<f> ^general <w> ^fact <x> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c>)
+-->
+    (<e> ^effect <g>)
+    (<g> ^word <w> ^fact <x> ^change <h> ^kind <k> ^name <n> ^argument1 <a> ^argument2 <b> ^argument3 <c>)
+    (<s> ^to-store <g>)}
+
+# (which of these names are parts in the operator)
+sp {models*apply*new*effect*called
+    (state <s> ^operator <o> ^learned <e> ^seen <x> ^was.called.as <a>)
+    (<o> ^name model-learn ^new yes)
+    (<x> ^effect.<< part1 part2 part3 >> <a>)
+-->
+    (<e> ^called <a>)}
+
+sp {models*apply*clear
+    (state <s> ^operator.name model-learn ^learned <e> ^asked <q> ^before <r> ^was <v> ^episode <n> ^epmem.command <c>)
+    (<c> ^next <x>)
+-->
+    (<s> ^asked <q> - ^before <r> - ^was <v> - ^episode <n> - ^learned <e> - ^last <n>)
+    (<c> ^next <x> - ^changes update -)}
+
+sp {models*apply*clear*last
+    (state <s> ^operator.name model-learn ^learned ^last <n>)
+-->
+    (<s> ^last <n> -)}
+
+sp {models*apply*clear*newest
+    (state <s> ^operator.name model-learn ^learned ^episode <n> ^model <m> -^last)
+-->
+    (<s> ^newest-seen <n>)}
+
+# --- 4. when there are no more: store what changed
+sp {models*propose*store
+    (state <s> ^name recall ^model -^model-current -^own ^nothing-found)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name model-store)}
+
+sp {models*apply*store
+    (state <s> ^operator.name model-store ^model <m> ^imagined-state.superstate <p>)
+-->
+    (<p> ^operator-model <m>)}
+
+sp {models*apply*store*model
+    (state <s> ^operator.name model-store ^model <m> ^newest-seen ^smem.command <c>)
+-->
+    (<c> ^store <m>)}
+
+sp {models*apply*store*newest
+    (state <s> ^operator.name model-store ^model <m> ^newest-seen <n>)
+-->
+    (<m> ^newest <n>)}
+
+sp {models*apply*store*newest*old
+    (state <s> ^operator.name model-store ^model <m> ^newest-seen <n>)
+    (<m> ^newest { <k> <> <n> })
+-->
+    (<m> ^newest <k> -)}
+
+sp {models*apply*store*parts
+    (state <s> ^operator.name model-store ^to-store <e> ^smem.command <c>)
+-->
+    (<c> ^store <e>)}
+
+sp {models*apply*store*unquery
+    (state <s> ^operator.name model-store ^smem.command <c>)
+    (<c> ^{ << query depth >> <a> } <v>)
+-->
+    (<c> ^<a> <v> -)}
+
+# --- 5. predict
+# (an effect on a part that no object plays here, or that removes what is not so, is not possible)
+sp {models*elaborate*impossible*part
+    (state <s> ^name recall ^model-current yes ^model.element <e> ^now <v>)
+    (<e> ^called <a>)
+   -(<v> ^called.as <a>)
+-->
+    (<s> ^impossible <e>)}
+
+sp {models*elaborate*impossible*remove
+    (state <s> ^name recall ^model-current yes ^model.element <e> ^now <v>)
+    (<e> ^effect <g>)
+    (<g> ^change remove ^fact <w>)
+   -(<v> ^general <w>)
+-->
+    (<s> ^impossible <e>)}
+
+sp {models*elaborate*fails
+    (state <s> ^name recall ^model-current yes ^model.element <e> ^now <v>)
+    (<e> ^condition <w>)
+   -(<v> ^general <w>)
+-->
+    (<s> ^fails <e>)}
+
+# (tests everything that the other one does, and more)
+sp {models*elaborate*more-specific
+    (state <s> ^name recall ^model-current yes ^model <m> -^fails <e> -^fails <y> -^impossible <e>)
+    (<m> ^element <e> { <y> <> <e> })
+    (<e> ^condition <w>)
+   -(<y> ^condition <w>)
+   -{(<y> ^condition <x>)
+    -(<e> ^condition <x>)}
+-->
+    (<s> ^more-specific <c>)
+    (<c> ^element <e> ^than <y>)}
+
+sp {models*elaborate*less-specific
+    (state <s> ^name recall ^more-specific.than <y>)
+-->
+    (<s> ^less-specific <y>)}
+
+sp {models*propose*predict
+    (state <s> ^name recall ^model-current yes ^now ^model.element <e> -^impossible <e> -^proven <e> -^ready)
+    (<e> ^confirmed <n>)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name model-predict ^element <e> ^confirmed <n> ^predict <p>)
+    (<p> ^from <e>)}
+
+sp {models*apply*predict*done
+    (state <s> ^operator <o> ^imagined-operator <io> ^imagined-state <t>)
+    (<o> ^name << model-predict model-compile >> ^predict.effect)
+-->
+    (<t> ^predicted <io>)}
+
+sp {models*prefer*holds
+    (state <s> ^name recall ^model-current yes ^operator <o1> + ^operator <o2> + -^fails <e> ^fails <y>)
+    (<o1> ^element <e>)
+    (<o2> ^element <y>)
+-->
+    (<s> ^operator <o1> > <o2>)}
+
+# (one with nothing more specific, before the others; more confirmations decide only among those, or the preferences could go round)
+sp {models*prefer*more-specific
+    (state <s> ^name recall ^model-current yes ^operator <o1> + ^operator <o2> + -^fails <e> -^less-specific <e> ^less-specific <y>)
+    (<o1> ^element <e>)
+    (<o2> ^element <y>)
+-->
+    (<s> ^operator <o1> > <o2>)}
+
+sp {models*prefer*confirmed
+    (state <s> ^name recall ^model-current yes ^operator <o1> + ^operator <o2> + -^fails <e> -^fails <y>
+              -^less-specific <e> -^less-specific <y>)
+    (<o1> ^element <e> ^confirmed <n>)
+    (<o2> ^element <y> ^confirmed < <n>)
+-->
+    (<s> ^operator <o1> > <o2>)}
+
+sp {models*prefer*confirmed*fails
+    (state <s> ^name recall ^model-current yes ^operator <o1> + ^operator <o2> + ^fails <e> ^fails <y>)
+    (<o1> ^element <e> ^confirmed <n>)
+    (<o2> ^element <y> ^confirmed < <n>)
+-->
+    (<s> ^operator <o1> > <o2>)}
+
+# (the names of the parts give the objects of this situation. All of it is worked out while the operator is proposed:
+# the first change can end the substate, so the changes must all be made at once)
+sp {models*elaborate*predict*means
+    (state <s> ^name recall ^operator <o> + ^now.called <n>)
+    (<o> ^element.called <a> ^predict <p>)
+    (<n> ^as <a> ^handle <h>)
+-->
+    (<p> ^means <x>)
+    (<x> ^name <a> ^handle <h>)}
+
+sp {models*elaborate*predict*itself
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^element <e> ^predict <p>)
+    (<e> ^effect.<< argument1 argument2 argument3 >> <a> -^called <a>)
+-->
+    (<p> ^itself <a>)}
+
+sp {models*elaborate*predict*means*itself
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^predict <p>)
+    (<p> ^itself <a>)
+-->
+    (<p> ^means <x>)
+    (<x> ^name <a> ^handle <a>)}
+
+# (a relation that changes: one goes and one comes, with the same name and one argument the same, or with one argument only)
+sp {models*elaborate*predict*pair*argument2
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^element.effect <g> <x>)
+    (<g> ^change remove ^kind relation ^name <n> ^argument1 <a> ^argument2 { <b> <> none } ^argument3 none)
+    (<x> ^change add ^kind relation ^name <n> ^argument1 <a> ^argument2 { <c> <> none } ^argument3 none)
+-->
+    (<s> ^pair <y>)
+    (<y> ^old <g> ^new <x> ^part argument2 ^by <c>)}
+
+sp {models*elaborate*predict*pair*argument1
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^element.effect <g> <x>)
+    (<g> ^change remove ^kind relation ^name <n> ^argument1 <a> ^argument2 <b> ^argument3 none)
+    (<x> ^change add ^kind relation ^name <n> ^argument1 { <c> <> <a> } ^argument2 <b> ^argument3 none)
+-->
+    (<s> ^pair <y>)
+    (<y> ^old <g> ^new <x> ^part argument1 ^by <c>)}
+
+# (only if it is clear which one replaces which)
+sp {models*elaborate*predict*pair*unclear
+    (state <s> ^name recall ^pair <y> { <z> <> <y> })
+    (<y> ^<< old new >> <g>)
+    (<z> ^<< old new >> <g>)
+-->
+    (<y> ^unclear yes)}
+
+sp {models*elaborate*predict*paired
+    (state <s> ^name recall ^pair <y>)
+    (<y> ^<< old new >> <g> -^unclear)
+-->
+    (<s> ^paired <g>)}
+
+sp {models*elaborate*predict*effect*replace
+    (state <s> ^name recall ^operator <o> + ^pair <r>)
+    (<o> ^element <e> ^predict <p>)
+    (<r> ^old <g> ^part <t> ^by <c> -^unclear)
+    (<e> ^effect <g>)
+    (<p> ^means <x> ^means <y> ^means <z>)
+    (<g> ^kind <k> ^name <n> ^argument1 <a> ^argument2 <b>)
+    (<x> ^name <a> ^handle <ha>)
+    (<y> ^name <b> ^handle <hb>)
+    (<z> ^name <c> ^handle <hc>)
+-->
+    (<p> ^effect <f>)
+    (<f> ^change replace ^kind <k> ^name <n> ^argument1 <ha> ^argument2 <hb> ^argument3 none ^part <t> ^by <hc>)}
+
+sp {models*elaborate*predict*effect
+    (state <s> ^name recall ^operator <o> + -^paired <g>)
+    (<o> ^element <e> ^predict <p>)
+    (<e> ^effect <g>)
+    (<p> ^means <x> ^means <y> ^means <z>)
+    (<g> ^change <h> ^kind <k> ^name <n> ^argument1 <a> ^argument2 <b> ^argument3 <c>)
+    (<x> ^name <a> ^handle <ha>)
+    (<y> ^name <b> ^handle <hb>)
+    (<z> ^name <c> ^handle <hc>)
+-->
+    (<p> ^effect <f>)
+    (<f> ^change <h> ^kind <k> ^name <n> ^argument1 <ha> ^argument2 <hb> ^argument3 <hc>)}
+
+# --- 6. compile
+# An element with 3 confirmations and no violation becomes rules that make its changes with no impasse. Use `chunk only`: the
+# library marks just these substates (force-learn). What is compiled must not depend on the model that the impasse above
+# keeps, so the model is fetched again here, and then the element by its conditions: the result of a query depends on its cue, so
+# the rules test the operator and those conditions.
+# Setting: ^confirmations 3 on the state named recall.
+sp {models*elaborate*confirmations
+    (state <s> ^name recall)
+-->
+    (<s> ^confirmations 3)}
+
+sp {models*elaborate*proven
+    (state <s> ^name recall ^confirmations <k> ^model-current yes ^model.element <e> -^fails <e>)
+    (<e> ^confirmed >= <k> ^violated 0)
+-->
+    (<s> ^proven <e>)}
+
+sp {models*elaborate*ready
+    (state <s> ^name recall ^model-current yes ^proven <e> -^impossible <e>)
+   -{(<s> ^more-specific <c> -^proven <y>)
+     (<c> ^element <y> ^than <e>)}
+-->
+    (<s> ^ready yes)}
+
+# (tested as a negation, which is no part of what is compiled)
+sp {models*elaborate*not-ready
+    (state <s> ^name recall -^ready)
+-->
+    (<s> ^not-ready yes)}
+
+sp {models*propose*fetch
+    (state <s> ^name recall ^now -^not-ready -^own)
+-->
+    (<s> ^operator <o> + >)
+    (<o> ^name model-fetch)}
+
+sp {models*apply*fetch
+    (state <s> ^operator.name model-fetch ^model-cue <q> ^smem.command <c>)
+-->
+    (<s> ^own <q>)
+    (<c> ^query <q> ^depth 3)}
+
+sp {models*apply*fetch*again
+    (state <s> ^operator.name model-fetch ^smem.command <c> ^model-cue <q>)
+    (<c> ^{ << query store depth >> <a> } { <x> <> <q> <> 3 })
+-->
+    (<c> ^<a> <x> -)}
+
+sp {models*apply*fetch*learn
+    (state <s> ^operator.name model-fetch ^model <m>)
+-->
+    (<s> ^model <m> -)}
+
+sp {models*elaborate*fetched
+    (state <s> ^name recall ^own <q> ^smem.result <r>)
+    (<r> ^success <q> ^retrieved <m>)
+-->
+    (<s> ^model <m> ^model-current yes)}
+
+# (its cue is put together first, as semantic memory answers at once)
+sp {models*propose*find
+    (state <s> ^name recall ^own ^model-current yes ^now ^proven <e> -^impossible <e>)
+    (<e> ^confirmed <n>)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name model-find ^element <e> ^confirmed <n>)}
+
+sp {models*apply*find
+    (state <s> ^operator <o>)
+    (<o> ^name model-find ^confirmed <n>)
+-->
+    (<s> ^element-cue <q>)
+    (<q> ^element-type model-element ^violated 0 ^confirmed <n>)}
+
+sp {models*apply*find*operator
+    (state <s> ^operator.name model-find ^element-cue <q> ^model-cue.operator-test <w>)
+-->
+    (<q> ^operator-test <w>)}
+
+sp {models*apply*find*condition
+    (state <s> ^operator <o> ^element-cue <q> ^now.general <w>)
+    (<o> ^name model-find ^element.condition <w>)
+-->
+    (<q> ^condition <w>)}
+
+sp {models*apply*find*query
+    (state <s> ^operator.name model-find ^element-cue <q> ^own <x> ^smem.command <c>)
+    (<q> ^operator-test)
+    (<c> ^query <x>)
+-->
+    (<c> ^query <x> - ^query <q> ^depth 3 - ^depth 2)}
+
+sp {models*elaborate*found*more
+    (state <s> ^name recall ^element-cue <q> ^smem.result.retrieved <e>)
+    (<e> ^condition <w>)
+   -(<q> ^condition <w>)
+-->
+    (<s> ^element-tests-more <e>)}
+
+sp {models*propose*compile
+    (state <s> ^name recall ^element-cue <q> ^smem.result <r> ^imagined-operator <io> ^imagined-state <t> -^element-tests-more)
+    (<r> ^success <q> ^retrieved <e>)
+   -(<t> ^predicted <io>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name model-compile ^element <e> ^predict <p>)
+    (<p> ^from <e>)
+    (force-learn <s>)}

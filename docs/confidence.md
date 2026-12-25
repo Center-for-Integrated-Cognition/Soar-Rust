@@ -353,7 +353,8 @@ too, and its chunks already test what it depends on.
 silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: it had nothing left
 to do, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
 is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
-arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions, because a
+arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions of the agent, in
+this situation or others (since 2026-12-25; before, only those in the same situation counted), because a
 model may cover some situations only, or be learned later. Before this, a model of one operator took 427
 decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
 impasse, regret rises from 0.008 to 0.021 for a quarter of the thinking (6 seeds). Blackjack, dice and maze (8 seeds) are
@@ -445,7 +446,7 @@ Open:
 
 ### Everything together
 
-`library/all.soar` loads all libraries with one set of settings (`attend.soar` now works with `chunk only`).
+On 2026-12-24 `library/all.soar` loaded all libraries with one set of settings (since then without elements and attend; see the next section).
 `tools/confidence/together.py` runs it, and the same with parts left out, in three tasks: the maze with six goals, a part of
 John's Workroom (5 places, 3 things, 4 goals), and a blocks world in which moving a block breaks those above it
 (4 blocks, 4 goals). The agent knows which operators are legal and when its goal is reached, and not what its operators do. Reward comes
@@ -477,6 +478,121 @@ then thousands of decisions in the first and the second half of the run. Full ou
 - **Values worked out again from the one-step records** (`records`) are worth keeping: without them the Workroom takes twice the decisions for the
   same score. `kinds` and `judge` make no difference in the blocks world: they are for models that are wrong, and one copied from
   episodes in a deterministic world is right.
+
+### Objects, general elements and exploration
+
+Asked for by John Laird, 2026-12-25, in this order. What counts is actions in the world, with decisions beside them, and how good the
+learned model is.
+
+**Objects and relations** (`library/world.soar`). The libraries read a situation in the form of World-Conventions: objects with
+`^object-handle`, relations with `^argument1` to `^argument3`, all on `^world`; the problem space says what is copied. Lookahead
+copies the world. A situation is compared as facts (`relation on a table`, `property drawer state open`), worked out only in the
+substate that asks. Constants on the state still work.
+
+**General elements** (`library/models.soar`, in place of `elements.soar`). An element names an object by its part in the operator:
+`argument1`, `on of argument1` (what argument1 is on), `on to argument1` (the one thing on it). So what one block did tells what
+another will do.
+
+- The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at, the newest first. The same changes as an element:
+  the element keeps the conditions that both have. Otherwise there is a new element.
+- The most specific element whose conditions hold predicts. If none holds, one whose changes are possible does. Otherwise there is no prediction.
+- After 3 confirmations and no violation an element is compiled to rules with variables for the objects. They act in imagined states
+  only, with no impasse.
+- As before, all of it happens in the impasse, only the real state is stored, and nothing is declared by the task.
+- The limit on an imagined walk is 50 moves, not 5.
+
+**Exploration** (`library/explore.soar`). If no simulation of an impasse came to a reward, the operator that led soonest to something the
+model cannot predict is preferred, once. Before a first task there is no reward, so this is also how the agent explores then.
+
+**A task generated from English** (`tools/confidence/english.py`). The blocks world of the Rosie script in SoarGroup/soar-lean-agents, with its
+rules as they are; `agents/english.soar` stands in for the Soar library around them. The same tower is the start of each episode,
+and the shortest way is 4 moves. 8 seeds, 60 episodes; in brackets the standard error.
+
+| Agent | actions | decisions | episode 1 | 2 | 3 | the rest |
+|---|---|---|---|---|---|---|
+| RL alone | 490 (73) | 550 | 47.4 | 15.0 | 9.0 | 7.3 |
+| `all.soar` | 243 (1) | 5,306 | 6.2 | 4.2 | 4.2 | 4.0 |
+
+One element covers its whole `move`: `on`, `below` and `clear`, for all blocks and places. As generated, `move` is
+also proposed for a block onto itself; `english.soar` rejects that.
+
+**The three tasks of the last section**, now in objects and relations. 60 episodes, 8 seeds (`FORM=objects tools/confidence/together.py`; full
+output in `tools/confidence/results/objects-2026-12-25.txt`). The model is scored outside the agent: before each real move, what would the learned
+model say?
+
+| Agent | maze: actions | decisions | Workroom: actions | decisions | blocks world: goals reached | score | decisions |
+|---|---|---|---|---|---|---|---|
+| RL alone | 2,032 (247) | 2,200 | 2,218 (232) | 2,300 | 5% | 0.04 (0.02) | 400 |
+| `all.soar` | 670 (22) | 91,200 | 773 (82) | 194,600 | 74% | 0.72 (0.06) | 66,500 |
+| the same, after 50 moves of exploration | 702 (26) | 77,500 | 762 (108) | 214,900 | 86% | 0.84 (0.02) | 69,900 |
+| given a right model | 560 (10) | 78,300 | 333 (29) | 50,100 | 91% | 0.90 (0.01) | 70,400 |
+
+In the blocks world a broken block ends the episode, so fewer actions are not better there; the score is that of the last section. The actions
+of the exploration are counted. One of the 8 Workroom runs with exploration did not finish in 40 minutes and is left out; as the slowest run it may well
+have been a poor one, so that row may look too good.
+
+- **A general model takes about a third of the actions of RL alone** in the maze and the Workroom. Episodes alone took 1,491 (113) in the maze, and reached
+  14% of the goals in the blocks world (that run with constants on the state, the form recall was built for).
+- **The learned model is good**: right about 94 to 96% of the moves made, wrong about none in the maze and 4 to 6% elsewhere, and silent about the rest.
+- **The Workroom is still at twice the actions of a right model.** Most go into the first episodes: the first
+  alone takes about 40 to 200, because a goal many steps away is rarely found by random simulations.
+- **Exploring first is not worth its actions by these numbers**, except perhaps in the blocks world, where mistakes are final (0.12 higher, 1.9 standard errors).
+  In the maze it costs 32 more actions than it saves, within chance.
+- **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
+- **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
+  (A likely reason, not traced case by case.)
+- Not run in this form: `elements.soar` and recall in the Workroom (more than 12 minutes a run).
+
+**Kernel**, found on the way: elements removed from working memory no longer enter a goal's dependency set (some long runs hung on it; no small test
+shows it yet); `matches` on nested negated conjunctions no longer ends the program (`tests/matches_nested.rs`); RL templates look for a duplicate
+before they make a name; large output links are compared in linear time.
+
+### Forty-one tasks generated from English
+
+John Laird, 2026-12-25: as many of the existing generated tasks as possible. They are the Rosie teaching tasks of SoarGroup/soar-lean-agents.
+`tools/confidence/tasks.py` puts the same things around every one, worked out from its rules, so nobody sets anything up for a task:
+the reward (1 for `^goal-met`, -1 for `^failure` or when nothing can be done), one RL rule per operator that tests the whole
+situation, and a cut after 200 actions. 20 episodes, 4 seeds, at most 90 seconds a run. Every task is in
+`tools/confidence/results/tasks-2026-12-25.txt`; here are averages over the tasks of a kind.
+
+| Kind | tasks | goals reached: RL alone | learned model | right model |
+|---|---|---|---|---|
+| Blocks (Hanoi, sorting, frogs) | 8 | 75% | 83% | 99% |
+| Chess (queens, knight's tour) | 5 | 41% | 98% | 85% |
+| Grid (mazes, sliding tiles, sokoban) | 7 | 76% | 84% | 95% |
+| Logic (sudoku, kakuro) | 8 | 11% | 61% | 77% |
+| River crossings | 5 | 11% | 20% | 52% |
+| Side swapping | 4 | 40% | 73% | 73% |
+| Solitaires | 4 | 73% | 88% | 93% |
+| **All** | 41 | 47% | 73% | 84% |
+
+- **Goals**: more than RL alone in 21 tasks (by over 2 standard errors), fewer in 2, no clear difference in 18, where several are easy for both.
+- **Actions for each goal reached**: 0.37 times those of RL alone (geometric mean of the 29 tasks where both reach it), 1.55 times those with a right model (38 tasks).
+- **Decisions**: 28 times RL alone (median). About as many as with a right model.
+- The right model is the task's own rules for imagined states. It can do worse than the learned one, as in the chess problems: it takes more
+  decisions there, and some runs were cut by the time limit.
+
+**What the tasks needed that the libraries did not have.** None of it is about one task.
+
+- `^share-relation`: relations that never change are read, and named from: `step-1 of argument2`.
+- Names for things further away: `on to step-1 of argument2` (the peg that is jumped over), `the available clear`, `the opposite`; and values: `number of argument2`.
+  In the first trial (1 seed) the learned model reached 20% of the goals in sudoku, 15% in peg solitaire and 40% in the knight's tour; now it is 72%, 74% and 98%.
+- An operator that thinking could not help with is tried again after 8, 16, 32, ... decisions anywhere. Counting those in the same situation only, the start of
+  an episode was tried again after 8 episodes. Sokoban went from 0% to 95% in a trial with 1 seed, and is at 76% over 4.
+- -1 for a losing state. With 0 the agent has no reason to avoid it.
+
+**Where it falls short**
+
+- *King and lazy stacking frogs* (41% and 75%, RL alone 55% and 92%): the operator adds up block counts, and an element cannot say a sum.
+- *Traveling salesman* (40%, RL alone 60%, right model 100%): the last move does something else than the others, and is seen only at the end of a run. (A likely reason, not traced.)
+- *Jealous husbands and wives* (12% and 5%, right model 82% and 79%): 11 moves, many ways to lose, and most runs were cut by the time limit.
+- *Family crossing, missionaries and cannibals, knight swapping*: no agent gets there, not with a right model either (at most 10%).
+- *Survo* 28% (15), right model 71%: not looked into.
+
+**Changes to the tasks.** The river crossings have search control that was added by hand and names the situation each operator leads to. That is a
+model, so it is left out for all agents (with it, all three solved the family crossing in about 10 actions). In the frogs tasks Soar drops the variable of `{ <m> 0 }`, so the
+rules that count blocks fail; the runs use `{ <m> <= 0 }`. Left out: tic-tac-toe, where the other player moves; copies of other tasks; and six (jigsawdoku, kenken twice, logi-five, and the second
+eight-puzzle and peg solitaire) that gave nearly the same numbers as another in the trial.
 
 ## Limits
 

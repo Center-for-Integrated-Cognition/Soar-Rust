@@ -5,9 +5,9 @@
 # kept in semantic memory first, and becomes a rule after 3 confirmations and no violation.
 #
 #   (<e> ^element-type action-model ^status active|unreliable ^confirmed N ^violated N
-#        ^situation-test |a=v| ... ^operator-test |a=v| ... ^effect-test |add a=v| ...
-#        ^condition <c> ... ^effect <f> ... ^oldest N ^newest N ^older none)
-#   (<c> ^of state|operator ^attribute A ^value V)   (<f> ^change add|remove ^attribute A ^value V)
+#        ^situation-test <word> ... ^operator-test <word> ... ^effect-test <word> ...
+#        ^condition <f> ... ^effect <f> ... ^oldest N ^newest N ^older none)
+#   The conditions and effects are facts, in the form of world.soar; an effect also has ^change add|remove.
 #
 # The tests in one word each are what an element is found and compared by. ^oldest and ^newest are the
 # episodes it has been checked against.
@@ -21,7 +21,7 @@
 #   - With 3 confirmations and no violation it predicts without a check, and chunking compiles that: rules
 #     that make the changes with no impasse. Use `chunk only`: the library marks just these
 #     substates (force-learn), so nothing unconfirmed is compiled.
-#   - The conditions are all constants of the situation and the operator, as in recall.soar.
+#   - The conditions are all facts of the situation and the operator, as in recall.soar.
 #
 # Setting: ^confirmations 3 on the state named recall.
 
@@ -39,26 +39,15 @@ sp {elements*elaborate*cue
     (<s> ^element-cue <q>)
     (<q> ^element-type action-model)}
 
-# (`string` makes names and values part of what is learned: constants and not variables)
-sp {elements*elaborate*constant*state
-    (state <s> ^name recall ^situation <x>)
-    (<x> ^{ <a> <> operator } <v>)
+sp {elements*elaborate*cue*situation
+    (state <s> ^name recall ^element-cue <q> ^now.fact.word <w>)
 -->
-    (<s> ^constant <k>)
-    (<k> ^of situation-test ^attribute (string <a>) ^value (string <v>))}
+    (<q> ^situation-test <w>)}
 
-sp {elements*elaborate*constant*operator
-    (state <s> ^name recall ^situation.operator <o>)
-    (<o> ^<a> <v>)
+sp {elements*elaborate*cue*operator
+    (state <s> ^name recall ^element-cue <q> ^now.operator-fact.word <w>)
 -->
-    (<s> ^constant <k>)
-    (<k> ^of operator-test ^attribute (string <a>) ^value (string <v>))}
-
-sp {elements*elaborate*cue*test
-    (state <s> ^name recall ^element-cue <q> ^constant <k>)
-    (<k> ^of <t> ^attribute <a> ^value <v>)
--->
-    (<q> ^<t> (concat <a> |=| <v>))}
+    (<q> ^operator-test <w>)}
 
 sp {elements*propose*query
     (state <s> ^name recall -^element-asked)
@@ -120,38 +109,28 @@ sp {elements*apply*check*clear
     (<c> ^<a> <n> -)}
 
 # --- what changed, in one word each
-sp {elements*elaborate*seen*remove
-    (state <s> ^name recall ^before <r> ^epmem.result.changes.<< removed changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< old value >> <v>)
-   -(<v> ^<y> <z>)
+sp {elements*elaborate*seen
+    (state <s> ^name recall ^seen.effect <f>)
+    (<f> ^change <h> ^word <w>)
 -->
-    (<s> ^seen <f>)
-    (<f> ^test (concat |remove | <a> |=| <v>) ^change remove ^attribute <a> ^value <v>)}
-
-sp {elements*elaborate*seen*add
-    (state <s> ^name recall ^before <r> ^epmem.result.changes.<< added changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< new value >> <v>)
-   -(<v> ^<y> <z>)
--->
-    (<s> ^seen <f>)
-    (<f> ^test (concat |add | <a> |=| <v>) ^change add ^attribute <a> ^value <v>)}
+    (<f> ^test (concat <h> | | <w>))}
 
 sp {elements*elaborate*differs*seen
-    (state <s> ^name recall ^element-check <e> ^seen.test <x>)
+    (state <s> ^name recall ^element-check <e> ^seen.effect.test <x>)
    -(<e> ^effect-test <x>)
 -->
     (<s> ^element-differs <e>)}
 
 sp {elements*elaborate*differs*expected
-    (state <s> ^name recall ^element-check <e> ^epmem.result.changes)
+    (state <s> ^name recall ^element-check <e> ^seen)
     (<e> ^effect-test <x>)
-   -(<s> ^seen.test <x>)
+   -(<s> ^seen.effect.test <x>)
 -->
     (<s> ^element-differs <e>)}
 
 # --- before the prediction, which ends this substate: store what was seen, or the outcome of the check
 sp {elements*propose*note*seen
-    (state <s> ^name recall ^epmem.result.changes -^noted)
+    (state <s> ^name recall ^seen -^noted)
    -{(<s> ^element <e>)
      (<e> ^status unreliable)}
 -->
@@ -159,7 +138,7 @@ sp {elements*propose*note*seen
     (<o> ^name element-note ^why seen)}
 
 sp {elements*propose*note*no-older
-    (state <s> ^name recall ^element-check <e> ^epmem.result.failure -^noted)
+    (state <s> ^name recall ^element-check <e> ^nothing-found -^noted)
    -(<e> ^older none)
 -->
     (<s> ^operator <o> + >)
@@ -173,7 +152,7 @@ sp {elements*apply*note*unquery
 
 # (semantic memory stores at once, so the new element is put together first)
 sp {elements*elaborate*draft
-    (state <s> ^name recall ^episode <n> ^epmem.result.changes -^element)
+    (state <s> ^name recall ^episode <n> ^seen -^element)
 -->
     (<s> ^draft <e>)
     (<e> ^element-type action-model ^status active ^confirmed 0 ^violated 0 ^oldest <n> ^newest <n>)}
@@ -184,26 +163,20 @@ sp {elements*elaborate*draft*tests
 -->
     (<e> ^<a> <x>)}
 
-sp {elements*elaborate*draft*condition*state
-    (state <s> ^name recall ^draft <e> ^situation <x>)
-    (<x> ^{ <a> <> operator } <v>)
+sp {elements*elaborate*draft*condition
+    (state <s> ^name recall ^draft <e> ^now <v>)
+    (<v> ^<< fact operator-fact >> <f>)
+    (<f> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
 -->
-    (<e> ^condition <k>)
-    (<k> ^of state ^attribute <a> ^value <v>)}
-
-sp {elements*elaborate*draft*condition*operator
-    (state <s> ^name recall ^draft <e> ^situation.operator <o>)
-    (<o> ^<a> <v>)
--->
-    (<e> ^condition <k>)
-    (<k> ^of operator ^attribute <a> ^value <v>)}
+    (<e> ^condition <g>)
+    (<g> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
 
 sp {elements*elaborate*draft*effect
-    (state <s> ^name recall ^draft <e> ^seen <f>)
-    (<f> ^test <x> ^change <h> ^attribute <a> ^value <v>)
+    (state <s> ^name recall ^draft <e> ^seen.effect <f>)
+    (<f> ^test <t> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
 -->
-    (<e> ^effect-test <x> ^effect <k>)
-    (<k> ^change <h> ^attribute <a> ^value <v>)}
+    (<e> ^effect-test <t> ^effect <g>)
+    (<g> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
 
 sp {elements*apply*note*draft
     (state <s> ^operator.why seen ^draft <e> ^smem.command <c>)
@@ -254,10 +227,10 @@ sp {elements*apply*note*no-older
 
 sp {elements*apply*note*no-older*expected
     (state <s> ^operator.why no-older ^element-check.effect <f>)
-    (<f> ^change <h> ^attribute <a> ^value <v>)
+    (<f> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
 -->
-    (<s> ^expected <x>)
-    (<x> ^change <h> ^attribute <a> ^value <v>)}
+    (<s> ^expected <g>)
+    (<g> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
 
 # (an element has been stored, and not only asked for)
 sp {elements*elaborate*noted
@@ -267,7 +240,7 @@ sp {elements*elaborate*noted
 
 # --- no other episode: the element predicts
 sp {elements*elaborate*expected
-    (state <s> ^name recall ^element-check <e> ^epmem.result.failure)
+    (state <s> ^name recall ^element-check <e> ^nothing-found)
     (<e> ^older none ^effect <f>)
 -->
     (<s> ^expected <f>)}
@@ -278,7 +251,7 @@ sp {elements*elaborate*expecting
     (<s> ^expecting yes)}
 
 sp {elements*propose*predict
-    (state <s> ^name recall ^expecting yes ^epmem.result.failure)
+    (state <s> ^name recall ^expecting yes ^nothing-found)
 -->
     (<s> ^operator <o> +)
     (<o> ^name element-predict)}
@@ -297,24 +270,18 @@ sp {elements*apply*predict*remember*tests
     (<x> ^<k> <v>)}
 
 sp {elements*apply*predict*remember*effects
-    (state <s> ^operator.name element-predict ^remembered <x> ^expected <f>)
-    (<f> ^change <h> ^attribute <a> ^value <v>)
+    (state <s> ^operator.name element-predict ^remembered <r> ^expected <f>)
+    (<f> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
 -->
-    (<x> ^effect <y>)
-    (<y> ^change <h> ^attribute <a> ^value <v>)}
+    (<r> ^effect <g>)
+    (<g> ^change <h> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
 
-sp {elements*apply*predict*remove
-    (state <s> ^operator.name element-predict ^remembered <x> ^expected <f> ^imagined-state <t>)
-    (<f> ^change remove ^attribute <a> ^value <v>)
-    (<t> ^<a> <v>)
+sp {elements*elaborate*predict
+    (state <s> ^name recall ^operator <o> ^remembered <r>)
+    (<o> ^name element-predict)
+    (<r> ^effect)
 -->
-    (<t> ^<a> <v> -)}
-
-sp {elements*apply*predict*add
-    (state <s> ^operator.name element-predict ^remembered <x> ^expected <f> ^imagined-state <t>)
-    (<f> ^change add ^attribute <a> ^value <v>)
--->
-    (<t> ^<a> <v>)}
+    (<o> ^predict <r>)}
 
 sp {elements*elaborate*other*more
     (state <s> ^name recall ^element-cue <q> ^imagined-state.superstate.known <x>)
@@ -334,7 +301,7 @@ sp {elements*propose*repeat
     (state <s> ^name recall ^imagined-state.superstate.known <x> -^other <x>)
 -->
     (<s> ^operator <o> + >)
-    (<o> ^name element-repeat ^known <x>)}
+    (<o> ^name element-repeat ^predict <x>)}
 
 sp {elements*prefer*repeat
     (state <s> ^operator <o1> + ^operator <o2> +)
@@ -343,40 +310,10 @@ sp {elements*prefer*repeat
 -->
     (<s> ^operator <o1> > <o2>)}
 
-sp {elements*apply*repeat*remove
-    (state <s> ^operator <o> ^imagined-state <t>)
-    (<o> ^name element-repeat ^known.effect <f>)
-    (<f> ^change remove ^attribute <a> ^value <v>)
-    (<t> ^<a> <v>)
--->
-    (<t> ^<a> <v> -)}
-
-sp {elements*apply*repeat*add
-    (state <s> ^operator <o> ^imagined-state <t>)
-    (<o> ^name element-repeat ^known.effect <f>)
-    (<f> ^change add ^attribute <a> ^value <v>)
--->
-    (<t> ^<a> <v>)}
-
 # --- confirmed: the element predicts at once, and that is compiled. The result of a query depends on its cue, so the
-# rules test the whole situation and the operator (`string` made its names and values constants).
+# rules test the whole situation and the operator, as constants.
 sp {elements*propose*compile
     (state <s> ^name recall ^element-ready <e>)
 -->
     (<s> ^operator <o> + >)
-    (<o> ^name element-compile ^element <e>)}
-
-sp {elements*apply*compile*remove
-    (state <s> ^operator <o> ^imagined-state <t>)
-    (<o> ^name element-compile ^element.effect <f>)
-    (<f> ^change remove ^attribute <a> ^value <v>)
-    (<t> ^<a> <v>)
--->
-    (<t> ^<a> <v> -)}
-
-sp {elements*apply*compile*add
-    (state <s> ^operator <o> ^imagined-state <t>)
-    (<o> ^name element-compile ^element.effect <f>)
-    (<f> ^change add ^attribute <a> ^value <v>)
--->
-    (<t> ^<a> <v>)}
+    (<o> ^name element-compile ^predict <e>)}

@@ -1772,6 +1772,11 @@ impl Kernel {
 
     /// Move `w` into the match goal's set (the two branches of `elaborate_gds`).
     fn gds_move(&mut self, w: u32, mg: Sym, mgl: i32) {
+        // (an element already out of working memory, kept by an instantiation, can't change any more; its slot is
+        // used again when that lets go of it, which would break the set's list)
+        if self.wmes.get(w).removed {
+            return;
+        }
         let g = self.wmes.get(w).gds;
         let new_gds = self.idd(mg).gds;
         if g != NIL {

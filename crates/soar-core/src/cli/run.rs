@@ -633,7 +633,10 @@ impl Agent {
             // (`output_link_changed`: an element added on the output link since the last
             // output phase)
             let out = self.output_wmes();
-            let changed = out.iter().any(|w| !self.last_out.contains(w));
+            let changed = out != self.last_out && {
+                let last: std::collections::HashSet<_> = self.last_out.iter().collect();
+                out.iter().any(|w| !last.contains(w))
+            };
             self.last_out = out;
             if changed || {
                 self.out_nil += 1;

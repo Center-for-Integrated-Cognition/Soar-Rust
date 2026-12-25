@@ -1,7 +1,8 @@
 # all.soar: every library for learning with uncertainty, with one set of settings (Soar-Rust only;
 # library/README.md and docs/confidence.md). Source it, and then the task.
 #
-# What a task supplies: its situation in constants on the state, with ^name; its operators, proposed
+# What a task supplies: its situation in objects and relations on ^world, as in World-Conventions (world.soar has the form),
+# or in constants on the state; ^name on the state; its operators, proposed
 # in any state of that name; ^reward <number> and ^done yes at the end; an RL rule for each operator;
 # anything it keeps for itself under ^stats. If it has a model of its operators, their rules should
 # work in any state of that name. If not, the model is learned.
@@ -14,7 +15,6 @@ decide indifferent-selection --epsilon-greedy
 
 # when to think
 decide confidence impasse on
-decide confidence expectation on
 
 # what to compile: only what the libraries mark
 chunk only
@@ -23,9 +23,15 @@ chunk allow-uncertain-operators confident
 # (what the agent works out itself is not part of what happened)
 epmem --set exclusions done
 epmem --set exclusions reward
+epmem --set exclusions stats
+epmem --set exclusions flags
 
 source rewards.soar
 source lookahead.soar
+source world.soar
 source recall.soar
-source elements.soar
-source attend.soar
+source models.soar
+source explore.soar
+
+# Not loaded: elements.soar (one element for each exact situation; models.soar takes its place) and attend.soar (for a task that
+# rewards each move and starts from general RL rules; it needs `decide confidence expectation on`).
