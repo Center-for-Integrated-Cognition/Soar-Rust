@@ -147,15 +147,6 @@ impl Kernel {
         let tname = self.prods[prod as usize].name.to_string();
         let rcs = self.prods[prod as usize].rcs.get().into_owned();
         let conds = self.insts.get(inst).conds.clone();
-        // the unique name
-        let name = loop {
-            let id = self.rl.template_count;
-            self.rl.template_count += 1;
-            let n = format!("rl*{}*{}", tname, id);
-            if !self.str_constant_in_use(&n) {
-                break n;
-            }
-        };
         // the bindings of the template's variables in this match
         let mut binds: HashMap<String, Sym> = HashMap::new();
         for (rc, c) in rcs.iter().zip(conds.iter()) {
@@ -169,7 +160,6 @@ impl Kernel {
         }
         // the action's symbols (`variablize_rl_action`)
         let Some(RAction::Make { id, value, referent: Some(r), .. }) = act else {
-            self.rl.template_count -= 1;
             return None;
         };
         let mut nobind = vec![];
@@ -177,16 +167,23 @@ impl Kernel {
         let val_sym = self.rhs_sym_of(&value, tok, w, &mut nobind);
         let ref_sym = self.rhs_sym_of(&r, tok, w, &mut nobind);
         if ref_sym == NIL || !matches!(self.syms.sym(ref_sym), SSym::Int(_) | SSym::Float(_)) || id_sym == NIL || val_sym == NIL {
-            self.rl.template_count -= 1;
             return None;
         }
         // (a match the Rete already holds the rule of: a duplicate, dropped here)
         let key = self.tmpl_match_key(prod, &conds);
         if self.tmpl_seen.contains(&key) {
-            self.rl.template_count -= 1;
             return None;
         }
         self.tmpl_key = key;
+        // the unique name (last, as it takes a search)
+        let name = loop {
+            let id = self.rl.template_count;
+            self.rl.template_count += 1;
+            let n = format!("rl*{}*{}", tname, id);
+            if !self.str_constant_in_use(&n) {
+                break n;
+            }
+        };
         let init = self.sym_number(ref_sym);
         let mut used = std::collections::HashSet::new();
         for rc in &rcs {

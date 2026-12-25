@@ -834,7 +834,7 @@ impl Agent {
         if pn != crate::kernel::list::NIL {
             let pcs = self.soar_pcs(&p);
             let top = self.k.nodes[pn as usize].parent;
-            let n = self.ppmi(top, 0, &pcs, pcs.len() as isize - 1, wtt, 0, &mut o);
+            let n = self.ppmi(top, 0, pcs.iter().collect(), wtt, 0, &mut o);
             o.push_str(&format!("\n{} complete matches.\n", n));
             if n > 0 && wtt > 0 {
                 o.push_str("*** Complete Matches ***\n");
@@ -857,14 +857,20 @@ impl Agent {
     /// `ppmi_aux`: print the conditions down to `node` (not at or above `cutoff`), returning
     /// the number of matches at `node`.
     #[allow(clippy::too_many_arguments)]
-    fn ppmi(&mut self, node: u32, cutoff: u32, conds: &[super::prodprint::PC], k: isize, wtt: u8, indent: usize, o: &mut String) -> usize {
+    fn ppmi(&mut self, node: u32, cutoff: u32, mut conds: Vec<&super::prodprint::PC>, wtt: u8, indent: usize, o: &mut String) -> usize {
         use super::prodprint::PC;
+        use crate::kernel::rete::Kind;
         let here = self.k.emerging(node).len();
-        if node == cutoff || k < 0 {
+        if node == cutoff || conds.is_empty() {
             return here;
         }
         let parent = self.k.real_parent(node);
-        let up = self.ppmi(parent, cutoff, conds, k - 1, wtt, indent, o);
+        // (inside a negated conjunction the network has the negations last, wherever the rule has them)
+        let kind = self.k.nodes[node as usize].kind;
+        let k = conds.iter().rposition(|c| matches!(c, PC::Ncc(_)) == (kind == Kind::Cn) && matches!(c, PC::Pat(_, true)) == (kind == Kind::Neg));
+        let Some(k) = k else { return here };
+        let cond = conds.remove(k);
+        let up = self.ppmi(parent, cutoff, conds, wtt, indent, o);
         let mcs = if up == 0 {
             "    ".to_string()
         } else if here == 0 {
@@ -873,12 +879,12 @@ impl Agent {
             format!("{:>4}", here)
         };
         o.push_str(&" ".repeat(indent));
-        match &conds[k as usize] {
+        match cond {
             PC::Ncc(inner) => {
                 o.push_str("    -{\n");
                 let partner = self.k.nodes[node as usize].partner;
                 let rp = self.k.real_parent(partner);
-                self.ppmi(rp, parent, inner, inner.len() as isize - 1, wtt, indent + 5, o);
+                self.ppmi(rp, parent, inner.iter().collect(), wtt, indent + 5, o);
                 o.push_str(&" ".repeat(indent));
                 o.push_str(&format!("{} }}\n", mcs));
             }
