@@ -732,7 +732,7 @@ impl Kernel {
             let rcs = p.rcs.get_cached(&self.rc_cache);
             rcs.iter().zip(lhs).map(|(r, c)| matches!(r, super::rete::RC::Pos(q) if q.goal) && !vals.contains(&eq(c, 0))).collect()
         };
-        for (c, g) in self.insts.get_mut(inst).ec.iter_mut().zip(goals) {
+        for (c, g) in self.insts.get_mut(inst).ec.make_mut().iter_mut().zip(goals) {
             c.goal = g;
         }
     }
@@ -744,7 +744,7 @@ impl Kernel {
         let x = self.insts.get(inst);
         let id = x.i_id;
         let conds = x.conds.clone();
-        let mut ec = x.ec.clone();
+        let mut ec = x.ec.to_vec();
         if ec.is_empty() {
             // (it fired while learning was off: its working-memory elements only)
             for c in &conds {

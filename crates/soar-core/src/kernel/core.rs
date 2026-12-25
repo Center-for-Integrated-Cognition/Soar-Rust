@@ -302,8 +302,9 @@ pub struct Inst {
     pub osk_prefs: Vec<u32>,
     pub osk_proposal_prefs: Vec<u32>,
     pub osk_proposal_slot: u32,
-    /// The conditions with their explanation (tests and identities; chunking, learning on).
-    pub ec: Vec<super::chunk::ECond>,
+    /// The conditions with their explanation (tests and identities; chunking, learning on),
+    /// shared with an analysis that reads them.
+    pub ec: super::chunk::EConds,
     /// `prod_naming_depth`, `tested_LTM`, `creates_deep_copy`.
     pub naming_depth: u64,
     pub tested_ltm: bool,
@@ -652,8 +653,10 @@ pub struct Kernel {
     pub n_templates: u32,
     /// The matches (template, canonical instantiated conditions) whose rule the Rete already
     /// holds: a template firing them again makes a duplicate, so it is dropped before the rule
-    /// is built. Cleared when a rule is excised.
-    pub tmpl_seen: super::fx::FxSet<Vec<u64>>,
+    /// is built. Each with that rule, which may be excised later.
+    pub tmpl_seen: super::fx::FxMap<Vec<u64>, u32>,
+    /// The condition orders of the rules made while running, by the rules' shapes.
+    pub ord_shapes: crate::matching::shapes::Kept,
     /// Rules' conditions unpacked for explaining instantiations (`rccodec`).
     pub rc_cache: super::rccodec::RcCache,
     pub tmpl_key: Vec<u64>,
@@ -905,6 +908,7 @@ impl Kernel {
             prod_seq: 0,
             trace_chunk_warnings: true,
             tmpl_seen: Default::default(),
+            ord_shapes: Default::default(),
             rc_cache: Default::default(),
             tmpl_key: vec![],
             n_templates: 0,

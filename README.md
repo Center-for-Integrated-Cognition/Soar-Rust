@@ -155,18 +155,18 @@ Soar-Lite, measured on the 36 agents in Soar 9.6.6's `Agents` folder, up to 5,00
   time against Soar's 0.15 s, 958 rules of a mixed file 0.03 s against 0.04 s, and 4,736 rules
   of Teach-Soar-90 0.23 s against 0.17 s.
 
-Soar-Rust on the Soar-Lean task families (2026-12-22, after the one-pass loader; seeds 1-3,
-merge-justifications on):
+Soar-Rust on the Soar-Lean task families (2026-12-25; seeds 1-3, merge-justifications on):
 - All 126 runs with learning off and all 124 with chunking always on (2 episodes each) behave as
   in Soar 9.6.6: same decisions, firings, working-memory changes and results.
-- Kernel CPU time is 0.73x Soar's with learning off (0.69x on the original families, 0.77x on
-  world-lean) and 0.77x with chunking (0.69x and 0.85x).
-- Peak memory is 1.01x Soar's with learning off (0.95x original, 1.07x world-lean) and 1.05x with
-  chunking (1.01x and 1.10x).
-- Slower than Soar when timed again on an idle machine: blocks-world-hrl (1.2x original, 1.8x
-  world-lean, learning off) and a few short runs with chunking, mostly 1.2-2.1x (mac-look-ahead,
-  mac-look-ahead-numeric, water-jug-look-ahead-failure-states,
-  blocks-world-hierarchical-lookahead). They take from 0.03 to 3 s of kernel time.
+- Kernel CPU time is 0.73x Soar's with learning off (0.68x on the original families, 0.79x on
+  world-lean) and 0.81x with chunking (0.75x and 0.87x). Other work ran on the machine during
+  these passes, so single runs in them are noisy.
+- Peak memory is level with Soar's with learning off (0.94x original, 1.06x world-lean) and 1.05x
+  with chunking (1.00x and 1.11x).
+- Timed again on an idle machine (medians of 5): blocks-world-hrl 0.82x original and 0.69x
+  world-lean. A few short runs with chunking are still slower than Soar, mostly 1.0-1.3x
+  (mac-look-ahead, mac-look-ahead-numeric, blocks-world-hierarchical-lookahead,
+  water-jug-look-ahead-failure-states, whose original version is 1.6x at 0.04 s).
 
 Memory: after `run 5000` the release agents use about as much memory as Soar or less. Loading
 large rule sets costs about the same: blocks-world RL (5,131 rules) adds 9 MB to an empty

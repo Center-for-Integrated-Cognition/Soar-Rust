@@ -151,10 +151,10 @@ impl Kernel {
         self.add_production_inner(p, conds, ty, Dup::Unchecked, false).unwrap_or(NIL)
     }
 
-    /// `add_production_to_rete` with its duplicate check: None (and nothing added) when a
-    /// rule with the same conditions and actions is already there.
-    pub fn add_production_dup_checked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> Option<u32> {
-        self.add_production_inner(p, conds, ty, Dup::IgnoreRhs, true).ok()
+    /// `add_production_to_rete` with its duplicate check: the rule's number, or `Err`
+    /// (and nothing added) with that of a rule with the same conditions already there.
+    pub fn add_production_dup_checked(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType) -> Result<u32, u32> {
+        self.add_production_inner(p, conds, ty, Dup::IgnoreRhs, true)
     }
 
     /// The rule's number, or (`Err`) the one it duplicates.
@@ -746,7 +746,7 @@ impl Kernel {
             osk_prefs: vec![],
             osk_proposal_prefs: vec![],
             osk_proposal_slot: NIL,
-            ec: vec![],
+            ec: Default::default(),
             naming_depth: if prod != NIL { self.prods[prod as usize].learned.naming_depth } else { 0 },
             tested_ltm: false,
             creates_deep_copy: false,
@@ -785,7 +785,9 @@ impl Kernel {
         let is_template = self.prods[prod as usize].ty == ProdType::Template;
         // (chunking: the conditions' explanation, for an instantiation in a substate)
         let explain = self.ebc_ids_on() && !is_template && self.insts.get(inst).match_goal_level > TOP_GOAL_LEVEL;
-        let ebinds = if explain { Some(self.ebc_explain_inst(inst)) } else { None };
+        if explain {
+            self.ebc_explain_inst(inst);
+        }
         let mut eunb: super::fx::FxMap<u32, u64> = Default::default();
         if is_template {
             if let Some(np) = self.rl_template_rule(inst, tok, w, actions.first().cloned()) {
@@ -796,8 +798,8 @@ impl Kernel {
             self.dc_wmes.clear();
             let p = self.execute_action(a, tok, w, &mut binds);
             if p != NIL {
-                if let Some(b) = &ebinds {
-                    self.ebc_action_identities(p, a, inst, b, &mut eunb);
+                if explain {
+                    self.ebc_action_identities(p, a, inst, &mut eunb);
                 }
                 let (v, id) = (self.prefs.get(p).value, self.prefs.get(p).id);
                 if self.is_id(v) && self.level(v) == NO_WME_LEVEL {
@@ -808,10 +810,10 @@ impl Kernel {
                 }
                 self.add_pref_to_inst(p, inst);
                 if !self.dc_wmes.is_empty() {
-                    if ebinds.is_some() {
+                    if explain {
                         self.ebc_deep_copy_root(p);
                     }
-                    self.add_deep_copy_prefs_to_inst(p, inst, ebinds.is_some());
+                    self.add_deep_copy_prefs_to_inst(p, inst, explain);
                 }
             }
         }

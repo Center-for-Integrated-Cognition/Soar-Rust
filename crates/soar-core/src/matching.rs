@@ -1862,6 +1862,35 @@ pub mod shapes {
         r
     }
 
+    /// Shapes kept from one rule to the next, for rules made while running.
+    #[derive(Default)]
+    pub struct Kept(Option<Seen>);
+
+    /// (a copy of an agent finds its orders anew)
+    impl Clone for Kept {
+        fn clone(&self) -> Self {
+            Kept(None)
+        }
+    }
+
+    impl std::fmt::Debug for Kept {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "Kept({})", self.0.as_ref().map_or(0, |s| s.orders))
+        }
+    }
+
+    /// Run `f` with the shapes in `kept` remembered, and those it meets kept there.
+    pub fn with_kept<T>(kept: &mut Kept, f: impl FnOnce() -> T) -> T {
+        if SEEN.with(|t| t.borrow().is_some()) {
+            return f();
+        }
+        let seen = kept.0.take().unwrap_or_default();
+        SEEN.with(|t| *t.borrow_mut() = Some(seen));
+        let r = f();
+        kept.0 = SEEN.with(|t| t.borrow_mut().take());
+        r
+    }
+
     const RELS: [RelOp; 7] = [RelOp::Ne, RelOp::SameType, RelOp::Lt, RelOp::Le, RelOp::Ge, RelOp::Gt, RelOp::ConstMatch];
     // (a code's kind, over the number of what it names)
     const VAR: u32 = 1 << 28;
