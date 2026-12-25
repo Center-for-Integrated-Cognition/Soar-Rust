@@ -353,7 +353,8 @@ too, and its chunks already test what it depends on.
 silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: it had nothing left
 to do, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
 is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
-arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions, because a
+arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions of the agent, in
+this situation or others (since 2026-12-25; before, only those in the same situation counted), because a
 model may cover some situations only, or be learned later. Before this, a model of one operator took 427
 decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
 impasse, regret rises from 0.008 to 0.021 for a quarter of the thinking (6 seeds). Blackjack, dice and maze (8 seeds) are
@@ -545,6 +546,53 @@ have been a poor one, so that row may look too good.
 **Kernel**, found on the way: elements removed from working memory no longer enter a goal's dependency set (some long runs hung on it; no small test
 shows it yet); `matches` on nested negated conjunctions no longer ends the program (`tests/matches_nested.rs`); RL templates look for a duplicate
 before they make a name; large output links are compared in linear time.
+
+### Forty-one tasks generated from English
+
+John Laird, 2026-12-25: as many of the existing generated tasks as possible. They are the Rosie teaching tasks of SoarGroup/soar-lean-agents.
+`tools/confidence/tasks.py` puts the same things around every one, worked out from its rules, so nobody sets anything up for a task:
+the reward (1 for `^goal-met`, -1 for `^failure` or when nothing can be done), one RL rule per operator that tests the whole
+situation, and a cut after 200 actions. 20 episodes, 4 seeds, at most 90 seconds a run. Every task is in
+`tools/confidence/results/tasks-2026-12-25.txt`; here are averages over the tasks of a kind.
+
+| Kind | tasks | goals reached: RL alone | learned model | right model |
+|---|---|---|---|---|
+| Blocks (Hanoi, sorting, frogs) | 8 | 75% | 83% | 99% |
+| Chess (queens, knight's tour) | 5 | 41% | 98% | 85% |
+| Grid (mazes, sliding tiles, sokoban) | 7 | 76% | 84% | 95% |
+| Logic (sudoku, kakuro) | 8 | 11% | 61% | 77% |
+| River crossings | 5 | 11% | 20% | 52% |
+| Side swapping | 4 | 40% | 73% | 73% |
+| Solitaires | 4 | 73% | 88% | 93% |
+| **All** | 41 | 47% | 73% | 84% |
+
+- **Goals**: more than RL alone in 21 tasks (by over 2 standard errors), fewer in 2, no clear difference in 18, where several are easy for both.
+- **Actions for each goal reached**: 0.37 times those of RL alone (geometric mean of the 29 tasks where both reach it), 1.55 times those with a right model (38 tasks).
+- **Decisions**: 28 times RL alone (median). About as many as with a right model.
+- The right model is the task's own rules for imagined states. It can do worse than the learned one, as in the chess problems: it takes more
+  decisions there, and some runs were cut by the time limit.
+
+**What the tasks needed that the libraries did not have.** None of it is about one task.
+
+- `^share-relation`: relations that never change are read, and named from: `step-1 of argument2`.
+- Names for things further away: `on to step-1 of argument2` (the peg that is jumped over), `the available clear`, `the opposite`; and values: `number of argument2`.
+  In the first trial (1 seed) the learned model reached 20% of the goals in sudoku, 15% in peg solitaire and 40% in the knight's tour; now it is 72%, 74% and 98%.
+- An operator that thinking could not help with is tried again after 8, 16, 32, ... decisions anywhere. Counting those in the same situation only, the start of
+  an episode was tried again after 8 episodes. Sokoban went from 0% to 95% in a trial with 1 seed, and is at 76% over 4.
+- -1 for a losing state. With 0 the agent has no reason to avoid it.
+
+**Where it falls short**
+
+- *King and lazy stacking frogs* (41% and 75%, RL alone 55% and 92%): the operator adds up block counts, and an element cannot say a sum.
+- *Traveling salesman* (40%, RL alone 60%, right model 100%): the last move does something else than the others, and is seen only at the end of a run. (A likely reason, not traced.)
+- *Jealous husbands and wives* (12% and 5%, right model 82% and 79%): 11 moves, many ways to lose, and most runs were cut by the time limit.
+- *Family crossing, missionaries and cannibals, knight swapping*: no agent gets there, not with a right model either (at most 10%).
+- *Survo* 28% (15), right model 71%: not looked into.
+
+**Changes to the tasks.** The river crossings have search control that was added by hand and names the situation each operator leads to. That is a
+model, so it is left out for all agents (with it, all three solved the family crossing in about 10 actions). In the frogs tasks Soar drops the variable of `{ <m> 0 }`, so the
+rules that count blocks fail; the runs use `{ <m> <= 0 }`. Left out: tic-tac-toe, where the other player moves; copies of other tasks; and six (jigsawdoku, kenken twice, logi-five, and the second
+eight-puzzle and peg solitaire) that gave nearly the same numbers as another in the trial.
 
 ## Limits
 

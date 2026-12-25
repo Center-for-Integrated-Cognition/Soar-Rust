@@ -1,0 +1,44 @@
+# tools/confidence/tasks.py, 41 tasks generated from English, 4 seeds, 20 episodes, MOVES=200, LIMIT=90 s for a run (4 at a time)
+# rl | all (no model given) | right (the task's own rules as the model)
+# for each: episodes finished in the 4 runs, goals reached % (standard error; a run with no finished episode counts as 0), actions for each goal reached (standard error over the runs with one), thousand decisions a run
+block       blocks-world              | 80  100 ( 0)     8.3 (  1)   0.2k | 80  100 ( 0)     4.2 (  0)   5.9k | 80  100 ( 0)     5.0 (  1)   4.3k
+block       king-stacking-frogs       | 80   55 ( 8)    71.2 ( 20)   0.8k | 80   41 (15)    88.5 (331)   7.7k | 80   98 ( 1)     5.8 (  3)  19.8k
+block       lazy-stacking-frogs       | 80   92 ( 3)    11.8 (  3)   0.3k | 80   75 ( 5)    38.2 (  7)   3.1k | 80   99 ( 1)     5.7 (  3)  10.6k
+block       sorting                   | 80   76 (12)   123.4 ( 64)   1.9k | 54  100 ( 0)     4.3 (  0)  25.4k | 73  100 ( 0)     3.9 (  0)  24.0k
+block       stacking-frogs            | 80   92 ( 3)    20.6 (  8)   0.4k | 80   92 ( 1)    20.8 (  4)   6.2k | 80   99 ( 1)     5.5 (  3)  13.5k
+block       tower-of-hanoi            | 80  100 ( 0)    13.1 (  2)   0.3k | 80  100 ( 0)     8.6 (  1)   7.1k | 80  100 ( 0)     8.6 (  1)   5.6k
+block       tower-of-hanoi-4          | 80   82 ( 6)    73.6 ( 17)   1.3k | 80  100 ( 0)    19.7 (  3)  16.7k | 80  100 ( 0)    17.2 (  2)  19.3k
+block       tower-of-hanoi-5          | 80    0 ( 0)       - (  0)   4.0k | 80   59 (21)   195.0 ( 49)  61.1k | 80  100 ( 0)    42.2 (  2)  40.7k
+chess       knights-tour              | 80   66 ( 9)    15.1 (  2)   0.2k | 80   98 ( 1)    11.2 (  0)   3.1k | 80   99 ( 1)    11.1 (  0)   2.0k
+chess       n-kings                   | 80   66 ( 3)     5.3 (  0)   0.1k | 80  100 ( 0)     4.0 (  0)  13.0k | 80   91 ( 2)     4.3 (  0)  39.1k
+chess       n-knights                 | 80    0 ( 0)       - (  0)   0.1k | 52   92 ( 5)     8.5 (  0)  24.3k | 21   62 ( 2)    10.6 (  1)  17.3k
+chess       n-queens                  | 80   34 (20)     8.7 (  0)   0.1k | 80  100 ( 0)     4.0 (  0)  12.6k | 80   91 ( 4)     4.2 (  0)  36.4k
+chess       n-rooks                   | 80   38 (12)     8.4 ( 12)   0.1k | 80  100 ( 0)     4.0 (  0)  12.4k | 80   84 ( 5)     4.5 (  0)  37.9k
+grid        eight-puzzle              | 80   74 (17)    74.8 (144)   1.1k | 60   75 (25)     3.3 (  0)   3.5k | 80  100 ( 0)     3.2 (  0)   4.6k
+grid        fifteen-puzzle            | 80   95 ( 4)    11.7 (  8)   0.3k | 80  100 ( 0)     1.1 (  0)   1.8k | 60   75 (25)     1.0 (  0)   1.2k
+grid        five-puzzle               | 80   90 ( 4)    26.3 ( 11)   0.5k | 80  100 ( 0)     3.1 (  0)   2.3k | 80  100 ( 0)     3.0 (  0)   1.5k
+grid        pushing-maze              | 80   84 ( 7)    47.7 ( 22)   0.8k | 80  100 ( 0)     4.5 (  0)   4.0k | 80  100 ( 0)     4.1 (  0)   3.4k
+grid        simple-maze               | 80  100 ( 0)     5.3 (  1)   0.1k | 80  100 ( 0)     3.1 (  0)   1.7k | 80  100 ( 0)     3.0 (  0)   0.8k
+grid        sokoban                   | 80   26 (15)   573.0 (1189)   3.0k | 80   76 (11)    70.8 ( 54)  41.6k | 80   92 ( 2)    24.4 (  6)  29.4k
+grid        traveling-salesman        | 80   60 (10)    17.2 (  2)   0.3k | 80   40 ( 8)    27.5 (  5)   7.6k | 80  100 ( 0)    11.0 (  0)   5.2k
+logic       four-map-coloring         | 80   79 ( 6)     3.4 (  0)   0.1k | 80   84 ( 4)     3.2 (  0)  12.1k | 80   91 ( 4)     3.1 (  0)   7.5k
+logic       kakuro                    | 80    5 ( 5)    31.2 (  0)   0.1k | 80   46 ( 9)     6.1 (  1)  25.8k | 75   70 ( 9)     5.0 (  0)  29.2k
+logic       killer-sudoku             | 80    0 ( 0)       - (  0)   0.1k | 80   64 ( 4)     4.9 (  0)  19.7k | 80   75 ( 2)     4.5 (  0)  17.4k
+logic       shuffle                   | 80    0 ( 0)       - (  0)   0.1k | 80   66 (12)     3.5 (  0)  19.0k | 80   78 ( 4)     3.4 (  0)  17.5k
+logic       sudoku                    | 80    0 ( 0)       - (  0)   0.1k | 80   72 ( 2)     4.6 (  0)  20.2k | 80   79 ( 4)     4.5 (  0)  17.4k
+logic       sujiko                    | 80    4 ( 4)    42.3 (  0)   0.1k | 80   69 ( 6)     4.7 (  0)  31.1k | 78   81 ( 3)     4.4 (  0)  34.3k
+logic       suko                      | 80    2 ( 2)    62.0 (  0)   0.1k | 80   61 (10)     5.0 (  0)  27.5k | 76   74 ( 3)     4.7 (  0)  31.4k
+logic       survo                     | 80    0 ( 0)       - (  0)   0.1k | 79   28 (15)     7.0 (  4)  13.0k | 64   71 ( 5)     4.8 (  0)  25.7k
+river       family-crossing           | 80   10 ( 4)  1855.8 (742)   3.8k | 80    0 ( 0)       - (  0)   5.8k | 80    0 ( 0)       - (  0)   5.0k
+river       fox-goose-bean            | 80   46 ( 7)    19.9 (  7)   0.2k | 80   85 ( 5)     7.3 (  0)   3.4k | 80  100 ( 0)     7.2 (  0)   2.1k
+river       jealous-husbands          | 80    0 ( 0)       - (  0)   0.1k | 50   12 (12)   408.0 (  0)  32.2k | 80   82 ( 6)    13.8 (  1)  17.1k
+river       jealous-wives             | 80    0 ( 0)       - (  0)   0.1k | 22    5 ( 5)   262.0 (  0)  22.7k | 80   79 ( 4)    14.7 (  1)  17.2k
+river       missionaries-and-cannibals| 80    0 ( 0)       - (  0)   0.8k | 80    0 ( 0)       - (  0)   4.1k | 80    0 ( 0)       - (  0)   5.1k
+side        4-corner-knights          | 80   92 ( 5)    27.9 ( 13)   0.6k | 80  100 ( 0)     4.5 (  0)  15.4k | 80  100 ( 0)     4.3 (  0)   9.4k
+side        8-men-on-a-raft           | 80    0 ( 0)       - (  0)   0.1k | 80   91 ( 2)    24.4 (  0)  10.3k | 80   92 ( 5)    24.2 (  0)   8.1k
+side        frogs-and-toads           | 80   69 ( 4)     9.8 (  0)   0.2k | 80  100 ( 0)     8.0 (  0)   2.1k | 80  100 ( 0)     8.0 (  0)   1.7k
+side        knight-swapping           | 80    0 ( 0)       - (  0)   4.0k |  0    0 ( 0)       - (  0)   0.0k |  0    0 ( 0)       - (  0)   0.0k
+solitaires  golf-solitaire            | 80   85 ( 4)     9.3 (  0)   0.2k | 80   95 ( 2)     9.1 (  0)   3.1k | 80  100 ( 0)     9.0 (  0)   2.4k
+solitaires  mahjong                   | 80   95 ( 2)     4.2 (  0)   0.1k | 80   92 ( 6)     4.2 (  0)   9.0k | 80   94 ( 1)     4.2 (  0)   5.6k
+solitaires  peg-solitaire             | 80   24 (13)    29.4 ( 16)   0.2k | 80   74 ( 2)    10.4 (  0)  12.4k | 80   89 ( 4)     8.8 (  0)   6.9k
+solitaires  tri-peaks-solitaire       | 80   89 ( 5)     9.4 (  0)   0.2k | 80   91 ( 3)     9.3 (  0)  16.6k | 80   90 ( 5)     9.4 (  0)   4.6k
