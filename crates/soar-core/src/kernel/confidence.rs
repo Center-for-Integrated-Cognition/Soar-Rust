@@ -620,7 +620,7 @@ impl Kernel {
         }
         let may = may && self.conf.impasse;
         if may && !there {
-            self.silent_wait(s, candidates);
+            self.conf.silent.wait();
         }
         let st = self.conf_assess(s, candidates);
         if may && st == Standing::Unresolved && !self.conf.stuck {

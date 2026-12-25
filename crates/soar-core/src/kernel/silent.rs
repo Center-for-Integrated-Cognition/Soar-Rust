@@ -9,8 +9,8 @@
 //! The same holds further on in a simulation, where an operator comes up that nothing applies: what
 //! the values before it inherit from its error cannot be reduced by thinking either.
 //!
-//! This is kept by RL rule, and tried again after 8, 16, 32, ... decisions, since a model may
-//! cover some situations and not others, or be learned later.
+//! This is kept by RL rule, and tried again after the agent has made 8, 16, 32, ... decisions, in this situation
+//! or others, since a model may cover some situations and not others, or be learned later from what was done elsewhere.
 
 use super::core::*;
 use super::fx::FxMap;
@@ -21,12 +21,14 @@ use super::sym::Sym;
 /// simulate is missed once in about 1,000 times.
 const CHANCES: f64 = 7.0;
 /// The first number of decisions before it is tried again.
-const FIRST: u32 = 8;
+const FIRST: u64 = 8;
 
 #[derive(Clone, Debug, Default)]
 pub struct Silent {
-    /// RL rules of silent operators: decisions left, and the length of this period.
-    rules: FxMap<u32, (u32, u32)>,
+    /// The agent's decisions so far, where an uncertain impasse could have come.
+    clock: u64,
+    /// RL rules of silent operators: when to try again, and the length of this period.
+    rules: FxMap<u32, (u64, u64)>,
     /// The candidates when the uncertain impasse began, with the evidence of their RL rules and
     /// the number of them.
     begun: Vec<(Sym, f64, usize)>,
@@ -39,6 +41,15 @@ impl Silent {
 
     pub fn clear(&mut self) {
         self.begun.clear();
+    }
+
+    fn waiting(&self, prod: u32) -> bool {
+        self.rules.get(&prod).is_some_and(|m| m.0 > self.clock)
+    }
+
+    /// A decision goes by.
+    pub fn wait(&mut self) {
+        self.clock += 1;
     }
 }
 
@@ -89,7 +100,7 @@ impl Kernel {
         if self.conf.silent.rules.is_empty() && self.conf.silent.begun.is_empty() {
             return false;
         }
-        let marked = self.expect_rules_for(s, op).iter().any(|x| self.conf.silent.rules.get(&x.0).is_some_and(|m| m.0 > 0));
+        let marked = self.expect_rules_for(s, op).iter().any(|x| self.conf.silent.waiting(x.0));
         (marked || self.silent_now(s, op, false)) && !self.silent_evidence(s, op).2
     }
 
@@ -108,19 +119,20 @@ impl Kernel {
     fn silent_mark(&mut self, mut mark: Vec<u32>) {
         mark.sort_unstable();
         mark.dedup();
+        let now = self.conf.silent.clock;
         for p in mark {
             let m = self.conf.silent.rules.entry(p).or_insert((0, FIRST / 2));
             // (one that is still waiting was not what was tried)
-            if m.0 == 0 {
+            if m.0 <= now {
                 m.1 = m.1.saturating_mul(2);
-                m.0 = m.1;
+                m.0 = now + m.1;
             }
         }
     }
 
     /// Is this the rule of an operator that is waiting to be tried again?
     pub fn silent_rule(&self, prod: u32) -> bool {
-        self.conf.silent.rules.get(&prod).is_some_and(|m| m.0 > 0) && self.prods[prod as usize].rl.conf.sim.n == 0.0
+        self.conf.silent.waiting(prod) && self.prods[prod as usize].rl.conf.sim.n == 0.0
     }
 
     /// Is this a state in a simulation whose operator is at an impasse where nothing is left to do?
@@ -141,25 +153,5 @@ impl Kernel {
         let v = self.idd(goal).rl.as_ref().map_or(vec![], |d| d.prev_rules.clone());
         let v = v.into_iter().filter(|&p| self.prods[p as usize].rl.conf.sim.n == 0.0).collect();
         self.silent_mark(v);
-    }
-
-    /// A decision goes by among these candidates.
-    pub fn silent_wait(&mut self, s: u32, candidates: u32) {
-        if self.conf.silent.rules.is_empty() {
-            return;
-        }
-        let mut seen = vec![];
-        let mut c = candidates;
-        while c != NIL {
-            seen.extend(self.expect_rules_for(s, self.prefs.get(c).value).iter().map(|x| x.0));
-            c = self.prefs.get(c).next_candidate;
-        }
-        seen.sort_unstable();
-        seen.dedup();
-        for p in seen {
-            if let Some(m) = self.conf.silent.rules.get_mut(&p) {
-                m.0 = m.0.saturating_sub(1);
-            }
-        }
     }
 }

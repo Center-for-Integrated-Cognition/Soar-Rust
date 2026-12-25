@@ -130,6 +130,8 @@ sp {{shim*end*cut*halt (state <s> ^superstate nil ^operator.name episode-cut -^d
     for o, n in ops.items():
         a = " ".join(f"^argument{i}.object-handle <a{i}>" for i in range(1, n + 1))
         out.append(f"sp {{rl*{o} :template {s} ^stats.key <k> ^operator <o> +) (<o> ^name {o} {a}) --> (<s> ^operator <o> = 0.0)}}")
+    # (four river crossings have search control that names the situation each operator leads to: that is a model)
+    out += [f"excise {n}" for n, _ in rules(text) if re.search(r"\*operator\*(after|result|(real-)?repeated-situation|record-)", n)]
     return "\n".join(out)
 
 

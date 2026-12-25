@@ -103,6 +103,17 @@ sp {models*elaborate*name*the
     (<v> ^name-for <m>)
     (<m> ^handle <b> ^as (concat |the | <nt>) ^rank 30)}
 
+# (`the opposite`: the only one that is so)
+sp {models*elaborate*name*the*one
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument1 <b> ^argument2 none ^text.name-text <nt>)
+   -{(<v> ^fact { <g> <> <f> })
+     (<g> ^kind relation ^name <n>)}
+-->
+    (<v> ^name-for <m>)
+    (<m> ^handle <b> ^as (concat |the | <nt>) ^rank 35)}
+
 # (by a relation that never changes, ^share-relation: `step-1 of argument2` is the place one step on, and
 # `step-1 to on of argument1` the place one step back from where argument1 is)
 sp {models*elaborate*shared*of
