@@ -102,3 +102,66 @@ fn chance_is_not_compiled() {
     assert!(elements.contains("^status unreliable"), "{elements}");
     assert!(rules.iter().all(|r| !(r.contains("^at a") && r.contains("^way left"))), "{rules:?}");
 }
+
+/// Four places and a robot, in objects and relations (docs/confidence.md): `go` works from every place to every
+/// other one, and only the last place is worth something. The rules learned.
+fn places(more: &[&str]) -> Vec<String> {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let a = Agent::new();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let mut task = vec![
+        "decide srand 3".to_string(),
+        "rl --set learning on".into(),
+        "rl --set decay-mode exp".into(),
+        "rl --set temporal-extension off".into(),
+        "rl --set learning-policy q-learning".into(),
+        "decide indifferent-selection --epsilon-greedy".into(),
+        "decide confidence impasse on".into(),
+        "chunk only".into(),
+        "chunk allow-uncertain-operators confident".into(),
+        "epmem --set exclusions done".into(),
+        "epmem --set exclusions reward".into(),
+    ];
+    task.extend(["rewards", "lookahead", "world", "recall", "models", "explore"].map(|l| format!("source {dir}/library/{l}.soar")));
+    task.extend(
+        [
+            "sp {p*init (state <s> ^superstate nil) --> (<s> ^name places ^world <w>) (<w> ^objects <os> ^at <r>) \
+             (<os> ^object <b> <p1> <p2> <p3> <p4>) (<b> ^object-handle robot ^type robot) (<p1> ^object-handle one ^type place) \
+             (<p2> ^object-handle two ^type place) (<p3> ^object-handle three ^type place) (<p4> ^object-handle four ^type place) \
+             (<r> ^argument1 <b> ^argument2 <p1>)}",
+            "sp {p*space (state <s> ^name places) --> (<s> ^problem-space <p>) (<p> ^name places ^copy-relation at)}",
+            "sp {p*go (state <s> ^name places ^world <w> -^done yes) (<w> ^objects.object <p> ^at.argument2 <> <p>) (<p> ^type place) \
+             --> (<s> ^operator <o> +) (<o> ^name go ^task-operator true ^argument1 <p>)}",
+            "sp {p*rl :template (state <s> ^name places ^world.at.argument2.object-handle <x> ^operator <o> +) \
+             (<o> ^name go ^argument1.object-handle <h>) --> (<s> ^operator <o> = 0.0)}",
+            // (what the world does: only for the real state)
+            "sp {p*world (state <s> ^superstate nil ^operator <o> ^world.at <r>) (<o> ^name go ^argument1 <p>) \
+             (<r> ^argument2 { <> <p> <q> }) --> (<r> ^argument2 <q> - <p>)}",
+            "sp {p*done (state <s> ^name places ^world.at.argument2.object-handle four) --> (<s> ^done yes ^reward 1)}",
+            "sp {p*again (state <s> ^superstate nil ^done yes) --> (<s> ^operator.name again)}",
+            "sp {p*again*a (state <s> ^superstate nil ^operator.name again ^world <w>) (<w> ^at <r> ^objects.object <p>) \
+             (<p> ^object-handle one) (<r> ^argument2 { <> <p> <q> }) --> (<r> ^argument2 <q> - <p>)}",
+        ]
+        .map(String::from),
+    );
+    task.extend(more.iter().map(|c| c.to_string()));
+    for c in &task {
+        a.execute(c).unwrap();
+    }
+    a.execute("run 3000").unwrap();
+    let (p, r) = a.execute("print --chunks -f").unwrap();
+    format!("{p}{r}").split("sp {").skip(1).map(str::to_string).collect()
+}
+
+#[test]
+fn one_general_element_for_all_places() {
+    // (this world is settled before the third confirmation)
+    let rules = places(&["excise models*elaborate*confirmations", "sp {confirmations (state <s> ^name recall) --> (<s> ^confirmations 1)}"]);
+    // (the robot goes from where it is to argument1, whatever the places are called)
+    let r = rules.iter().find(|r| r.contains("^argument2 <") && r.contains("- ^argument2 <")).unwrap_or_else(|| panic!("{rules:?}"));
+    assert!(r.contains("^imagined yes") && r.contains("^name go"), "{r}");
+    for p in ["one", "two", "three", "four"] {
+        assert!(!r.contains(&format!("object-handle {p}")), "{r}");
+    }
+    assert!(rules.iter().all(|r| !r.contains("confirm") && !r.contains("smem") && !r.contains("epmem")), "{rules:?}");
+}

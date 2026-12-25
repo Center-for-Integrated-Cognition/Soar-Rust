@@ -445,7 +445,7 @@ Open:
 
 ### Everything together
 
-`library/all.soar` loads all libraries with one set of settings (`attend.soar` now works with `chunk only`).
+On 2026-12-24 `library/all.soar` loaded all libraries with one set of settings (since then without elements and attend; see the next section).
 `tools/confidence/together.py` runs it, and the same with parts left out, in three tasks: the maze with six goals, a part of
 John's Workroom (5 places, 3 things, 4 goals), and a blocks world in which moving a block breaks those above it
 (4 blocks, 4 goals). The agent knows which operators are legal and when its goal is reached, and not what its operators do. Reward comes
@@ -477,6 +477,74 @@ then thousands of decisions in the first and the second half of the run. Full ou
 - **Values worked out again from the one-step records** (`records`) are worth keeping: without them the Workroom takes twice the decisions for the
   same score. `kinds` and `judge` make no difference in the blocks world: they are for models that are wrong, and one copied from
   episodes in a deterministic world is right.
+
+### Objects, general elements and exploration
+
+Asked for by John Laird, 2026-12-25, in this order. What counts is actions in the world, with decisions beside them, and how good the
+learned model is.
+
+**Objects and relations** (`library/world.soar`). The libraries read a situation in the form of World-Conventions: objects with
+`^object-handle`, relations with `^argument1` to `^argument3`, all on `^world`; the problem space says what is copied. Lookahead
+copies the world. A situation is compared as facts (`relation on a table`, `property drawer state open`), worked out only in the
+substate that asks. Constants on the state still work.
+
+**General elements** (`library/models.soar`, in place of `elements.soar`). An element names an object by its part in the operator:
+`argument1`, `on of argument1` (what argument1 is on), `on to argument1` (the one thing on it). So what one block did tells what
+another will do.
+
+- The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at, the newest first. The same changes as an element:
+  the element keeps the conditions that both have. Otherwise there is a new element.
+- The most specific element whose conditions hold predicts. If none holds, one whose changes are possible does. Otherwise there is no prediction.
+- After 3 confirmations and no violation an element is compiled to rules with variables for the objects. They act in imagined states
+  only, with no impasse.
+- As before, all of it happens in the impasse, only the real state is stored, and nothing is declared by the task.
+- The limit on an imagined walk is 50 moves, not 5.
+
+**Exploration** (`library/explore.soar`). If no simulation of an impasse came to a reward, the operator that led soonest to something the
+model cannot predict is preferred, once. Before a first task there is no reward, so this is also how the agent explores then.
+
+**A task generated from English** (`tools/confidence/english.py`). The blocks world of the Rosie script in SoarGroup/soar-lean-agents, with its
+rules as they are; `agents/english.soar` stands in for the Soar library around them. The same tower is the start of each episode,
+and the shortest way is 4 moves. 8 seeds, 60 episodes; in brackets the standard error.
+
+| Agent | actions | decisions | episode 1 | 2 | 3 | the rest |
+|---|---|---|---|---|---|---|
+| RL alone | 490 (73) | 550 | 47.4 | 15.0 | 9.0 | 7.3 |
+| `all.soar` | 243 (1) | 5,306 | 6.2 | 4.2 | 4.2 | 4.0 |
+
+One element covers its whole `move`: `on`, `below` and `clear`, for all blocks and places. As generated, `move` is
+also proposed for a block onto itself; `english.soar` rejects that.
+
+**The three tasks of the last section**, now in objects and relations. 60 episodes, 8 seeds (`FORM=objects tools/confidence/together.py`; full
+output in `tools/confidence/results/objects-2026-12-25.txt`). The model is scored outside the agent: before each real move, what would the learned
+model say?
+
+| Agent | maze: actions | decisions | Workroom: actions | decisions | blocks world: goals reached | score | decisions |
+|---|---|---|---|---|---|---|---|
+| RL alone | 2,032 (247) | 2,200 | 2,218 (232) | 2,300 | 5% | 0.04 (0.02) | 400 |
+| `all.soar` | 670 (22) | 91,200 | 773 (82) | 194,600 | 74% | 0.72 (0.06) | 66,500 |
+| the same, after 50 moves of exploration | 702 (26) | 77,500 | 762 (108) | 214,900 | 86% | 0.84 (0.02) | 69,900 |
+| given a right model | 560 (10) | 78,300 | 333 (29) | 50,100 | 91% | 0.90 (0.01) | 70,400 |
+
+In the blocks world a broken block ends the episode, so fewer actions are not better there; the score is that of the last section. The actions
+of the exploration are counted. One of the 8 Workroom runs with exploration did not finish in 40 minutes and is left out; as the slowest run it may well
+have been a poor one, so that row may look too good.
+
+- **A general model takes about a third of the actions of RL alone** in the maze and the Workroom. Episodes alone took 1,491 (113) in the maze, and reached
+  14% of the goals in the blocks world (that run with constants on the state, the form recall was built for).
+- **The learned model is good**: right about 94 to 96% of the moves made, wrong about none in the maze and 4 to 6% elsewhere, and silent about the rest.
+- **The Workroom is still at twice the actions of a right model.** Most go into the first episodes: the first
+  alone takes about 40 to 200, because a goal many steps away is rarely found by random simulations.
+- **Exploring first is not worth its actions by these numbers**, except perhaps in the blocks world, where mistakes are final (0.12 higher, 1.9 standard errors).
+  In the maze it costs 32 more actions than it saves, within chance.
+- **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
+- **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
+  (A likely reason, not traced case by case.)
+- Not run in this form: `elements.soar` and recall in the Workroom (more than 12 minutes a run).
+
+**Kernel**, found on the way: elements removed from working memory no longer enter a goal's dependency set (some long runs hung on it; no small test
+shows it yet); `matches` on nested negated conjunctions no longer ends the program (`tests/matches_nested.rs`); RL templates look for a duplicate
+before they make a name; large output links are compared in linear time.
 
 ## Limits
 

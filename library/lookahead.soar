@@ -6,7 +6,8 @@
 # learn from the copy's rewards just as they do from real ones.
 #
 # What a task must do (nothing in it is about lookahead):
-#   - keep its situation in plain attributes of the state, with ^name the task's name
+#   - keep its situation in plain attributes of the state, with ^name the task's name, or in objects and
+#     relations on ^world (world.soar)
 #   - propose and apply its operators in any state of that name
 #   - put ^reward <number> on the state for the last operator, and ^done yes at the end
 #   - keep anything else (counts, logs) on ^stats
@@ -39,19 +40,31 @@ sp {lookahead*propose*copy
     (<s> ^operator.name copy)}
 
 sp {lookahead*apply*copy
-    (state <s> ^operator.name copy ^superstate <p>)
-    (<p> ^operator.item <i> ^superstate <t>)
-    (<t> ^{<a> <> type <> superstate <> operator <> io <> epmem <> smem <> svs <> reward-link <> stats
-           <> impasse <> attribute <> choices <> item <> item-count <> non-numeric
+    (state <s> ^operator.name copy ^superstate.superstate <t>)
+    (<t> ^{<a> <> type <> name <> superstate <> operator <> io <> epmem <> smem <> svs <> reward-link <> stats
+           <> world <> desireds <> problem-space <> flags <> impasse <> attribute <> choices <> item <> item-count <> non-numeric
            <> non-numeric-count <> quiescence} <v>)
 -->
-    (<s> ^<a> <v> ^first <i> ^imagined yes)}
+    (<s> ^<a> <v>)}
+
+sp {lookahead*apply*copy*first
+    (state <s> ^operator.name copy ^superstate.operator.item <i>)
+-->
+    (<s> ^first <i> ^imagined yes)}
+
+# (the name comes last, as the task's rules test it, and ends the copying. With a ^world it comes from world.soar.)
+sp {lookahead*apply*copy*name
+    (state <s> ^operator.name copy ^superstate.superstate <t>)
+    (<t> ^name <n> -^world.objects)
+-->
+    (<s> ^name <n>)}
 
 # the operator to try is the one like the chosen item
 sp {lookahead*first*reject
-    (state <s> ^first <i> ^operator <o> +)
+    (state <s> ^first <i> ^name ^operator <o> +)
     (<o> ^<a> <v>)
    -(<i> ^<a> <v>)
+   -(<v> ^<x> <y>)
 -->
     (<s> ^operator <o> -)}
 

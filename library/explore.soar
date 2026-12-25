@@ -1,0 +1,54 @@
+# explore: go where the model of the world ends (Soar-Rust pilot; docs/confidence.md). Source it after models.soar.
+#
+# Lookahead that comes to an operator with nothing in the model that could predict it is given up, and says nothing of
+# the operator it set out to try. If no simulation of this impasse has come to a reward, that is still the most useful
+# thing it found: doing it shows something new. So the operator that led there soonest is preferred, once.
+#
+#   - Everything happens in the uncertain impasse of lookahead.soar. The agent makes no decision for it otherwise, and what
+#     is learned about the values of its operators is not touched.
+#   - It waits until there have been as many simulations as operators to choose from.
+#   - With no task at all there is no reward to come to, so this is also how to explore before a first task.
+#
+#   (<s> ^edge <e>)   (<e> ^item <operator> ^moves N)   on the state of the uncertain impasse
+
+sp {explore*elaborate*known
+    (state <s> ^name recall ^model-current yes ^now ^model.element <e> -^impossible <e>)
+-->
+    (<s> ^some-element yes)}
+
+sp {explore*propose*edge
+    (state <s> ^name recall ^model-current yes ^now -^some-element -^edge-noted)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name explore-edge)}
+
+sp {explore*apply*edge
+    (state <s> ^operator.name explore-edge ^imagined-state <t>)
+    (<t> ^moves <k> ^superstate <p>)
+    (<p> ^operator.item <i>)
+-->
+    (<s> ^edge-noted yes)
+    (<p> ^edge <e>)
+    (<e> ^item <i> ^moves <k>)}
+
+sp {explore*apply*finish*reached
+    (state <t> ^imagined yes ^operator.name finish ^reward > 0 ^superstate <p>)
+-->
+    (<p> ^reached yes)}
+
+# (^item-count is made anew at each decision, so it is tested in a negation)
+sp {explore*propose*go
+    (state <p> ^impasse uncertain ^edge <e> -^reached)
+    (<e> ^item <i> ^moves <k>)
+   -{(<p> ^item-count <n> ^tries <c>)
+    -(<c> ^n >= <n>)}
+   -{(<p> ^edge.moves < <k>)}
+-->
+    (<p> ^operator <o> + > =)
+    (<o> ^name explore-go ^item <i>)}
+
+sp {explore*apply*go
+    (state <p> ^operator <o> ^superstate <s>)
+    (<o> ^name explore-go ^item <i>)
+-->
+    (<s> ^operator <i> >)}

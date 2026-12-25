@@ -1,0 +1,106 @@
+# english: what a task generated from English expects around its rules, in place of the Soar library it is generated for
+# (flags, desireds, a command that is carried out), the goal as a reward, the same start for every episode, and an RL rule.
+# For the blocks world of SoarGroup/soar-lean-agents (Tasks/From-English/rosie-teaching/block-puzzles/blocks-world), whose rules
+# are used as they are; run by ../english.py.
+
+sp {shim*flags
+    (state <s> ^name blocks-world)
+-->
+    (<s> ^flags.mea-operator-selection true)}
+
+sp {shim*world
+    (state <s> ^superstate nil ^type state)
+-->
+    (<s> ^world <w>)
+    (<w> ^anchored-world true ^objects <o>)}
+
+sp {shim*unachieved
+    (state <s> ^desireds <ds>)
+    (<ds> ^unachieved)
+-->
+    (<ds> ^unachieved-desireds true)}
+
+sp {shim*command
+    (state <s> ^superstate nil ^operator <o> ^io.output-link <ol>)
+    (<o> ^name move ^argument1.object-handle <a> ^argument2.object-handle <b>)
+-->
+    (<ol> ^perform-action <p>)
+    (<p> ^name move ^status complete ^argument1 <a> ^argument2 <b>)}
+
+sp {shim*done
+    (state <s> ^problem-space.name blocks-world ^world.objects.task.goal-met true)
+-->
+    (<s> ^done yes ^reward 1)}
+
+sp {shim*again
+    (state <s> ^superstate nil ^name blocks-world ^done yes)
+-->
+    (<s> ^operator.name clear)}
+
+sp {shim*log
+    (state <s> ^superstate nil ^operator.name move)
+-->
+    (write (crlf) |M| (crlf))}
+
+sp {shim*log*e
+    (state <s> ^superstate nil ^operator.name clear ^reward <r>)
+-->
+    (write (crlf) |E | (dc) (crlf))}
+
+sp {shim*apply*clear
+    (state <s> ^superstate nil ^operator.name clear ^world <w>)
+    (<w> ^{ << on below clear >> <a> } <r>)
+-->
+    (<w> ^<a> <r> -)}
+
+sp {shim*apply*start
+    (state <s> ^superstate nil ^operator.name clear ^world <w>)
+    (<w> ^objects <os>)
+    (<os> ^object <r> ^object <g> ^object <o> ^object <l1> ^object <l2> ^object <l3>)
+    (<r> ^object-handle block-4)
+    (<g> ^object-handle block-5)
+    (<o> ^object-handle block-6)
+    (<l1> ^object-handle location-1)
+    (<l2> ^object-handle location-2)
+    (<l3> ^object-handle location-3)
+-->
+    (<w> ^on <a1> <a2> <a3> ^below <b1> <b2> <b3> ^clear <c1> <c2> <c3>)
+    (<a1> ^argument1 <r> ^argument2 <g>)
+    (<a2> ^argument1 <g> ^argument2 <o>)
+    (<a3> ^argument1 <o> ^argument2 <l1>)
+    (<b1> ^argument1 <g> ^argument2 <r>)
+    (<b2> ^argument1 <o> ^argument2 <g>)
+    (<b3> ^argument1 <l1> ^argument2 <o>)
+    (<c1> ^argument1 <l2>)
+    (<c2> ^argument1 <l3>)
+    (<c3> ^argument1 <r>)}
+
+sp {shim*object
+    (state <s> ^superstate nil ^world.objects <os>)
+    (<os> ^<< location block task >> <x>)
+-->
+    (<os> ^object <x>)}
+
+sp {rl*move :template
+    (state <s> ^name blocks-world ^world <w> ^operator <o> +)
+    (<o> ^name move ^argument1.object-handle <a> ^argument2.object-handle <b>)
+    (<w> ^on <r1> ^on <r2> ^on <r3>)
+    (<r1> ^argument1.object-handle block-4 ^argument2.object-handle <x1>)
+    (<r2> ^argument1.object-handle block-5 ^argument2.object-handle <x2>)
+    (<r3> ^argument1.object-handle block-6 ^argument2.object-handle <x3>)
+-->
+    (<s> ^operator <o> = 0.0)}
+
+# (as generated, a clear block may be moved onto itself)
+sp {shim*not-on-itself
+    (state <s> ^name blocks-world ^operator <o> +)
+    (<o> ^name move ^argument1 <b> ^argument2 <b>)
+-->
+    (<s> ^operator <o> -)}
+
+sp {shim*command*over :o-support
+    (state <s> ^superstate nil ^io.output-link <ol>)
+    (<ol> ^perform-action <p>)
+    (<p> ^effect-applied true)
+-->
+    (<ol> ^perform-action <p> -)}

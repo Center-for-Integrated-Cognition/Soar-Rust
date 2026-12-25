@@ -12,9 +12,11 @@
 #
 # It names no task, operator or attribute. What it needs:
 #   - the copy is marked ^imagined yes (lookahead.soar does);
-#   - the situation is in constants on the state. Structures are neither compared nor changed;
-#     what the agent keeps for itself goes under one of them, or is excluded from episodic memory.
-# The same situation means the same constants, all of them.
+#   - the situation is in constants on the state, or in objects and relations on ^world (world.soar). Other
+#     structures are neither compared nor changed; what the agent keeps for itself goes under one of them, or is
+#     excluded from episodic memory.
+# The same situation means the same facts, all of them. The facts of a state have one form (world.soar); here are those
+# in constants on it.
 
 epmem --set trigger dc
 epmem --set phase selection
@@ -34,8 +36,9 @@ sp {recall*elaborate*limit
     (<s> ^walk-limit 5)}
 
 # --- the last time in this situation
+# (^general-model: models.soar answers)
 sp {recall*elaborate*situation
-    (state <s> ^name recall)
+    (state <s> ^name recall -^general-model)
 -->
     (<s> ^situation <q>)
     (<q> ^operator <qo>)}
@@ -44,7 +47,7 @@ sp {recall*elaborate*situation*state
     (state <s> ^name recall ^situation <q> ^imagined-state <t>)
     (<t> ^{ <a> <> imagined <> type <> superstate <> impasse <> attribute <> choices
             <> quiescence <> item-count <> non-numeric-count <> operator <> item <> non-numeric
-            <> first <> moves <> counted <> io <> epmem <> smem <> svs <> reward-link } <v>)
+            <> first <> moves <> counted <> predicted <> io <> epmem <> smem <> svs <> reward-link } <v>)
    -(<v> ^<x> <y>)
 -->
     (<q> ^<a> <v>)}
@@ -56,8 +59,26 @@ sp {recall*elaborate*situation*operator
 -->
     (<qo> ^<a> <v>)}
 
+# (an episode may match a cue piece by piece and yet not as a whole)
+sp {recall*elaborate*found
+    (state <s> ^name recall ^asked <q> ^epmem.result <r>)
+    (<r> ^success <q> ^graph-match 1)
+-->
+    (<s> ^found <q>)}
+
+sp {recall*elaborate*nothing-found
+    (state <s> ^name recall ^asked <q> ^epmem.result.failure <q>)
+-->
+    (<s> ^nothing-found <q>)}
+
+sp {recall*elaborate*nothing-found*in-pieces
+    (state <s> ^name recall ^asked <q> ^epmem.result <r>)
+    (<r> ^success <q> ^graph-match 0)
+-->
+    (<s> ^nothing-found <q>)}
+
 sp {recall*propose*query
-    (state <s> ^name recall -^asked)
+    (state <s> ^name recall ^situation -^asked)
 -->
     (<s> ^operator <o> +)
     (<o> ^name recall-query)}
@@ -68,42 +89,125 @@ sp {recall*apply*query
     (<s> ^asked <q>)
     (<c> ^query <q> ^require <q>)}
 
+# --- the facts of a state (`string`: a rule compiled from them tests these names and values, and not variables)
+sp {recall*elaborate*view*now
+    (state <s> ^name recall ^imagined-state <t>)
+-->
+    (<s> ^now <v>)
+    (<v> ^of <t>)}
+
+sp {recall*elaborate*view*episode
+    (state <s> ^name recall ^before <r>)
+-->
+    (<s> ^then <v>)
+    (<v> ^of <r>)}
+
+sp {recall*elaborate*fact*state
+    (state <s> ^name recall ^<< now then >> <v>)
+    (<v> ^of <t>)
+    (<t> ^{ <a> <> imagined <> type <> superstate <> impasse <> attribute <> choices
+            <> quiescence <> item-count <> non-numeric-count <> operator <> |operator*| <> item <> non-numeric
+            <> first <> moves <> counted <> predicted <> io <> epmem <> smem <> svs <> reward-link } <x>)
+   -(<x> ^<y> <z>)
+-->
+    (<v> ^fact <f>)
+    (<f> ^kind state ^name <a> ^argument1 <x> ^argument2 none ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <a>) ^text-1 (string <x>) ^text-2 none ^text-3 none)}
+
+sp {recall*elaborate*fact*operator
+    (state <s> ^name recall ^now <v> ^imagined-operator <o>)
+    (<o> ^<a> <x>)
+   -(<x> ^<y> <z>)
+-->
+    (<v> ^operator-fact <f>)
+    (<f> ^kind operator ^name <a> ^argument1 <x> ^argument2 none ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <a>) ^text-1 (string <x>) ^text-2 none ^text-3 none)}
+
+sp {recall*elaborate*fact*word
+    (state <s> ^name recall ^<< now then >> <v>)
+    (<v> ^<< fact operator-fact >> <f>)
+    (<f> ^kind <k> ^text <t>)
+    (<t> ^name-text <n> ^text-1 <a> ^text-2 <b> ^text-3 <c>)
+-->
+    (<f> ^word (concat <k> | | <n> | | <a> | | <b> | | <c>))}
+
 # --- what followed
 sp {recall*propose*step
-    (state <s> ^name recall ^asked <q> ^epmem.result.success <q>)
+    (state <s> ^name recall ^found)
 -->
     (<s> ^operator <o> +)
-    (<o> ^name recall-step)}
+    (<o> ^name recall-step ^step 1)}
 
-sp {recall*apply*step
-    (state <s> ^operator.name recall-step ^epmem <e> ^asked <q>)
-    (<e> ^command <c> ^result <x>)
+# (the retrieved structure becomes that of the next episode, so its facts are kept)
+sp {recall*apply*step*before
+    (state <s> ^operator.name recall-step ^epmem.result <x> -^before)
     (<x> ^retrieved <r> ^memory-id <m>)
 -->
-    (<c> ^query <q> - ^require <q> - ^next <n> ^changes only)
-    (<s> ^before <r> ^episode <m>)}
+    (<s> ^before <r> ^episode <m> ^was <v>)}
+
+sp {recall*apply*step*fact
+    (state <s> ^operator.name recall-step ^was <v> ^then.fact <f>)
+    (<f> ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z> ^text <t>)
+    (<t> ^name-text <n1> ^text-1 <t1> ^text-2 <t2> ^text-3 <t3>)
+-->
+    (<v> ^fact <g>)
+    (<g> ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z> ^text <u>)
+    (<u> ^name-text <n1> ^text-1 <t1> ^text-2 <t2> ^text-3 <t3>)}
+
+sp {recall*apply*step
+    (state <s> ^operator.name recall-step ^epmem.command <c> ^asked <q>)
+    (<c> ^query <q>)
+-->
+    (<c> ^query <q> - ^require <q> - ^next <n> ^changes update)}
+
+sp {recall*elaborate*seen
+    (state <s> ^name recall ^was <v> ^epmem.result.changes)
+-->
+    (<s> ^seen <e>)}
+
+sp {recall*elaborate*seen*remove
+    (state <s> ^name recall ^seen <e> ^was.fact <f> ^then <v>)
+    (<f> ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
+   -(<v> ^fact.word <w>)
+-->
+    (<e> ^effect <g>)
+    (<g> ^change remove ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
+
+sp {recall*elaborate*seen*add
+    (state <s> ^name recall ^seen <e> ^was <v> ^then.fact <f>)
+    (<f> ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)
+   -(<v> ^fact.word <w>)
+-->
+    (<e> ^effect <g>)
+    (<g> ^change add ^word <w> ^kind <k> ^name <a> ^argument1 <x> ^argument2 <y> ^argument3 <z>)}
 
 sp {recall*propose*predict
-    (state <s> ^name recall ^epmem.result.changes)
+    (state <s> ^name recall ^seen <e>)
 -->
     (<s> ^operator <o> +)
-    (<o> ^name recall-predict)}
+    (<o> ^name recall-predict ^predict <e>)}
 
+# --- make the changes that an operator of this substate predicts
 sp {recall*apply*predict*remove
-    (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
-    (<h> ^<< removed changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< old value >> <v>)
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t>)
+    (<f> ^change remove ^kind state ^name <a> ^argument1 <v>)
     (<t> ^<a> <v>)
 -->
     (<t> ^<a> <v> -)}
 
 sp {recall*apply*predict*add
-    (state <s> ^operator.name recall-predict ^imagined-state <t> ^before <r> ^epmem.result.changes <h>)
-    (<h> ^<< added changed >> <x>)
-    (<x> ^id <r> ^attribute { <a> <> operator <> |operator*| } ^<< new value >> <v>)
-   -(<v> ^<y> <z>)
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t>)
+    (<f> ^change add ^kind state ^name <a> ^argument1 <v>)
 -->
     (<t> ^<a> <v>)}
+
+# (^predicted: made. What an operator changes may let another prediction for it hold)
+sp {recall*apply*predicted*last
+    (state <t> ^imagined yes ^operator <o> ^predicted { <p> <> <o> })
+-->
+    (<t> ^predicted <p> -)}
 
 # --- the length of a simulation, counted in the copy itself: at the limit it is given up. (The try counts,
 # but its last operator gets no outcome.)

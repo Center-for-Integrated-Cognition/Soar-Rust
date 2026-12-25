@@ -1,0 +1,384 @@
+# world: a situation of objects and relations, in the form of World-Conventions, for lookahead.soar, recall.soar
+# and elements.soar (Soar-Rust pilot; docs/confidence.md). Source it after lookahead.soar.
+#
+#   (<s> ^world <w> ^problem-space <p>)   (<p> ^copy-relation on ^dont-copy-object-attribute goal-met)
+#   (<w> ^objects <os> ^on <r>)   (<os> ^object <b> <t> ^block <b>)
+#   (<b> ^object-handle b1 ^type block ^color red)   (<r> ^argument1 <b> ^argument2 <t>)
+#
+# What a task declares on its problem space, as for the shared library:
+#   ^copy-relation               a relation that its operators keep (in, on and above need no declaration)
+#   ^dont-copy-object-attribute  an attribute that it works out itself
+# A relation has one to three arguments, which are objects. ^static true: an object that never changes.
+#
+#   1. Lookahead works in a copy of the world.
+#   2. The facts of a world, each in the same form, are what recall and elements compare:
+#        (<f> ^word |relation on b1 t1 none| ^kind relation ^name on ^argument1 b1 ^argument2 t1 ^argument3 none)
+#        (<f> ^word |property color b1 red none| ^kind property ^name color ^argument1 b1 ^argument2 red ^argument3 none)
+#        (<f> ^word |state at rack none none| ^kind state ^name at ^argument1 rack ...)   a constant on the state
+#      They are worked out only in the substate that asks. Objects are named by handle, as identifiers
+#      differ between a world, its copies and its episodes.
+
+# --- 1. the copy (the operator `copy` of lookahead.soar)
+sp {world*apply*copy
+    (state <s> ^operator.name copy ^superstate.superstate <t>)
+    (<t> ^world <w>)
+    (<w> ^objects <os>)
+-->
+    (<s> ^world <nw>)
+    (<nw> ^duplicate-of <w> ^objects <nos> ^real false)}
+
+sp {world*apply*copy*constant
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^duplicate-of <w>)
+    (<w> ^{ <a> <> real <> duplicate-of } <v>)
+   -(<w> ^objects <v>)
+   -(<v> ^<x> <y>)
+-->
+    (<nw> ^<a> <v>)}
+
+sp {world*apply*copy*object
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^duplicate-of.objects.object <o> ^objects <nos>)
+   -(<o> ^static true)
+-->
+    (<nos> ^object <no>)
+    (<no> ^duplicate-of <o>)}
+
+sp {world*apply*copy*object*static
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^duplicate-of.objects <os> ^objects <nos>)
+    (<os> ^<k> <o>)
+    (<o> ^static true)
+-->
+    (<nos> ^<k> <o>)}
+
+sp {world*apply*copy*object*type
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^duplicate-of.objects <os> ^objects <nos>)
+    (<os> ^{ <k> <> object } <o>)
+    (<nos> ^object <no>)
+    (<no> ^duplicate-of <o>)
+-->
+    (<nos> ^<k> <no>)}
+
+# (a link from an object to another one that is copied leads to the copy)
+sp {world*apply*copy*attribute
+    (state <s> ^operator.name copy ^world.objects.object <no> ^superstate.superstate <t>)
+    (<no> ^duplicate-of <o>)
+    (<o> ^{ <a> <> duplicate-of } <v>)
+   -(<t> ^problem-space.dont-copy-object-attribute <a>)
+   -{(<t> ^world.objects.object <v>)
+    -(<v> ^static true)}
+-->
+    (<no> ^<a> <v>)}
+
+sp {world*apply*copy*attribute*object
+    (state <s> ^operator.name copy ^world.objects <nos> ^superstate.superstate <t>)
+    (<nos> ^object <no> ^object <nv>)
+    (<no> ^duplicate-of <o>)
+    (<nv> ^duplicate-of <v>)
+    (<o> ^{ <a> <> duplicate-of } <v>)
+   -(<t> ^problem-space.dont-copy-object-attribute <a>)
+-->
+    (<no> ^<a> <nv>)}
+
+sp {world*apply*copy*relation
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^duplicate-of <w>)
+    (<w> ^{ <n> << in on above >> } <r>)
+    (<r> ^argument1 <x>)
+-->
+    (<nw> ^<n> <nr>)
+    (<nr> ^duplicate-of <r>)}
+
+sp {world*apply*copy*relation*declared
+    (state <s> ^operator.name copy ^world <nw> ^superstate.superstate.problem-space.copy-relation { <n> <> in <> on <> above })
+    (<nw> ^duplicate-of <w>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1 <x>)
+-->
+    (<nw> ^<n> <nr>)
+    (<nr> ^duplicate-of <r>)}
+
+sp {world*apply*copy*relation*argument
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^<n> <nr> ^objects.object <no>)
+    (<nr> ^duplicate-of <r>)
+    (<no> ^duplicate-of <o>)
+    (<r> ^<a> <o>)
+-->
+    (<nr> ^<a> <no>)}
+
+sp {world*apply*copy*relation*other
+    (state <s> ^operator.name copy ^world <nw>)
+    (<nw> ^<n> <nr> ^duplicate-of.<n> <r>)
+    (<nr> ^duplicate-of <r>)
+    (<r> ^{ <a> <> duplicate-of } <v>)
+   -{(<nw> ^duplicate-of.objects.object <v>)
+    -(<v> ^static true)}
+-->
+    (<nr> ^<a> <v>)}
+
+# (that takes three steps: objects and relations, what they have, and then the name, with which the task's rules start)
+sp {world*apply*copy*step*1
+    (state <s> ^operator.name copy ^world <nw> -^copying)
+-->
+    (<s> ^copying begun)}
+
+sp {world*apply*copy*step*2
+    (state <s> ^operator.name copy ^copying begun)
+-->
+    (<s> ^copying begun - ^copying objects)}
+
+sp {world*apply*copy*name
+    (state <s> ^operator.name copy ^copying objects ^superstate.superstate.name <n>)
+-->
+    (<s> ^copying objects - ^name <n>)}
+
+# (an operator on a copied object is like the chosen one on the original)
+sp {world*first*reject
+    (state <s> ^first <i> ^name ^operator <o> +)
+    (<o> ^<a> <v>)
+    (<v> ^object-handle <h>)
+   -{(<i> ^<a> <iv>)
+     (<iv> ^object-handle <h>)}
+-->
+    (<s> ^operator <o> -)}
+
+# the goal: its own marks of what is achieved
+sp {world*apply*copy*desireds
+    (state <s> ^operator.name copy ^superstate.superstate.desireds <ds>)
+    (<ds> ^desired-count <n>)
+-->
+    (<s> ^desireds <nds>)
+    (<nds> ^duplicate-of <ds> ^desired-count <n>)}
+
+sp {world*apply*copy*desireds*desired
+    (state <s> ^operator.name copy ^desireds <nds>)
+    (<nds> ^duplicate-of.desired <d>)
+-->
+    (<nds> ^desired <d>)}
+
+# --- 2. the cue for episodic memory, and the facts (in the substate named recall)
+sp {world*elaborate*situation
+    (state <s> ^name recall ^situation <q> ^imagined-state.world <w>)
+-->
+    (<q> ^world <qw>)}
+
+sp {world*elaborate*situation*object
+    (state <s> ^name recall ^situation ^imagined-state.world.objects.object.object-handle <h>)
+-->
+    (<s> ^cue-object <c>)
+    (<c> ^object-handle <h>)}
+
+sp {world*elaborate*situation*operator
+    (state <s> ^name recall ^situation.operator <qo> ^imagined-operator <o> ^cue-object <c>)
+    (<o> ^<a> <x>)
+    (<x> ^object-handle <h>)
+    (<c> ^object-handle <h>)
+-->
+    (<qo> ^<a> <c>)}
+
+sp {world*elaborate*kept-relation
+    (state <s> ^name recall)
+-->
+    (<s> ^kept-relation in on above)}
+
+sp {world*elaborate*kept-relation*declared
+    (state <s> ^name recall ^imagined-state.problem-space.copy-relation <n>)
+-->
+    (<s> ^kept-relation <n>)}
+
+sp {world*elaborate*situation*relation*1
+    (state <s> ^name recall ^situation.world <qw> ^imagined-state.world <w> ^kept-relation <n> ^cue-object <c1>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> -^argument2)
+    (<c1> ^object-handle <h1>)
+-->
+    (<qw> ^<n> <qr>)
+    (<qr> ^argument1 <c1>)}
+
+sp {world*elaborate*situation*relation*2
+    (state <s> ^name recall ^situation.world <qw> ^imagined-state.world <w> ^kept-relation <n> ^cue-object <c1> <c2>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> -^argument3)
+    (<c1> ^object-handle <h1>)
+    (<c2> ^object-handle <h2>)
+-->
+    (<qw> ^<n> <qr>)
+    (<qr> ^argument1 <c1> ^argument2 <c2>)}
+
+sp {world*elaborate*situation*relation*3
+    (state <s> ^name recall ^situation.world <qw> ^imagined-state.world <w> ^kept-relation <n> ^cue-object <c1> <c2> <c3>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> ^argument3.object-handle <h3>)
+    (<c1> ^object-handle <h1>)
+    (<c2> ^object-handle <h2>)
+    (<c3> ^object-handle <h3>)
+-->
+    (<qw> ^<n> <qr>)
+    (<qr> ^argument1 <c1> ^argument2 <c2> ^argument3 <c3>)}
+
+sp {world*elaborate*fact*property
+    (state <s> ^name recall ^<< now then >> <v> ^imagined-state <t>)
+    (<v> ^of.world.objects.object <o>)
+    (<o> ^object-handle <h> -^static true
+         ^{ <a> <> object-handle <> type <> anchored <> static <> duplicate-of <> origin-object-handle } <x>)
+   -(<x> ^<y> <z>)
+   -(<t> ^problem-space.dont-copy-object-attribute <a>)
+-->
+    (<v> ^fact <f>)
+    (<f> ^kind property ^name <a> ^argument1 <h> ^argument2 <x> ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <a>) ^text-1 (string <h>) ^text-2 (string <x>) ^text-3 none)}
+
+sp {world*elaborate*with-properties
+    (state <s> ^name recall ^now.fact.kind property)
+-->
+    (<s> ^with-properties yes)}
+
+sp {world*elaborate*situation*objects
+    (state <s> ^name recall ^with-properties yes ^situation.world <qw>)
+-->
+    (<qw> ^objects <qos>)}
+
+sp {world*elaborate*situation*property
+    (state <s> ^name recall ^now.fact <f> ^situation.world.objects <qos> ^cue-object <c>)
+    (<f> ^kind property ^name <a> ^argument1 <h> ^argument2 <x>)
+    (<c> ^object-handle <h>)
+-->
+    (<qos> ^object <c>)
+    (<c> ^<a> <x>)}
+
+sp {world*elaborate*fact*relation*1
+    (state <s> ^name recall ^<< now then >> <v> ^kept-relation <n>)
+    (<v> ^of.world <w>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> -^argument2)
+-->
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument1 <h1> ^argument2 none ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <n>) ^text-1 (string <h1>) ^text-2 none ^text-3 none)}
+
+sp {world*elaborate*fact*relation*2
+    (state <s> ^name recall ^<< now then >> <v> ^kept-relation <n>)
+    (<v> ^of.world <w>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> -^argument3)
+-->
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <n>) ^text-1 (string <h1>) ^text-2 (string <h2>) ^text-3 none)}
+
+sp {world*elaborate*fact*relation*3
+    (state <s> ^name recall ^<< now then >> <v> ^kept-relation <n>)
+    (<v> ^of.world <w>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> ^argument3.object-handle <h3>)
+-->
+    (<v> ^fact <f>)
+    (<f> ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 <h3>
+         ^text <text>)
+    (<text> ^name-text (string <n>) ^text-1 (string <h1>) ^text-2 (string <h2>) ^text-3 (string <h3>))}
+
+sp {world*elaborate*fact*operator
+    (state <s> ^name recall ^now <v> ^imagined-operator <o>)
+    (<o> ^<a>.object-handle <h>)
+-->
+    (<v> ^operator-fact <f>)
+    (<f> ^kind operator ^name <a> ^argument1 <h> ^argument2 none ^argument3 none
+         ^text <text>)
+    (<text> ^name-text (string <a>) ^text-1 (string <h>) ^text-2 none ^text-3 none)}
+
+# --- 3. the changes that an operator of that substate predicts, made in the imagined world
+sp {world*apply*predict*property*remove
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world.objects.object <o>)
+    (<f> ^change remove ^kind property ^name <a> ^argument1 <h> ^argument2 <x>)
+    (<o> ^object-handle <h> ^<a> <x>)
+-->
+    (<o> ^<a> <x> -)}
+
+sp {world*apply*predict*property*add
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world.objects.object <o>)
+    (<f> ^change add ^kind property ^name <a> ^argument1 <h> ^argument2 <x>)
+    (<o> ^object-handle <h>)
+-->
+    (<o> ^<a> <x>)}
+
+sp {world*apply*predict*relation*remove*1
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change remove ^kind relation ^name <n> ^argument1 <h1> ^argument2 none)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> -^argument2)
+-->
+    (<w> ^<n> <r> -)}
+
+sp {world*apply*predict*relation*remove*2
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change remove ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 none)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> -^argument3)
+-->
+    (<w> ^<n> <r> -)}
+
+sp {world*apply*predict*relation*remove*3
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change remove ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 <h3>)
+    (<w> ^<n> <r>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> ^argument3.object-handle <h3>)
+-->
+    (<w> ^<n> <r> -)}
+
+sp {world*apply*predict*relation*add*1
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change add ^kind relation ^name <n> ^argument1 <h1> ^argument2 none)
+    (<w> ^objects.object <o1>)
+    (<o1> ^object-handle <h1>)
+-->
+    (<w> ^<n> <r>)
+    (<r> ^argument1 <o1>)}
+
+sp {world*apply*predict*relation*add*2
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change add ^kind relation ^name <n> ^argument1 <h1> ^argument2 { <h2> <> none } ^argument3 none)
+    (<w> ^objects.object <o1> <o2>)
+    (<o1> ^object-handle <h1>)
+    (<o2> ^object-handle <h2>)
+-->
+    (<w> ^<n> <r>)
+    (<r> ^argument1 <o1> ^argument2 <o2>)}
+
+sp {world*apply*predict*relation*add*3
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change add ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 { <h3> <> none })
+    (<w> ^objects.object <o1> <o2> <o3>)
+    (<o1> ^object-handle <h1>)
+    (<o2> ^object-handle <h2>)
+    (<o3> ^object-handle <h3>)
+-->
+    (<w> ^<n> <r>)
+    (<r> ^argument1 <o1> ^argument2 <o2> ^argument3 <o3>)}
+
+# (a relation that goes and one that comes in its place are one relation that changes. Compiled rules that say the same
+# then make the same change, and not a new relation each.)
+sp {world*apply*predict*relation*replace
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change replace ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 none
+         ^part { << argument1 argument2 >> <a> } ^by <h>)
+    (<w> ^<n> <r> ^objects.object <o>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> -^argument3 ^<a> <old>)
+    (<o> ^object-handle <h>)
+-->
+    (<r> ^<a> <old> - <o>)}
+
+sp {world*apply*predict*relation*replace*1
+    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (<f> ^change replace ^kind relation ^name <n> ^argument1 <h1> ^argument2 none ^by <h>)
+    (<w> ^<n> <r> ^objects.object <o>)
+    (<r> ^argument1 <old> -^argument2)
+    (<old> ^object-handle <h1>)
+    (<o> ^object-handle <h>)
+-->
+    (<r> ^argument1 <old> - <o>)}
