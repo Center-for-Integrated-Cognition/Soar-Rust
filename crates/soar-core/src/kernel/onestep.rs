@@ -9,6 +9,8 @@ use super::list::NIL;
 
 /// Different situations kept apart for each kind; what comes after is valued once, then.
 const MOST: usize = 64;
+/// Outcomes whose squared difference is more than this are not the same.
+const SURPRISE: f64 = 1e-9;
 
 /// The operators to choose from: for each its numeric preferences, the RL rules' and the sum of
 /// the others. It stands for the situation. Empty: nothing followed.
@@ -97,6 +99,11 @@ impl Kernel {
     /// them.
     pub fn note_outcome(&mut self, prod: u32, real: bool, reward: f64, next: &[(f64, Vec<u32>)], g: f64) {
         let mut o = self.prods[prod as usize].rl.outcomes.take().unwrap_or_else(|| self.outcomes_of_evidence(prod));
+        let k = self.sums(&o.0[real as usize]);
+        if k.0 > 0.0 {
+            let d = reward + g * self.situation_value(next) - k.1 / k.0;
+            self.conf.unsurprised = if d * d > SURPRISE { 0.0 } else { self.conf.unsurprised + 1.0 };
+        }
         let full = o.0[real as usize].len() >= MOST && !o.0[real as usize].iter().any(|x| x.next == next);
         if full {
             let r = reward + g * self.situation_value(next);
@@ -216,6 +223,21 @@ mod tests {
             k.note_outcome(0, true, 0.0, &next, 1.0);
         }
         assert_eq!(k.outcomes_apart(0, 1.0).unwrap().0, 0.0);
+    }
+
+    #[test]
+    fn a_surprise_ends_the_calm() {
+        let mut k = kernel();
+        for _ in 0..31 {
+            k.note_outcome(0, false, 1.0, &[], 1.0);
+        }
+        assert_eq!(k.conf_prior(), 0.5);
+        k.note_outcome(0, false, 0.0, &[], 1.0);
+        assert_eq!(k.conf_prior(), 1.0);
+        // (the first of an operator is no surprise)
+        k.note_outcome(1, false, 0.3, &[], 1.0);
+        k.note_outcome(1, false, 0.3, &[], 1.0);
+        assert!(k.conf_prior() < 1.0);
     }
 
     #[test]
