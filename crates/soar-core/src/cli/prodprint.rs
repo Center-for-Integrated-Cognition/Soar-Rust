@@ -874,6 +874,11 @@ impl<'a> OrdView<'a> {
         self.soar_net_order_owned(&p.name, p.conds.clone())
     }
 
+    /// `soar_net_order` with the orders of earlier rules' shapes at hand.
+    pub(crate) fn soar_net_order_kept(&self, kept: &mut matching::shapes::Kept, p: &Production) -> Vec<(Option<usize>, Cond)> {
+        matching::shapes::with_kept(kept, || self.soar_net_order(p))
+    }
+
     /// `soar_net_order` of a rule's name and conditions.
     pub(crate) fn soar_net_order_owned(&self, name: &str, conds: Vec<Cond>) -> Vec<(Option<usize>, Cond)> {
         let multi = self.ord.multi_of(name);

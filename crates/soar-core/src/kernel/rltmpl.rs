@@ -13,26 +13,26 @@
 //! and a rule the Rete already holds (same conditions and action) is dropped with its number.
 
 use super::core::*;
+use super::fx::FxMap;
 use super::list::NIL;
 use super::rete::RC;
 use super::sym::Sym;
-use crate::sym::Sym as SSym;
+use crate::sym::{IStr, Sym as SSym};
 use crate::syntax::*;
-use std::collections::HashMap;
 
 struct Gen<'a> {
     k: &'a Kernel,
     /// Template variable -> the symbol it is bound to in this match.
-    binds: HashMap<String, Sym>,
+    binds: FxMap<IStr, Sym>,
     /// Identifier -> its new variable (`m_sym_to_var_map`).
-    vars: HashMap<Sym, String>,
+    vars: FxMap<Sym, IStr>,
     used: std::collections::HashSet<String>,
     counters: [u64; 26],
 }
 
 impl<'a> Gen<'a> {
     /// `sti_variablize_test`'s variable for an identifier.
-    fn var_of(&mut self, s: Sym) -> String {
+    fn var_of(&mut self, s: Sym) -> IStr {
         if let Some(v) = self.vars.get(&s) {
             return v.clone();
         }
@@ -47,7 +47,7 @@ impl<'a> Gen<'a> {
             let n = format!("<{}{}>", c, self.counters[i]);
             self.counters[i] += 1;
             if !self.used.contains(&n) {
-                break n;
+                break IStr::from(n);
             }
         };
         self.vars.insert(s, name.clone());
@@ -57,7 +57,7 @@ impl<'a> Gen<'a> {
     /// A symbol in a condition: identifiers become variables.
     fn term(&mut self, s: Sym) -> STest {
         if self.k.is_id(s) {
-            STest::Var(crate::sym::IStr::from(self.var_of(s)))
+            STest::Var(self.var_of(s))
         } else {
             STest::Const(self.k.syms.sym(s).clone())
         }
@@ -72,7 +72,7 @@ impl<'a> Gen<'a> {
                     if let Some(&b) = g.binds.get(n.as_str()) {
                         if g.k.is_id(b) {
                             let tv = g.var_of(b);
-                            out.push(STest::Rel(RelOp::Ne, Term::Var(crate::sym::IStr::from(tv))));
+                            out.push(STest::Rel(RelOp::Ne, Term::Var(tv)));
                         }
                     }
                 }
@@ -98,7 +98,7 @@ impl<'a> Gen<'a> {
                     STest::Rel(RelOp::Ne, Term::Var(n)) => match g.binds.get(n.as_str()).copied() {
                         Some(b) if g.k.is_id(b) => {
                             let tv = g.var_of(b);
-                            out.push(STest::Rel(RelOp::Ne, Term::Var(crate::sym::IStr::from(tv))));
+                            out.push(STest::Rel(RelOp::Ne, Term::Var(tv)));
                         }
                         Some(_) => {}
                         None => out.push(x.clone()),
@@ -144,20 +144,6 @@ impl Kernel {
     /// a duplicate). The rule's name number is taken from the template counter.
     pub fn rl_template_rule(&mut self, inst: u32, tok: u32, w: u32, act: Option<RAction>) -> Option<Production> {
         let prod = self.insts.get(inst).prod;
-        let tname = self.prods[prod as usize].name.to_string();
-        let rcs = self.prods[prod as usize].rcs.get().into_owned();
-        let conds = self.insts.get(inst).conds.clone();
-        // the bindings of the template's variables in this match
-        let mut binds: HashMap<String, Sym> = HashMap::new();
-        for (rc, c) in rcs.iter().zip(conds.iter()) {
-            if let RC::Pos(q) = rc {
-                for (t, v) in [(&q.id, c.id), (&q.attr, c.attr), (&q.val, c.val)] {
-                    if let Some(n) = eq_var(t) {
-                        binds.entry(n.to_string()).or_insert(v);
-                    }
-                }
-            }
-        }
         // the action's symbols (`variablize_rl_action`)
         let Some(RAction::Make { id, value, referent: Some(r), .. }) = act else {
             return None;
@@ -170,11 +156,25 @@ impl Kernel {
             return None;
         }
         // (a match the Rete already holds the rule of: a duplicate, dropped here)
-        let key = self.tmpl_match_key(prod, &conds);
-        if self.tmpl_seen.contains(&key) {
+        let key = self.tmpl_match_key(prod, &self.insts.get(inst).conds);
+        if self.tmpl_seen.get(&key).is_some_and(|&q| !self.prods[q as usize].excised) {
             return None;
         }
         self.tmpl_key = key;
+        let tname = self.prods[prod as usize].name.to_string();
+        let rcs = self.prods[prod as usize].rcs.get().into_owned();
+        let conds = self.insts.get(inst).conds.clone();
+        // the bindings of the template's variables in this match
+        let mut binds: FxMap<IStr, Sym> = FxMap::default();
+        for (rc, c) in rcs.iter().zip(conds.iter()) {
+            if let RC::Pos(q) = rc {
+                for (t, v) in [(&q.id, c.id), (&q.attr, c.attr), (&q.val, c.val)] {
+                    if let Some(n) = eq_var(t) {
+                        binds.entry(n.clone()).or_insert(v);
+                    }
+                }
+            }
+        }
         // the unique name (last, as it takes a search)
         let name = loop {
             let id = self.rl.template_count;
@@ -191,7 +191,7 @@ impl Kernel {
                 rc_vars(rc, &mut used);
             }
         }
-        let mut g = Gen { k: self, binds, vars: HashMap::new(), used, counters: [1; 26] };
+        let mut g = Gen { k: self, binds, vars: FxMap::default(), used, counters: [1; 26] };
         let mut out: Vec<Cond> = vec![];
         let mut goals_done: Vec<Sym> = vec![];
         for (rc, c) in rcs.iter().zip(conds.iter()) {
@@ -293,17 +293,20 @@ impl Kernel {
             self.rl.template_count -= 1;
             return false;
         };
-        let o = crate::agent::matchglue::place_goals(crate::cli::prodprint::OrdView { ord: &ord }.soar_net_order(p));
+        let o = crate::agent::matchglue::place_goals(crate::cli::prodprint::OrdView { ord: &ord }.soar_net_order_kept(&mut self.ord_shapes, p));
         self.tmpl_ord = Some(ord);
         let n = self.prods.len() as u32;
         let i = self.add_production_dup_checked(p, o, ProdType::User);
+        // (a justification's number is used again once it is gone, so none is kept)
         let key = std::mem::take(&mut self.tmpl_key);
-        self.tmpl_seen.insert(key);
-        if i.is_none() {
+        let (Ok(q) | Err(q)) = i;
+        if self.prods[q as usize].ty != ProdType::Justification {
+            self.tmpl_seen.insert(key, q);
+        }
+        let Ok(i) = i else {
             self.rl.template_count -= 1;
             return false;
-        }
-        let i = i.unwrap();
+        };
         debug_assert_eq!(i, n);
         // (the rule's starting value is the template's)
         let r = &mut self.prods[i as usize].rl;

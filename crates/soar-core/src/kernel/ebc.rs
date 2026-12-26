@@ -288,11 +288,11 @@ impl Kernel {
                 let rc = self.negated_cond(inst, k, b.as_ref().unwrap());
                 let new = !negs.contains(&rc);
                 if bt_trace {
-                    let c = self.ebc_ncc_cond(&rc, &mut Default::default(), NIL);
+                    let c = self.ebc_ncc_cond(&rc, &Default::default(), NIL);
                     neg_texts.push(self.neg_text_ec(&c));
                     if new {
                         // (kept beside `negs`, for the trace)
-                        self.ebc.negated.push(c);
+                        self.ebc.negated.push((super::chunk::EConds::new(vec![c]), 0));
                     }
                 }
                 if new {
@@ -425,7 +425,7 @@ impl Kernel {
             let c = traced.pop();
             if self.rc_in_tc(&rc, ctc, &mut no_vars) {
                 if let Some(c) = c {
-                    self.tr_bt_grounded(self.neg_text_ec(&c));
+                    self.tr_bt_grounded(self.neg_text_ec(&c.0[c.1]));
                 }
                 let kind = if matches!(rc, RC::Neg(_)) { 1 } else { 2 };
                 lhs.push(rc);
@@ -820,7 +820,6 @@ impl Kernel {
             return;
         }
         self.prods[prod as usize].excised = true;
-        self.tmpl_seen.clear();
         if self.prods[prod as usize].rl.rule {
             self.rl_remove_refs_for_prod(prod);
             self.conf_note_bias(prod, true);
