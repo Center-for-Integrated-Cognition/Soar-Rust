@@ -11,7 +11,8 @@
 # only is at a place). So what one block did tells what another will do.
 # Further away, for what has no such name: by a relation that never changes (`step-1 of argument2`), what is there
 # (`on to step-1 of argument2`), or the only one of which two things are so (`the available clear`). A value that a property
-# gets can be that of a part (`number of argument2`).
+# gets can be that of a part (`number of argument2`), and a number that changes can get a part's number or a constant added
+# or taken away (`block-count of argument1` added).
 #
 #   - Everything happens in the impasse of recall.soar, when a prediction is needed. The agent makes no decision for it otherwise.
 #   - The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at once.
@@ -321,11 +322,78 @@ sp {models*elaborate*general*fact
 sp {models*elaborate*general*effect
     (state <s> ^name recall ^seen <v>)
     (<v> ^effect <f>)
-    (<f> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c>)
+    (<f> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c> -^number)
 -->
     (<f> ^general (concat <h> | | <k> | | <n> | | <a> | | <b> | | <c>)
          ^fact (concat <k> | | <n> | | <a> | | <b> | | <c>))
     (<v> ^general (concat <h> | | <k> | | <n> | | <a> | | <b> | | <c>))}
+
+# (a number that changes: `set`, and what the new one could be, as several things can be so at once: a number (^is-number),
+# the number of a part (^is), or the old one with something added (^plus-number, ^plus) or taken away (^minus).
+# `block-count of argument1` is the number that the part had before. Later episodes leave what is always so.)
+sp {models*elaborate*quantity
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^called <n> ^fact <f>)
+    (<n> ^handle <h> ^as <a> ^rank <= 30)
+    (<f> ^kind property ^name <p> ^argument1 <h> ^argument2 { <y> >= -1000000000 } ^text.name-text <pt>)
+-->
+    (<v> ^quantity <q>)
+    (<q> ^as (concat <pt> | of | <a>) ^is <y>)}
+
+sp {models*elaborate*quantity*static
+    (state <s> ^name recall ^<< now was >> <v> ^argument-rank.name <a>)
+    (<v> ^operator-object <x>)
+    (<x> ^name <a> ^value <z>)
+    (<z> ^name <p> ^is { <y> >= -1000000000 })
+-->
+    (<v> ^quantity <q>)
+    (<q> ^as (concat <p> | of | <a>) ^is <y>)}
+
+sp {models*elaborate*number
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <g> <f>)
+    (<g> ^change remove ^kind property ^name <n> ^argument1 <h> ^argument2 { <old> >= -1000000000 })
+    (<f> ^change add ^kind property ^name <n> ^argument1 <h> ^argument2 { <new> >= -1000000000 })
+-->
+    (<g> ^number yes)
+    (<f> ^number yes ^is-number <new> ^plus-number (- <new> <old>) ^minus-number (- <old> <new>))}
+
+sp {models*elaborate*number*part
+    (state <s> ^name recall ^seen.effect <f> ^was.quantity <q>)
+    (<f> ^<< is-number plus-number minus-number >> <y>)
+    (<q> ^is <y> ^as <a>)
+-->
+    (<f> ^part-number <x>)
+    (<x> ^as <a> ^is <y>)}
+
+sp {models*elaborate*number*is
+    (state <s> ^name recall ^seen.effect <f>)
+    (<f> ^is-number <y> ^part-number <x>)
+    (<x> ^is <y> ^as <a>)
+-->
+    (<f> ^is <a>)}
+
+sp {models*elaborate*number*plus
+    (state <s> ^name recall ^seen.effect <f>)
+    (<f> ^plus-number <y> ^part-number <x>)
+    (<x> ^is <y> ^as <a>)
+-->
+    (<f> ^plus <a>)}
+
+sp {models*elaborate*number*minus
+    (state <s> ^name recall ^seen.effect <f>)
+    (<f> ^minus-number <y> ^part-number <x>)
+    (<x> ^is <y> ^as <a>)
+-->
+    (<f> ^minus <a>)}
+
+sp {models*elaborate*general*effect*number
+    (state <s> ^name recall ^seen <v>)
+    (<v> ^effect <f>)
+    (<f> ^change add ^number yes ^name <n> ^part1 <a>)
+-->
+    (<f> ^general (concat |set property | <n> | | <a>) ^fact |a number|)
+    (<v> ^general (concat |set property | <n> | | <a>))}
 
 # --- 2. the model of this operator
 sp {models*elaborate*cue
@@ -479,6 +547,17 @@ sp {models*elaborate*unlike*expected
 -->
     (<s> ^unlike <e>)}
 
+# (the same number changed, and nothing that the new one could be then can it be now)
+sp {models*elaborate*unlike*number
+    (state <s> ^name recall ^model.element <e> ^seen.effect <f>)
+    (<f> ^number yes ^general <w>)
+    (<e> ^effect <g>)
+    (<g> ^word <w>)
+   -{(<f> ^{ << is-number is plus-number plus minus >> <a> } <y>)
+     (<g> ^<a> <y>)}
+-->
+    (<s> ^unlike <e>)}
+
 sp {models*elaborate*missing
     (state <s> ^name recall ^model.element <e> ^was <v> ^seen)
     (<e> ^condition <w>)
@@ -516,7 +595,7 @@ sp {models*propose*new
     (<s> ^operator <o> + <)
     (<o> ^name model-learn ^new yes)}
 
-# (two steps, as the parts of a new element need it to be there. ^learned: the second)
+# (in steps, as the parts of a new element need it to be there. ^learned: the second)
 sp {models*apply*join*condition
     (state <s> ^operator <o> ^was <v> -^learned)
     (<o> ^name model-learn ^element <e>)
@@ -524,6 +603,17 @@ sp {models*apply*join*condition
    -(<v> ^general <w>)
 -->
     (<e> ^condition <w> -)}
+
+sp {models*apply*join*number
+    (state <s> ^operator <o> ^seen.effect <f> -^learned)
+    (<o> ^name model-learn ^element <e>)
+    (<f> ^number yes ^general <w>)
+    (<e> ^effect <g>)
+    (<g> ^word <w> ^{ << is-number is plus-number plus minus >> <a> } <y>)
+   -(<f> ^<a> <y>)
+-->
+    (<g> ^<a> <y> -)
+    (<s> ^to-store <g>)}
 
 sp {models*apply*join*confirmed
     (state <s> ^operator <o> -^learned)
@@ -563,11 +653,28 @@ sp {models*apply*new*condition
 sp {models*apply*new*effect
     (state <s> ^operator <o> ^learned <e> ^seen.effect <f>)
     (<o> ^name model-learn ^new yes)
-    (<f> ^general <w> ^fact <x> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c>)
+    (<f> ^general <w> ^fact <x> ^change <h> ^kind <k> ^name <n> ^part1 <a> ^part2 <b> ^part3 <c> -^number)
 -->
     (<e> ^effect <g>)
     (<g> ^word <w> ^fact <x> ^change <h> ^kind <k> ^name <n> ^argument1 <a> ^argument2 <b> ^argument3 <c>)
     (<s> ^to-store <g>)}
+
+sp {models*apply*new*effect*number
+    (state <s> ^operator <o> ^learned <e> ^seen.effect <f>)
+    (<o> ^name model-learn ^new yes)
+    (<f> ^number yes ^general <w> ^name <n> ^part1 <a> ^is-number <y> ^plus-number <z>)
+-->
+    (<e> ^effect <g>)
+    (<g> ^word <w> ^change set ^kind property ^name <n> ^argument1 <a> ^is-number <y> ^plus-number <z>)
+    (<s> ^to-store <g>)}
+
+sp {models*apply*new*effect*number*part
+    (state <s> ^operator <o> ^learned.effect <g> ^seen.effect <f>)
+    (<o> ^name model-learn ^new yes)
+    (<g> ^word <w>)
+    (<f> ^general <w> ^{ << is plus minus >> <a> } <y>)
+-->
+    (<g> ^<a> <y>)}
 
 # (which of these names are parts in the operator)
 sp {models*apply*new*effect*called
@@ -577,20 +684,26 @@ sp {models*apply*new*effect*called
 -->
     (<e> ^called <a>)}
 
+# (one more, as the parts of a new effect need that one)
+sp {models*apply*settled
+    (state <s> ^operator.name model-learn ^learned <e>)
+-->
+    (<s> ^settled <e>)}
+
 sp {models*apply*clear
-    (state <s> ^operator.name model-learn ^learned <e> ^asked <q> ^before <r> ^was <v> ^episode <n> ^epmem.command <c>)
+    (state <s> ^operator.name model-learn ^learned <e> ^settled <e> ^asked <q> ^before <r> ^was <v> ^episode <n> ^epmem.command <c>)
     (<c> ^next <x>)
 -->
-    (<s> ^asked <q> - ^before <r> - ^was <v> - ^episode <n> - ^learned <e> - ^last <n>)
+    (<s> ^asked <q> - ^before <r> - ^was <v> - ^episode <n> - ^learned <e> - ^settled <e> - ^last <n>)
     (<c> ^next <x> - ^changes update -)}
 
 sp {models*apply*clear*last
-    (state <s> ^operator.name model-learn ^learned ^last <n>)
+    (state <s> ^operator.name model-learn ^settled ^last <n>)
 -->
     (<s> ^last <n> -)}
 
 sp {models*apply*clear*newest
-    (state <s> ^operator.name model-learn ^learned ^episode <n> ^model <m> -^last)
+    (state <s> ^operator.name model-learn ^settled ^episode <n> ^model <m> -^last)
 -->
     (<s> ^newest-seen <n>)}
 
@@ -647,6 +760,17 @@ sp {models*elaborate*impossible*remove
     (<e> ^effect <g>)
     (<g> ^change remove ^fact <w>)
    -(<v> ^general <w>)
+-->
+    (<s> ^impossible <e>)}
+
+sp {models*elaborate*impossible*number
+    (state <s> ^name recall ^model-current yes ^model.element <e> ^now.fact <f>)
+    (<e> ^effect <g>)
+    (<g> ^change set ^name <n> ^argument1 <a>)
+   -{(<s> ^now <v>)
+     (<v> ^called <c> ^fact <f2>)
+     (<c> ^as <a> ^handle <h>)
+     (<f2> ^kind property ^name <n> ^argument1 <h>)}
 -->
     (<s> ^impossible <e>)}
 
@@ -802,6 +926,59 @@ sp {models*elaborate*predict*effect
 -->
     (<p> ^effect <f>)
     (<f> ^change <h> ^kind <k> ^name <n> ^argument1 <ha> ^argument2 <hb> ^argument3 <hc>)}
+
+# (a number: the first of these that is still so, and clear)
+sp {models*elaborate*number*order
+    (state <s> ^name recall)
+-->
+    (<s> ^number-way <w1> <w2> <w3> <w4> <w5>)
+    (<w1> ^way plus ^order 1 ^named yes)
+    (<w2> ^way is ^order 2 ^named yes)
+    (<w3> ^way is-number ^order 3)
+    (<w4> ^way minus ^order 4 ^named yes)
+    (<w5> ^way plus-number ^order 5)}
+
+sp {models*elaborate*number*way*named
+    (state <s> ^name recall ^operator <o> + ^number-way <w> ^now.quantity <q>)
+    (<w> ^way <t> ^named yes ^order <k>)
+    (<o> ^element.effect <g> ^predict <p>)
+    (<g> ^change set ^<t> <a>)
+    (<q> ^as <a> ^is <y>)
+-->
+    (<p> ^way <x>)
+    (<x> ^for <g> ^way <t> ^order <k> ^by <y>)}
+
+sp {models*elaborate*number*way*number
+    (state <s> ^name recall ^operator <o> + ^number-way <w>)
+    (<w> ^way <t> -^named ^order <k>)
+    (<o> ^element.effect <g> ^predict <p>)
+    (<g> ^change set ^<t> <y>)
+-->
+    (<p> ^way <x>)
+    (<x> ^for <g> ^way <t> ^order <k> ^by <y>)}
+
+sp {models*elaborate*number*way*unclear
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^predict.way <x> { <y> <> <x> })
+    (<x> ^for <g> ^way <t> ^by <n>)
+    (<y> ^for <g> ^way <t> ^by <> <n>)
+-->
+    (<s> ^unclear-way <x>)}
+
+sp {models*elaborate*predict*effect*number
+    (state <s> ^name recall ^operator <o> + -^unclear-way <x>)
+    (<o> ^element <e> ^predict <p>)
+    (<e> ^effect <g>)
+    (<g> ^change set ^name <n> ^argument1 <a>)
+    (<p> ^means <m> ^way <x>)
+    (<m> ^name <a> ^handle <h>)
+    (<x> ^for <g> ^way <t> ^order <k> ^by <y>)
+   -{(<p> ^way <x2>)
+     (<x2> ^for <g> ^order < <k>)
+    -(<s> ^unclear-way <x2>)}
+-->
+    (<p> ^effect <f>)
+    (<f> ^change <t> ^kind property ^name <n> ^argument1 <h> ^by <y>)}
 
 # --- 6. compile
 # An element with 3 confirmations and no violation becomes rules that make its changes with no impasse. Use `chunk only`: the
