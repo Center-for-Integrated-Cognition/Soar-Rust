@@ -199,3 +199,40 @@ fn elements_name_the_next_place_and_a_value() {
         }
     }
 }
+
+#[test]
+fn elements_say_a_sum() {
+    // (each place has a number of things, and `go` takes those of the place left along to the place reached, where they are added.
+    // Only ten at the last place are worth something)
+    let rules = places(&[
+        "excise models*elaborate*confirmations",
+        "sp {confirmations (state <s> ^name recall) --> (<s> ^confirmations 1)}",
+        "excise p*done",
+        "sp {p*done (state <s> ^name places ^world.objects.object <p>) (<p> ^object-handle four ^things >= 10) --> (<s> ^done yes ^reward 1)}",
+        "excise p*init",
+        "sp {p*init (state <s> ^superstate nil) --> (<s> ^name places ^world <w>) (<w> ^objects <os> ^at <r>) \
+         (<os> ^object <b> <p1> <p2> <p3> <p4>) (<b> ^object-handle robot ^type robot) \
+         (<p1> ^object-handle one ^type place ^things 1) (<p2> ^object-handle two ^type place ^things 2) \
+         (<p3> ^object-handle three ^type place ^things 3) (<p4> ^object-handle four ^type place ^things 5) \
+         (<r> ^argument1 <b> ^argument2 <p1>)}",
+        "excise p*go",
+        "sp {p*go (state <s> ^name places ^world <w> -^done yes) (<w> ^objects.object { <p> <> <q> } ^at.argument2 <q>) (<p> ^type place) \
+         --> (<s> ^operator <o> +) (<o> ^name go ^task-operator true ^argument1 <q> ^argument2 <p>)}",
+        "excise p*rl",
+        "sp {p*rl :template (state <s> ^name places ^operator <o> +) (<o> ^name go ^argument1.object-handle <h> ^argument2.object-handle <g>) \
+         --> (<s> ^operator <o> = 0.0)}",
+        "excise p*world",
+        "sp {p*world (state <s> ^superstate nil ^operator <o> ^world.at <r>) (<o> ^name go ^argument2 <p>) \
+         (<r> ^argument2 { <> <p> <q> }) --> (<r> ^argument2 <q> - <p>)}",
+        "sp {p*world*things :o-support (state <s> ^superstate nil ^operator <o>) (<o> ^name go ^argument1 <q> ^argument2 <p> -^over) \
+         (<q> ^things <n>) (<p> ^things <m>) --> (<q> ^things <n> - 0) (<p> ^things <m> - (+ <m> <n>)) (<o> ^over yes)}",
+        // (the next episode starts with other numbers)
+        "sp {p*again*things :o-support (state <s> ^superstate nil ^operator <o> ^world.objects.object <p>) (<o> ^name again) (<p> ^type place ^things <n>) (<o> -^over <p>) \
+         --> (<p> ^things <n> - (+ 1 (rand-int 6))) (<o> ^over <p>)}",
+    ]);
+    // (what is added is a number of this situation, and so is what it is added to)
+    let r = rules.iter().find(|r| r.contains("^things (+ <")).unwrap_or_else(|| panic!("{rules:#?}"));
+    for p in ["one", "two", "three", "four"] {
+        assert!(!r.contains(&format!("object-handle {p}")), "{r}");
+    }
+}

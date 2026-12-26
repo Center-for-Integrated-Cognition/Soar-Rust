@@ -583,7 +583,7 @@ situation, and a cut after 200 actions. 20 episodes, 4 seeds, at most 90 seconds
 
 **Where it falls short**
 
-- *King and lazy stacking frogs* (41% and 75%, RL alone 55% and 92%): the operator adds up block counts, and an element cannot say a sum.
+- *King and lazy stacking frogs* (41% and 75%, RL alone 55% and 92%): the operator adds up block counts, and an element could not say a sum. See "Numbers that change" below.
 - *Traveling salesman* (40%, RL alone 60%, right model 100%): the last move does something else than the others, and is seen only at the end of a run. (A likely reason, not traced.)
 - *Jealous husbands and wives* (12% and 5%, right model 82% and 79%): 11 moves, many ways to lose, and most runs were cut by the time limit.
 - *Family crossing, missionaries and cannibals, knight swapping*: no agent gets there, not with a right model either (at most 10%).
@@ -593,6 +593,32 @@ situation, and a cut after 200 actions. 20 episodes, 4 seeds, at most 90 seconds
 model, so it is left out for all agents (with it, all three solved the family crossing in about 10 actions). In the frogs tasks Soar drops the variable of `{ <m> 0 }`, so the
 rules that count blocks fail; the runs use `{ <m> <= 0 }`. Left out: tic-tac-toe, where the other player moves; copies of other tasks; and six (jigsawdoku, kenken twice, logi-five, and the second
 eight-puzzle and peg solitaire) that gave nearly the same numbers as another in the trial.
+
+### Numbers that change
+
+John Laird, 2026-12-25: "then work on sums". An operator that adds up numbers had one element for each pair of numbers. Now an element says what the
+new number could be, and later episodes leave what is always so, as with the conditions:
+
+- a number (`0`), the number of a part (`block-count of argument1`), or the old number with something added or taken away: a part's number, or
+  a constant (`+1`). After one episode several of these can be so. The first in the order part added, part, number, part taken away, constant predicts.
+- If nothing is left in common, the episode is another element. A number that no such step explains (a product, a maximum) still gets one element per case.
+- It is worked out only in the impasse, and nothing is declared. The compiled rules have the sum in them: `^block-count <b> - (+ <b> <k>)`.
+
+The frogs tasks, 4 seeds, 20 episodes; standard error in brackets.
+
+| Task | goals: RL alone | learned, before | learned, now | right model | actions for each goal: RL alone | before | now | right model |
+|---|---|---|---|---|---|---|---|---|
+| king | 55% (8) | 41% (15) | 84% (3) | 98% (1) | 71 | 89 | 22 | 5.8 |
+| lazy | 92% (3) | 75% (5) | 84% (3) | 99% (1) | 12 | 38 | 16 | 5.7 |
+| stacking | 92% (3) | 92% (1) | 98% (2) | 99% (1) | 21 | 21 | 8.9 | 5.5 |
+
+- Decisions a run: king 18.7 thousand (7.7 before, right model 19.8), lazy 5.7 (3.1), stacking 15.1 (6.2).
+- With constants only (`+1`, no parts added), the same three tasks came out about the same (84%, 82%, 98%): what helped here is that a changing number no longer splits
+  elements. That real sums are learned and compiled is shown by `elements_say_a_sum` in `crates/soar-core/tests/recall.rs`.
+- Other tasks: the ten with a changing number or position, 4 seeds, are the same within chance (largest change 3 points); 27 more (26 with 1 seed) reach the same
+  number of goals in all but three, which are better. Knight swapping was not run again. (`tools/confidence/results/sums-2026-12-25.txt`)
+- What is left in the frogs tasks: a move takes all the blocks of a pile, and an element names each block of a pile of two or more by its own name, as it
+  cannot say "everything on argument1". (Seen in how elements are named; not measured.)
 
 ## Limits
 

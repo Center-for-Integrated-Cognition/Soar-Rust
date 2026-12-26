@@ -318,6 +318,31 @@ sp {world*apply*predict*property*add
 -->
     (<o> ^<a> <x>)}
 
+# (a number becomes another one, or something is added to it or taken away; once, as the new number is a number to change too)
+sp {world*apply*predict*number*is
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t> ^imagined-operator <io>)
+    (<f> ^change << is is-number >> ^kind property ^name <a> ^argument1 <h> ^by <x>)
+    (<t> ^world.objects.object <o> -^predicted <io>)
+    (<o> ^object-handle <h> ^<a> { <old> <> <x> })
+-->
+    (<o> ^<a> <old> - <x>)}
+
+sp {world*apply*predict*number*plus
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t> ^imagined-operator <io>)
+    (<f> ^change << plus plus-number >> ^kind property ^name <a> ^argument1 <h> ^by { <x> <> 0 })
+    (<t> ^world.objects.object <o> -^predicted <io>)
+    (<o> ^object-handle <h> ^<a> <old>)
+-->
+    (<o> ^<a> <old> - (+ <old> <x>))}
+
+sp {world*apply*predict*number*minus
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t> ^imagined-operator <io>)
+    (<f> ^change minus ^kind property ^name <a> ^argument1 <h> ^by { <x> <> 0 })
+    (<t> ^world.objects.object <o> -^predicted <io>)
+    (<o> ^object-handle <h> ^<a> <old>)
+-->
+    (<o> ^<a> <old> - (- <old> <x>))}
+
 sp {world*apply*predict*relation*remove*1
     (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
     (<f> ^change remove ^kind relation ^name <n> ^argument1 <h1> ^argument2 none)
