@@ -48,7 +48,8 @@ compared with each other one. It is *better* (the interval around the difference
 **Impasse.** An unresolved decision makes a substate with `^impasse uncertain`, `^attribute
 operator`, `^choices multiple` and the `^item`s. It ends when the comparison is settled, when the
 substate has nothing left to do (a state no-change), or when the budget runs out; the exploration
-policy then picks. An operator that is cut off when it ends leaves no record of its outcome. A better operator is taken without exploring. There is no uncertain impasse
+policy then picks. An operator that is cut off when it ends leaves no record of its outcome. A better operator is taken without exploring, and with the impasse on the policy never picks an operator that is
+clearly worse than the best one. There is no uncertain impasse
 inside another.
 
 **Chunking.** With `chunk allow-uncertain-operators confident`, a chunk that rests on an
@@ -644,7 +645,7 @@ It is one count for the agent: nothing in working memory, no decisions, nothing 
 With a right model: decisions 0.46 times, goals the same (84%), 10 times RL alone (was 23).
 
 - **Better**: jealous husbands 12% to 48% (difference 36, standard error 20), jealous wives 5% to 51% (10). Before, the time limit cut most of these runs.
-- **Worse**: sudoku 72% to 56% (6), peg solitaire 74% to 62% (4). The likely reason is that the agent settles too early there; not traced.
+- **Worse**: sudoku 72% to 56% (6), peg solitaire 74% to 62% (4). The reason is in the next section; it was not settling too early.
 - **No fewer decisions**: n-queens, n-kings, n-rooks, mahjong, king and stacking frogs. Nearly every episode is a new situation there, or the learned model is
   corrected often, which is a surprise.
 - **Where chance matters nothing is lost**: dice regret 0.0046 (0.0006), before 0.0057 (0.0008), 30 seeds; blackjack 0.0059 and 0.0071 (5 seeds); chains the same;
@@ -652,6 +653,32 @@ With a right model: decisions 0.46 times, goals the same (84%), 10 times RL alon
 
 Tried and left out: a limit of 100 or 200 decisions (100 loses goals), `z 1` or `variance 0.1` (settings for one kind of world), waiting before thinking about
 the same choice again (little gain), and a variance pooled over all operators (as good here, but dice regret doubled).
+
+### Exploring only what is open
+
+Sudoku and peg solitaire lost goals with `calm`. Traced in 6 tasks (sudoku, killer sudoku, shuffle, peg solitaire, n-queens, golf solitaire; learned and right
+model, episodes 11 to 20): 75 of 480 episodes were lost, and in 68 of them the agent had found two or more operators to be equally good, and then explored
+(epsilon 0.1) among *all* operators, those it knew to be losing too. A better operator was already taken without exploring, but not one of several equal ones.
+`calm` only brought this out: the agent is certain sooner, so it makes more of its moves this way.
+
+**Now the exploration policy picks only among the operators that are not clearly worse than the best one.** Nothing new to set; without
+`decide confidence impasse on` exploration is as before.
+
+40 tasks as above (`tools/confidence/results/open-2026-12-27.txt`; averages of the 40, RL alone 48%):
+
+| | before `calm` | with `calm` | now |
+|---|---|---|---|
+| goals, learned model | 76% | 77% | 83% (+5.2, standard error 1.6) |
+| goals, right model | 86% | 86% | 93% (+7.1, 1.5) |
+| actions for each goal, learned model | 1 | 0.87 times | 0.83 times (0.11) |
+| decisions for each episode, learned model | 1 | 0.56 times | 0.56 times |
+
+(The 74 and 75% above count knight swapping as 0.)
+
+- Learned model: sudoku 56 to 86%, peg solitaire 62 to 74%, jealous husbands 48 to 88%, jealous wives 51 to 85%. No task clearly worse.
+- With a right model 31 of the 40 tasks now reach 99% or more.
+- Dice, chains, coin tosses and blackjack regret are the same as before, `life` within chance.
+- What it gives up: a move wrongly taken to be worse is not tried again by chance. That was already so when one operator was better than all others.
 
 ## Limits
 
