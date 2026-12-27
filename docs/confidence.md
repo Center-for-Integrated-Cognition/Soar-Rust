@@ -709,6 +709,38 @@ The largest gaps between the learned and a right model were in survo (30% of goa
   The maze of `recall.py` takes a fifth to a half more decisions with a model that is missing or learned.
 - An outcome of chance can still be compiled when it comes up the same several times in a row (1 of 10 seeds in a coin toss with 3 confirmations).
 
+### The selection space and the lookahead
+
+Two ways to answer a decision with a right model: John's selection space (soar-library: iterative deepening from the state, results kept in chunks) and
+`lookahead.soar` (play on to the end with the current RL values, results kept in those values). The question was whether they combine. The 40 tasks as above, a right model,
+4 seeds, 20 episodes, 90 s a run (`tools/confidence/select.py`, `results/select-2026-12-27.txt`):
+
+| | goals | tasks with no game finished in 90 s | actions for each goal | decisions for each episode | decisions in the first game |
+|---|---|---|---|---|---|
+| lookahead alone | 93% | 0 | 1 | 1 | 1 |
+| selection space alone | 85% (-8.0, standard error 5.7) | 5 | 0.97 | 0.87 (standard error 45%) | 0.78 (42%) |
+| one step of selection at each tie, its values as starting values of the RL rules | 89% (-4.2, 3.7) | 0 | 1.26 | 2.0 | |
+| **selection space for 1,000 decisions, then the lookahead** (`library/search.soar`) | 93% (0.0, 0.8) | 0 | 1.00 | 0.82 (14%) | 0.59 (21%) |
+
+(Actions and decisions: times those of the lookahead alone, geometric means over the tasks where both have a number. RL alone reaches 48%.)
+
+- **The selection space alone** wins nearly every game it finishes, with the shortest solution, and replays it with about 10 decisions a game. It finishes no game in Hanoi with 4 and
+  5 disks, jealous husbands and wives, and missionaries, and only some in sokoban, traveling salesman, kakuro and survo.
+- **One step at each tie** does not help: a step sees only an end that is one move away, and it is paid for at every new situation.
+- **With a limit**, the search wins the short tasks and the lookahead the long ones. When the time is up the agent learns one rule, that this task is `^by lookahead`, so it pays
+  for the search once. It is no better than the lookahead alone in goals. It saves decisions in 18 of the 40 tasks and costs more in the others, most where the search gives up.
+- **Worse**: five-disk Hanoi 75% (one seed of 4 walks in circles; the lookahead alone has 91%, with the same trouble in one seed) and survo 86% (96%). Neither is clear with 4 seeds.
+- **Family crossing** shows what a fixed limit costs: the search alone finds the way after 45,000 decisions and wins 100%; the lookahead alone and the two together win 0%.
+  Missionaries is won by none of them.
+- **`chunk allow-uncertain-operators confident`** must be off here: it compiled a result of the search that was so costly to match that shuffle ran out of memory.
+- soar-library needs a small change for this (rules that leave out the substate of `evaluate-operator` must leave out the lookahead's too); `select.py` makes it in a copy.
+- Not done: the same with a learned model.
+
+**Chunking in 13 of these tasks.** Their files say `chunk never`, so in all runs with a learned model above, its elements were never compiled there. With chunking on (7 of the
+13 run, then stopped), it is worse: n-queens 100 to 70% of games, n-rooks 100 to 88%, n-knights 96 to 84%, kakuro 77 to 50%, traveling salesman 93 to 50% with 2 games done in 90 s for 20,
+and one run of 11 GB. The compiled elements test several relations of the same kind that nothing ties together, which is costly to match. So `chunk never` stays, and the results above stand as
+results without compiling in these tasks.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,

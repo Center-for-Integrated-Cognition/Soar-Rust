@@ -8,7 +8,8 @@ TASKS: folders such as block-puzzles/sorting, with commas, or all. AGENTS: rl, a
 right (the same, with the task's own rules as the model). Env: MOVES (a try ends without reward after so many, 200),
 LIMIT (seconds for a run, 300; what it has done by then counts), JOBS, OUT (a folder for the raw output).
 
-The rules of a task are used as they are (but for `{ <m> 0 }` in the frogs tasks, of which Soar drops <m>). What stands around them is made here from those rules, the same way for every task:
+The rules of a task are used as they are (but for `{ <m> 0 }` in the frogs tasks, of which Soar
+drops <m>); 13 of them say `chunk never`, so nothing is compiled there. What stands around them is made here from those rules, the same way for every task:
   - in place of the shared Soar library: flags, a command that is carried out, marks of what is left to do
   - the reward: 1 for ^goal-met, -1 (FAIL) for ^failure and for a state with nothing to do; each ends the episode, and init-soar starts the next
   - one RL rule for each operator, which tests the whole situation as one word. The situation is every relation and attribute
@@ -179,7 +180,7 @@ def parse(raw):
     return ep
 
 
-if __name__ == "__main__":
+def main(run):
     tasks = sys.argv[1].split(",")
     if tasks == ["all"]:   # (the others are the same task again; in tic-tac-toe the world also moves)
         tasks = [t for t in sorted({os.path.relpath(os.path.dirname(f), ROSIE) for f in glob.glob(f"{ROSIE}/*/*/*-rules.soar")})
@@ -199,3 +200,7 @@ if __name__ == "__main__":
                   sum(e[2] for e in al) / 1000 / len(r), min((e[0] for e in al if e[1] > 0), default="-")),
                   " ".join("%.0f" % st.mean(x[i][0] for x in r if len(x) > i) for i in range(3) if any(len(x) > i for x in r)),
                   "%.1f" % st.mean(e[0] for e in last), "%.0f" % (100 * sum(e[1] > 0 for e in last) / len(last)), flush=True)
+
+
+if __name__ == "__main__":
+    main(run)
