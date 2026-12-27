@@ -92,6 +92,7 @@ impl Agent {
             "force" => FORCES[p.force as usize].into(),
             "exclusions" => p.exclusions.join(", "),
             "database" => (if p.database_file { "file" } else { "memory" }).into(),
+            "append" if p.append_memory => "memory".into(),
             "append" => onoff(p.append),
             "path" => p.path.clone(),
             "lazy-commit" => onoff(p.lazy_commit),
@@ -259,7 +260,7 @@ impl Agent {
                 if self.k.ep.db.is_some() && ((name == "database" && self.k.ep.p.database_file != last_db) || name == "path") {
                     m += "To finalize episodic memory database switch, issue an epmem --init command.\n\n";
                 }
-                if name == "append" && !self.k.ep.p.append {
+                if name == "append" && !self.k.ep.p.append && !self.k.ep.p.append_memory {
                     m += "Warning: Since append mode is off, starting/reinitializing,\n         Soar will erase the episodic memory database.\n\n";
                 }
                 Ok(m)
@@ -312,7 +313,8 @@ impl crate::kernel::core::Kernel {
     /// `validate_string`.
     pub fn ep_valid(name: &str, v: &str) -> bool {
         match name {
-            "learning" | "append" | "lazy-commit" | "graph-match" => v == "on" || v == "off",
+            "append" => matches!(v, "on" | "off" | "memory"),
+            "learning" | "lazy-commit" | "graph-match" => v == "on" || v == "off",
             "phase" => v == "output" || v == "selection",
             "trigger" => TRIGGERS.contains(&v),
             "force" => FORCES.contains(&v),
@@ -352,7 +354,7 @@ impl crate::kernel::core::Kernel {
                 self.ep_set_exclusions();
             }
             "database" => p.database_file = v == "file",
-            "append" => p.append = on,
+            "append" => (p.append, p.append_memory) = (on, v == "memory"),
             "path" => p.path = v.to_string(),
             "lazy-commit" => p.lazy_commit = on,
             "graph-match" => p.graph_match = on,

@@ -27,7 +27,7 @@ to load it alone:
 |---|---|
 | lookahead | `decide confidence impasse on`, `rl --set learning-policy q-learning`, `rl --set temporal-extension off` |
 | attend | `decide confidence expectation on`, `chunk only` or `chunk always`, `chunk allow-uncertain-operators confident` |
-| recall | `epmem --set exclusions done`, `epmem --set exclusions reward` (what the agent works out itself) |
+| recall | `epmem --set exclusions done`, `epmem --set exclusions reward` (what the agent works out itself); `epmem --set append memory`, so that `init-soar` keeps the episodes |
 | models, elements | those for recall, and `chunk only` |
 
 `recall.soar`, `models.soar` and `elements.soar` turn on episodic and semantic memory themselves.
