@@ -210,6 +210,10 @@ pub struct Confidence {
     pub z: f64,
     /// The variance assumed of one outcome before there is evidence.
     pub variance: f64,
+    /// So many outcomes in a row without a surprise halve the variance that is assumed (0: it stays).
+    pub calm: f64,
+    /// Outcomes since the last surprise: one unlike the others of its RL rule and kind.
+    pub unsurprised: f64,
     /// Decision cycles an uncertain impasse may last.
     pub budget: u32,
     /// The error probability a chunk may carry.
@@ -271,6 +275,8 @@ impl Default for Confidence {
             margin: 0.1,
             z: 2.0,
             variance: 1.0,
+            calm: 30.0,
+            unsurprised: 0.0,
             budget: 500,
             max_error: 0.001,
             agree: 6,
@@ -327,6 +333,13 @@ impl Kernel {
         self.conf.impasse || self.conf.expect
     }
 
+    /// The variance assumed of outcomes. In a world without surprises a few outcomes tell enough; one surprise, and
+    /// it is what it was at first.
+    pub fn conf_prior(&self) -> f64 {
+        let c = &self.conf;
+        if c.calm > 0.0 { c.variance * c.calm / (c.calm + c.unsurprised) } else { c.variance }
+    }
+
     /// Evidence is tracked.
     #[inline]
     pub fn conf_on(&self) -> bool {
@@ -345,7 +358,7 @@ impl Kernel {
 
     /// The rule's evidence has changed (or, with `gone`, no longer counts).
     pub fn conf_note_bias(&mut self, prod: u32, gone: bool) {
-        let (prior, m) = (self.conf.variance, self.conf.margin.max(1e-3));
+        let (prior, m) = (self.conf_prior(), self.conf.margin.max(1e-3));
         let apart = if gone || !self.conf.judge { None } else { self.outcomes_apart(prod, prior) };
         if gone {
             self.prods[prod as usize].rl.outcomes = None;
@@ -378,12 +391,12 @@ impl Kernel {
 
     /// The rule's value by both kinds of evidence.
     pub fn conf_combined(&self, prod: u32) -> f64 {
-        self.prods[prod as usize].rl.conf.value(self.conf.variance, self.conf_bias2())
+        self.prods[prod as usize].rl.conf.value(self.conf_prior(), self.conf_bias2())
     }
 
     /// The squared standard error of the rule's value, and the part simulation cannot remove.
     pub fn conf_se2(&self, prod: u32) -> (f64, f64) {
-        let e = self.prods[prod as usize].rl.conf.se2(self.conf.variance, self.conf_bias2());
+        let e = self.prods[prod as usize].rl.conf.se2(self.conf_prior(), self.conf_bias2());
         if self.silent_rule(prod) { (e.0, e.0) } else { e }
     }
 
@@ -443,7 +456,7 @@ impl Kernel {
         if self.conf.plain || c.n() == 0.0 {
             return None;
         }
-        let w = c.share(self.conf.variance, self.conf_bias2());
+        let w = c.share(self.conf_prior(), self.conf_bias2());
         let carried = w * c.real.carried + (1.0 - w) * c.sim.carried;
         let mut v = vec![("count", c.n()), ("variance", c.var()), ("weight", c.w2()), ("inherited error", carried), ("simulated count", c.sim.n), ("simulated value", c.sim.q), ("real value", c.real.q)];
         // (the last ones only when they are not what they would be taken to be)

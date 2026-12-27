@@ -94,6 +94,7 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence margin <x>` | 0.1 | differences this small do not matter |
 | `decide confidence z <x>` | 2 | half-width of the interval, in standard errors |
 | `decide confidence variance <x>` | 1 | variance assumed before there is evidence |
+| `decide confidence calm <n>` | 30 | so many outcomes in a row without a surprise halve that variance; a surprise brings it back. 0: it stays |
 | `decide confidence budget <n>` | 500 | decision cycles one impasse may last |
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
 | `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
@@ -619,6 +620,38 @@ The frogs tasks, 4 seeds, 20 episodes; standard error in brackets.
   number of goals in all but three, which are better. Knight swapping was not run again. (`tools/confidence/results/sums-2026-12-25.txt`)
 - What is left in the frogs tasks: a move takes all the blocks of a pile, and an element names each block of a pile of two or more by its own name, as it
   cannot say "everything on argument1". (Seen in how elements are named; not measured.)
+
+### Where the decisions went, and fewer of them
+
+John Laird, 2026-12-26: "yes" to finding where the decisions go. Counted by operator in 12 of the 41 tasks (trace level 1, 1 seed): 1 to 6% of the decisions
+are the agent's own moves. The rest is in uncertain impasses, and most of these ended at their limit of 500 decisions, undecided. Sorting thought for 500
+decisions about the same choice in each of its last 11 episodes. The reason: an outcome was taken to have a variance of 1 until there was evidence, for each RL
+rule alone, so each of them needed about 30 simulations. Yet in these tasks an operator does the same thing every time.
+
+**Now the agent notes how long nothing has surprised it** (`decide confidence calm`). A surprise is an outcome unlike the earlier ones of the same RL rule and kind,
+by present values. After 30 outcomes without one the assumed variance is half of what it was, after 270 a tenth. One surprise, and it is back at the start.
+It is one count for the agent: nothing in working memory, no decisions, nothing for a task to say.
+
+40 of the 41 tasks (not knight swapping), 4 seeds, 20 episodes (`tools/confidence/results/calm-2026-12-26.txt`):
+
+| Learned model | before | now |
+|---|---|---|
+| goals reached | 74% | 75% (mean change +1.5, standard error 1.7) |
+| actions for each goal | 1 | 0.87 times (within chance) |
+| decisions for each episode | 1 | 0.56 times (median and geometric mean) |
+| decisions against RL alone (median) | 29 times | 22 times |
+
+With a right model: decisions 0.46 times, goals the same (84%), 10 times RL alone (was 23).
+
+- **Better**: jealous husbands 12% to 48% (difference 36, standard error 20), jealous wives 5% to 51% (10). Before, the time limit cut most of these runs.
+- **Worse**: sudoku 72% to 56% (6), peg solitaire 74% to 62% (4). The likely reason is that the agent settles too early there; not traced.
+- **No fewer decisions**: n-queens, n-kings, n-rooks, mahjong, king and stacking frogs. Nearly every episode is a new situation there, or the learned model is
+  corrected often, which is a surprise.
+- **Where chance matters nothing is lost**: dice regret 0.0046 (0.0006), before 0.0057 (0.0008), 30 seeds; blackjack 0.0059 and 0.0071 (5 seeds); chains the same;
+  `life` with 67 thousand decisions for 71 and the same regret.
+
+Tried and left out: a limit of 100 or 200 decisions (100 loses goals), `z 1` or `variance 0.1` (settings for one kind of world), waiting before thinking about
+the same choice again (little gain), and a variance pooled over all operators (as good here, but dice regret doubled).
 
 ## Limits
 
