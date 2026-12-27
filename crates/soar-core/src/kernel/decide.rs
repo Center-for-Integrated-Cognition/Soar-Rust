@@ -570,6 +570,7 @@ impl Kernel {
                         match self.conf_decide(s, candidates) {
                             Some(c) => forced = c,
                             None => {
+                                self.conf.worse.clear();
                                 self.osk_exit(add, s, NIL, true);
                                 return (UNCERTAIN_IMPASSE, candidates);
                             }
@@ -686,6 +687,9 @@ impl Kernel {
         } else {
             cl.iter().enumerate().map(|(i, c)| (SSym::int(i as i128), self.candidate_value(s, *c))).collect()
         };
+        // (`conf_decide`: what is known to be worse is not explored)
+        let worse = std::mem::take(&mut self.conf.worse);
+        let open: Vec<(SSym, f64)> = cv.iter().zip(&cl).filter(|x| !worse.contains(x.1)).map(|x| x.0.clone()).collect();
         let policy = self.rl.p.learning_policy;
         let (mut top_value, mut top_rl) = (cv[0].1, rl && self.prefs.get(cl[0]).rl_contribution);
         if rl && policy & super::rl::OFF_POLICY != 0 {
@@ -716,9 +720,9 @@ impl Kernel {
             let x = match k.explore.policy {
                 Policy::First => return 0,
                 Policy::Last => return cl.len() - 1,
-                Policy::Softmax => crate::explore::pick_softmax(&cv, r),
-                Policy::EpsilonGreedy => crate::explore::pick_epsilon_greedy(k.explore.epsilon.value, &cv, r),
-                Policy::Boltzmann => crate::explore::pick_boltzmann(k.explore.temperature.value, &cv, r),
+                Policy::Softmax => crate::explore::pick_softmax(&open, r),
+                Policy::EpsilonGreedy => crate::explore::pick_epsilon_greedy(k.explore.epsilon.value, &open, r),
+                Policy::Boltzmann => crate::explore::pick_boltzmann(k.explore.temperature.value, &open, r),
             };
             match x {
                 SSym::Int(i) => i.get() as usize,

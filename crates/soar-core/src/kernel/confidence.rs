@@ -257,6 +257,8 @@ pub struct Confidence {
     pub note: Option<super::pick::Pick>,
     /// The operators found equivalent to the best one, with it.
     eq: Vec<u32>,
+    /// The operators found worse than the best one: with the impasse on they are not explored.
+    pub worse: Vec<u32>,
     pub picks: super::pick::Picks,
     /// Uncertain selections the current backtrace reached.
     pub seen: super::fx::FxMap<u64, f64>,
@@ -299,6 +301,7 @@ impl Default for Confidence {
             equal: false,
             note: None,
             eq: vec![],
+            worse: vec![],
             picks: Default::default(),
             seen: Default::default(),
             stats: [0; 5],
@@ -529,6 +532,8 @@ impl Kernel {
         let top = v.iter().copied().reduce(|a, b| if b.1 > a.1 { b } else { a }).unwrap();
         self.conf.eq.clear();
         self.conf.eq.push(top.0);
+        let z = self.conf.z;
+        self.conf.worse = v.iter().filter(|x| top.1 - x.1 > z * (top.2 .0 + x.2 .0).sqrt()).map(|x| x.0).collect();
         let (mut err, mut equal, mut open) = (0.0, false, false);
         self.conf.stuck = true;
         for x in v.iter().filter(|x| x.0 != top.0) {
@@ -657,6 +662,9 @@ impl Kernel {
                 Standing::Unresolved if self.conf.stuck => 4,
                 Standing::Unresolved => 3,
             }] += 1;
+        }
+        if !self.conf.impasse {
+            self.conf.worse.clear();
         }
         match st {
             Standing::Better(c, e) => {
