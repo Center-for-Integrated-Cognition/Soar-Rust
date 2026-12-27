@@ -352,10 +352,10 @@ too, and its chunks already test what it depends on.
 | of one operator | both | 0.017 | 64 |
 
 **Operators that simulation says nothing about** (`kernel/silent.rs`; John agreed 2026-12-24). An operator is
-silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: it had nothing left
-to do, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
+silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: its time was up
+and no other candidate got any either, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
 is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
-arises only where the rest of the error can still be reduced. It is tried again after 8, 16, 32, ... decisions of the agent, in
+arises only where the rest of the error can still be reduced. It is tried again after 1, 2, 4, ... decisions of the agent, in
 this situation or others (since 2026-12-25; before, only those in the same situation counted), because a
 model may cover some situations only, or be learned later. Before this, a model of one operator took 427
 decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
@@ -579,7 +579,7 @@ situation, and a cut after 200 actions. 20 episodes, 4 seeds, at most 90 seconds
 - `^share-relation`: relations that never change are read, and named from: `step-1 of argument2`.
 - Names for things further away: `on to step-1 of argument2` (the peg that is jumped over), `the available clear`, `the opposite`; and values: `number of argument2`.
   In the first trial (1 seed) the learned model reached 20% of the goals in sudoku, 15% in peg solitaire and 40% in the knight's tour; now it is 72%, 74% and 98%.
-- An operator that thinking could not help with is tried again after 8, 16, 32, ... decisions anywhere. Counting those in the same situation only, the start of
+- An operator that thinking could not help with is tried again after 1, 2, 4, ... decisions anywhere. Counting those in the same situation only, the start of
   an episode was tried again after 8 episodes. Sokoban went from 0% to 95% in a trial with 1 seed, and is at 76% over 4.
 - -1 for a losing state. With 0 the agent has no reason to avoid it.
 
@@ -679,6 +679,35 @@ model, episodes 11 to 20): 75 of 480 episodes were lost, and in 68 of them the a
 - With a right model 31 of the 40 tasks now reach 99% or more.
 - Dice, chains, coin tosses and blackjack regret are the same as before, `life` within chance.
 - What it gives up: a move wrongly taken to be worse is not tried again by chance. That was already so when one operator was better than all others.
+
+### Learning from the last move too
+
+The largest gaps between the learned and a right model were in survo (30% of goals, 96% with a right model) and traveling salesman (51%). Causes:
+
+1. **`init-soar` empties an episodic memory without a file**, as in Soar 9.6.6 (where `append on` is only for files). The last move of a game was therefore never
+   learned from, and in survo that is often the only move. New, in Soar-Rust only: `epmem --set append memory` keeps the episodes over `init-soar`.
+   `on` and `off` are as in 9.6.6. `library/all.soar` sets it.
+2. **An operator that thinking had brought nothing on was tried again only after 8, 16, 32, ... decisions**: many games, when a game is lost after one move. Now after
+   1, 2, 4, ... And an operator that an impasse had no time to reach no longer counts as one.
+3. **With all episodes kept, an impasse could be spent reading hundreds of them** (five-disk Hanoi fell from 53 to 33%). `models.soar` now reads at most the newest 20 each time.
+
+40 tasks as above (`tools/confidence/results/kept-2026-12-27.txt`; averages of the 40, RL alone 48%):
+
+| | before | now |
+|---|---|---|
+| goals, learned model | 83% | 88% (+5.2, standard error 1.8) |
+| goals, right model | 93% | 93% (+0.2, 0.2) |
+| actions for each goal, learned model | 1 | 0.91 times (0.04) |
+| decisions for each episode, learned model | 1 | 1.12 times |
+
+- **Better**: traveling salesman 51 to 94%, survo 30 to 66%, shuffle 72 to 95%, five-disk Hanoi 56 to 78% (standard error 22), suko 68 to 89%, sokoban 65 to 85% (17), peg solitaire 74 to 92%.
+- **Worse**: lazy frogs 91 to 74% (25) and stacking frogs 99 to 81% (12). Many of these runs were cut by the limit of 90 s while other programs ran; repeated
+  without them, they reach 97 and 96%, still cut after 11 to 15 of the 20 episodes. So the frogs and n-knights take more time than before.
+- **More decisions for nothing**: n-queens, n-kings and n-rooks take 2.5 to 3 times as many, and were at 100% already.
+- **Still at 0 to 2%**: family crossing and missionaries.
+- Dice, `life`, blackjack and chains are as before. With a model of one operator of two, 5.1 decisions per trial for 4.3; with none, 11 uncertain impasses for 8 (`both.py`).
+  The maze of `recall.py` takes a fifth to a half more decisions with a model that is missing or learned.
+- An outcome of chance can still be compiled when it comes up the same several times in a row (1 of 10 seeds in a coin toss with 3 confirmations).
 
 ## Limits
 

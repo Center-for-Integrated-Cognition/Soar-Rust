@@ -9,7 +9,7 @@
 //! The same holds further on in a simulation, where an operator comes up that nothing applies: what
 //! the values before it inherit from its error cannot be reduced by thinking either.
 //!
-//! This is kept by RL rule, and tried again after the agent has made 8, 16, 32, ... decisions, in this situation
+//! This is kept by RL rule, and tried again after the agent has made 1, 2, 4, ... decisions, in this situation
 //! or others, since a model may cover some situations and not others, or be learned later from what was done elsewhere.
 
 use super::core::*;
@@ -21,7 +21,7 @@ use super::sym::Sym;
 /// simulate is missed once in about 1,000 times.
 const CHANCES: f64 = 7.0;
 /// The first number of decisions before it is tried again.
-const FIRST: u64 = 8;
+const FIRST: u64 = 1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Silent {
@@ -81,7 +81,7 @@ impl Kernel {
     }
 
     /// Has the substate brought nothing on this candidate, although it had its chance?
-    /// (`over`: it has nothing left to do.)
+    /// (`over`: its time is up. Then nothing came of any candidate, or this one was only not reached.)
     fn silent_now(&self, s: u32, op: Sym, over: bool) -> bool {
         let begun = &self.conf.silent.begun;
         let gain = |x: &(Sym, f64, usize)| {
@@ -90,7 +90,7 @@ impl Kernel {
             (n - x.1).max(0.0) + k.saturating_sub(x.2) as f64
         };
         match begun.iter().find(|x| x.0 == op) {
-            Some(x) if gain(x) == 0.0 => over || begun.iter().map(gain).sum::<f64>() >= CHANCES * begun.len() as f64,
+            Some(x) if gain(x) == 0.0 => (over && begun.iter().all(|x| gain(x) == 0.0)) || begun.iter().map(gain).sum::<f64>() >= CHANCES * begun.len() as f64,
             _ => false,
         }
     }
@@ -121,11 +121,11 @@ impl Kernel {
         mark.dedup();
         let now = self.conf.silent.clock;
         for p in mark {
-            let m = self.conf.silent.rules.entry(p).or_insert((0, FIRST / 2));
+            let m = self.conf.silent.rules.entry(p).or_insert((0, FIRST));
             // (one that is still waiting was not what was tried)
             if m.0 <= now {
-                m.1 = m.1.saturating_mul(2);
                 m.0 = now + m.1;
+                m.1 = m.1.saturating_mul(2);
             }
         }
     }

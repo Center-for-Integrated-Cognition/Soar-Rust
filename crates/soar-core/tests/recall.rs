@@ -91,7 +91,8 @@ fn confirmed_elements_become_rules() {
 #[test]
 fn chance_is_not_compiled() {
     // from `a`, left leads to `b` or `c` by chance
-    let mut more = ELEMENTS.to_vec();
+    // (with the 3 confirmations of the library: after 1, the first toss would be compiled)
+    let mut more = vec!["source DIR/library/elements.soar", "chunk only"];
     more.push("decide confidence margin 0.01");
     more.push("excise w*left");
     // (the coin is on a structure, which is not compared)
@@ -112,7 +113,7 @@ fn places(more: &[&str]) -> Vec<String> {
     let a = Agent::new();
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let mut task = vec![
-        "decide srand 3".to_string(),
+        "decide srand 6".to_string(),
         "rl --set learning on".into(),
         "rl --set decay-mode exp".into(),
         "rl --set temporal-extension off".into(),

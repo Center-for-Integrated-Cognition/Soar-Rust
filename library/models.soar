@@ -15,7 +15,7 @@
 # or taken away (`block-count of argument1` added).
 #
 #   - Everything happens in the impasse of recall.soar, when a prediction is needed. The agent makes no decision for it otherwise.
-#   - The first time an operator comes up in an uncertain impasse, its episodes since the last time are looked at once.
+#   - The first time an operator comes up in an uncertain impasse, its episodes since the last time (at most the newest 20) are looked at once.
 #     Same effects as an element: the element keeps the conditions that both have. Otherwise: a new element, with
 #     all of the situation as its conditions. (Nor are two joined if what is left is also so in an element with other effects.)
 #   - The most specific element whose conditions hold predicts. If none holds, one whose effects are possible here does.
@@ -476,7 +476,7 @@ sp {models*elaborate*no-model
 
 # --- 3. the episodes since the last time, the newest first
 sp {models*propose*ask
-    (state <s> ^name recall ^<< model no-model >> <m> -^model-current -^own -^asked)
+    (state <s> ^name recall ^<< model no-model >> <m> -^model-current -^own -^asked -^nothing-found)
 -->
     (<s> ^operator <o> + >)
     (<o> ^name model-ask)}
@@ -696,6 +696,22 @@ sp {models*apply*clear
 -->
     (<s> ^asked <q> - ^before <r> - ^was <v> - ^episode <n> - ^learned <e> - ^settled <e> - ^last <n>)
     (<c> ^next <x> - ^changes update -)}
+
+# (the newest 20 are enough for one time: thinking has a limit, and there can be hundreds)
+sp {models*apply*clear*count*first
+    (state <s> ^operator.name model-learn ^settled -^read)
+-->
+    (<s> ^read 1)}
+
+sp {models*apply*clear*count
+    (state <s> ^operator.name model-learn ^settled ^asked ^read <n>)
+-->
+    (<s> ^read <n> - ^read (+ <n> 1))}
+
+sp {models*elaborate*read-enough
+    (state <s> ^name recall ^read >= 20 -^asked)
+-->
+    (<s> ^nothing-found enough)}
 
 sp {models*apply*clear*last
     (state <s> ^operator.name model-learn ^settled ^last <n>)

@@ -19,6 +19,9 @@ pub struct EpParams {
     pub retrieval_on: bool,
     pub database_file: bool,
     pub append: bool,
+    /// `append memory` (not in Soar 9.6.6, which ignores `append on` without a file): init-soar
+    /// keeps the episodes of a memory database.
+    pub append_memory: bool,
     pub path: String,
     pub lazy_commit: bool,
     pub phase_output: bool,
@@ -45,6 +48,7 @@ impl Default for EpParams {
             retrieval_on: false,
             database_file: false,
             append: false,
+            append_memory: false,
             path: String::new(),
             lazy_commit: true,
             phase_output: true,
@@ -108,6 +112,8 @@ pub struct Ep {
     pub st: EpStats,
     /// The store while connected.
     pub db: Option<EpDB>,
+    /// A memory database between init-soar and the next connection (`append memory`).
+    pub kept: Option<EpDB>,
     /// Identifiers with a node (`id->epmem_id`).
     pub known: FxMap<Sym, u64>,
     /// Encoded elements and their edges (`w->epmem_id`; index into wcs or wis).
@@ -261,6 +267,9 @@ impl Kernel {
             return;
         }
         let file = self.ep_file();
+        if file.is_some() {
+            self.ep.kept = None;
+        }
         let mut reopened = false;
         let db = match &file {
             Some(f) if self.ep.p.append => match std::fs::read_to_string(f).ok().and_then(|t| EpDB::from_text(&t)) {
@@ -270,6 +279,10 @@ impl Kernel {
                 }
                 None => EpDB::default(),
             },
+            None if self.ep.kept.is_some() => {
+                reopened = true;
+                reopen(self.ep.kept.take().unwrap())
+            }
             _ => EpDB::default(),
         };
         self.ep.db = Some(db);
@@ -333,6 +346,9 @@ impl Kernel {
                 self.ep_print("Note: Episodic memory can currently only append to an an on-disk database.  Ignoring append = on.\n".into());
             }
             self.ep_print("Episodic memory re-initializing.\n".into());
+            if self.ep.p.append_memory && !self.ep.p.database_file {
+                self.ep.kept = self.ep.db.replace(EpDB::default());
+            }
             self.ep_close();
         }
     }

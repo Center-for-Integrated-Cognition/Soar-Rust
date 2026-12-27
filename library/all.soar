@@ -20,6 +20,9 @@ decide confidence impasse on
 chunk only
 chunk allow-uncertain-operators confident
 
+# (init-soar starts a new episode of the task, not a new life)
+epmem --set append memory
+
 # (what the agent works out itself is not part of what happened)
 epmem --set exclusions done
 epmem --set exclusions reward
