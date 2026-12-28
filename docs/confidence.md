@@ -104,6 +104,7 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence records on\|off` | on | values from the one-step records; off: RL's usual update |
 | `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
 | `decide confidence spread on\|off` | on | an imagined walk takes the least tried of the operators that are equally good so far; off: any of them |
+| `decide confidence forget on\|off\|<count>` | on (4096) | forget RL rules made by templates that were never updated, when there are so many of them; off: keep them all |
 | `decide confidence results auto\|whole\|start` | auto | what a numeric result says of its operator's value: `whole`, evidence for all of it; `start`, where it starts; `auto`, whole with a discount rate of 0 |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
@@ -862,6 +863,31 @@ eight puzzle: spreading needs the short walks of the last section. With them the
 - **KenKen 4x4 from English** has 82% to 78% of goals over 7 problems, some up and some down (78% before the walk limit).
 - **Where chance matters nothing changes**: dice regret 0.0050 and 0.0049 (60 seeds, standard error 0.0004), blackjack 0.0066 and 0.0078 (4 seeds, 0.001), chains the same.
 - Knight's tour (8x8) and KenKen 6x6 are as they were.
+
+### Forgetting rules that say nothing
+
+John Laird, 2026-12-28: "yes" to forgetting the RL rules that were never updated. A template makes a rule for each operator proposed in each situation, also in imagined ones. On the family's fifteen
+puzzle 84% of the rules after 40,000 decisions were never updated, as their operator was never tried. Now such a rule is taken out when it no longer matches (`decide confidence forget on`, the default,
+only with the uncertain impasse on; kernel/forget.rs). A rule that was updated even once stays. If the situation comes back, the template makes the rule again, with its old name and starting value.
+
+- **What stays**: the rule's number, its name and its starting value. The one-step records of other rules name what there was to choose from next by these numbers, also operators that were never
+  tried. Without them the value of a next situation would change (one operator tried at -1 and one untried at 0: the best is 0).
+- **When**: once 4,096 such rules have gathered, and at least a quarter of all rules. Forgetting them sooner (256) saved little more memory, and in n-knights nearly half were soon made again.
+- **What the agent does**: the same decisions, up to the order in which numeric preferences are added. A rule made again fires one wave later, which can change the last digit of a sum (0.1853020188851844
+  for 0.18530201888518436). Among operators that are otherwise equal this decides, and from there the random choices differ.
+
+The family's fifteen puzzle, walks of at most 15 moves, one run each way, side by side (`results/forget-2026-12-28.txt`):
+
+| 20 games, 97,000 decisions | all rules kept | forgetting |
+|---|---|---|
+| games won | 19 | 19, with the same decisions |
+| memory | 1,372 MB | 513 MB |
+| time | 181 s | 160 s |
+
+- **40 tasks**, 4 seeds, 20 episodes: goals 93.4% and 93.5% with a right model, 87.5% and 87.4% with a learned one, decisions 1.00 times; 298 of 320 runs are the same decision for decision. In small
+  tasks nothing is forgotten, as they never have so many rules.
+- **Not solved**: with the usual walks, or half of them at most 15 moves, the fifteen puzzle still loses its first game and does not finish the second in 9 minutes. It no longer runs out of memory
+  (0.9 GB). Memory still grows with the situations visited, at about 0.4 times the rate: the rules that were updated, mostly once and to a value of 0, are what is left.
 
 ## Limits
 

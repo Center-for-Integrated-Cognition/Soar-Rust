@@ -1,0 +1,119 @@
+RL rules kept (PR 32) and forgotten (now). 40 tasks: 4 seeds, 20 episodes, 90 s a run
+right:   same 150 differ 10 ['sorting', 'kakuro', 'n-queens', 'n-knights', 'survo', 'suko', 'sujiko']
+learned: same 148 differ 12 ['suko', 'n-rooks', 'n-queens', 'sorting', 'n-kings', 'sujiko', 'n-knights']
+40 right 40 goals 93.4 -> 93.5, change +0.1 (se 0.0) moves/goal 1.00x (se 0%) dec 1.00x (se 0%)
+40 learned 40 goals 87.5 -> 87.4, change -0.1 (se 0.1) moves/goal 1.00x (se 0%) dec 1.00x (se 0%)
+
+each line: episodes, goals, moves for each goal, decisions for each episode; kept | forgotten
+right model
+4-corner-knights           |  80 100%    4.0    110 |  80 100%    4.0    110
+8-men-on-a-raft            |  80 100%   24.0    221 |  80 100%   24.0    221
+blocks-world               |  80 100%    5.0     69 |  80 100%    5.0     69
+eight-puzzle               |  80 100%    3.0     36 |  80 100%    3.0     36
+family-crossing            |  80   5% 3924.5    224 |  80   5% 3924.5    224
+fifteen-puzzle             |  80 100%    1.0     21 |  80 100%    1.0     21
+five-puzzle                |  80 100%    3.0     25 |  80 100%    3.0     25
+four-map-coloring          |  80 100%    3.0    142 |  80 100%    3.0    142
+fox-goose-bean             |  80 100%    7.0     46 |  80 100%    7.0     46
+frogs-and-toads            |  80 100%    8.0     37 |  80 100%    8.0     37
+golf-solitaire             |  80 100%    9.0     46 |  80 100%    9.0     46
+jealous-husbands           |  80  98%   20.1    360 |  80  98%   20.1    360
+jealous-wives              |  80  99%   14.9    409 |  80  99%   14.9    409
+kakuro                     |  80  92%    4.2    965 |  80  92%    4.2    969
+killer-sudoku              |  80 100%    4.0    265 |  80 100%    4.0    265
+king-stacking-frogs        |  80 100%    3.0    186 |  80 100%    3.0    186
+knights-tour               |  80 100%   11.0     47 |  80 100%   11.0     47
+lazy-stacking-frogs        |  80  99%    5.6    116 |  80  99%    5.6    116
+mahjong                    |  80 100%    4.0     85 |  80 100%    4.0     85
+missionaries-and-cannibals |  80   0%    0.0    261 |  80   0%    0.0    261
+n-kings                    |  80 100%    4.0   1070 |  80 100%    4.0   1070
+n-knights                  |  80  98%    8.2   3255 |  80  99%    8.1   3331
+n-queens                   |  80  96%    4.1    978 |  80  96%    4.1    976
+n-rooks                    |  80 100%    4.0    948 |  80 100%    4.0    948
+peg-solitaire              |  80 100%    8.0    111 |  80 100%    8.0    111
+pushing-maze               |  80 100%    4.0     39 |  80 100%    4.0     39
+shuffle                    |  80 100%    3.0    234 |  80 100%    3.0    234
+simple-maze                |  80 100%    3.0     23 |  80 100%    3.0     23
+sokoban                    |  80  99%   10.6    311 |  80  99%   10.6    311
+sorting                    |  80 100%    4.6    297 |  80 100%    4.6    296
+stacking-frogs             |  80 100%    3.0    154 |  80 100%    3.0    154
+sudoku                     |  80 100%    4.0    265 |  80 100%    4.0    265
+sujiko                     |  80  96%    4.0   1090 |  80  96%    4.0   1109
+suko                       |  80  85%    4.5   1161 |  80  86%    4.4   1111
+survo                      |  80  76%    4.6    990 |  80  76%    4.6    971
+tower-of-hanoi             |  80 100%    7.0     55 |  80 100%    7.0     55
+tower-of-hanoi-4           |  80 100%   16.9    178 |  80 100%   16.9    178
+tower-of-hanoi-5           |  80  94%   60.4    810 |  80  94%   60.4    810
+traveling-salesman         |  80 100%   11.0    136 |  80 100%   11.0    136
+tri-peaks-solitaire        |  80 100%    9.0     68 |  80 100%    9.0     68
+{'g40': 93.4, 'kright': 93.5}
+learned model
+4-corner-knights           |  80 100%    4.2    193 |  80 100%    4.2    193
+8-men-on-a-raft            |  80  96%   24.1    271 |  80  96%   24.1    271
+blocks-world               |  80 100%    4.6    116 |  80 100%    4.6    116
+eight-puzzle               |  80 100%    3.1     66 |  80 100%    3.1     66
+family-crossing            |  80  10% 1900.0    267 |  80  10% 1900.0    267
+fifteen-puzzle             |  80 100%    1.1     57 |  80 100%    1.1     57
+five-puzzle                |  80 100%    3.0     47 |  80 100%    3.0     47
+four-map-coloring          |  80  95%    3.1    175 |  80  95%    3.1    175
+fox-goose-bean             |  80  89%    7.2     77 |  80  89%    7.2     77
+frogs-and-toads            |  80 100%    8.0     46 |  80 100%    8.0     46
+golf-solitaire             |  80  94%    9.1     88 |  80  94%    9.1     88
+jealous-husbands           |  80  88%   14.9   1067 |  80  88%   14.9   1067
+jealous-wives              |  80  92%   14.7   1030 |  80  92%   14.7   1030
+kakuro                     |  80  82%    4.5   1243 |  77  82%    4.5   1242
+killer-sudoku              |  80  95%    4.1    286 |  80  95%    4.1    286
+king-stacking-frogs        |  44  62%   15.2    862 |  44  62%   15.2    862
+knights-tour               |  80  98%   11.2    126 |  80  98%   11.2    126
+lazy-stacking-frogs        |  40  62%   35.2    305 |  40  62%   35.2    305
+mahjong                    |  80  96%    4.1    551 |  80  96%    4.1    551
+missionaries-and-cannibals |  80   0%    0.0    441 |  80   0%    0.0    441
+n-kings                    |  80  99%    4.0   1769 |  75  99%    4.0   1793
+n-knights                  |  35  88%    8.7   3429 |  43  88%    8.6   3487
+n-queens                   |  80 100%    4.0   1479 |  74 100%    4.0   1496
+n-rooks                    |  80 100%    4.0   1788 |  80 100%    4.0   1751
+peg-solitaire              |  80  90%    8.8    238 |  80  90%    8.8    238
+pushing-maze               |  80  99%    7.0    320 |  80  99%    7.0    320
+shuffle                    |  80  95%    3.1    295 |  80  95%    3.1    295
+simple-maze                |  80 100%    3.0     48 |  80 100%    3.0     48
+sokoban                    |  80  88%   38.7   1475 |  80  88%   38.7   1475
+sorting                    |  80 100%    4.8    445 |  80 100%    4.4    411
+stacking-frogs             |  32  80%   24.2   1044 |  32  80%   24.2   1044
+sudoku                     |  80  95%    4.1    302 |  80  95%    4.1    302
+sujiko                     |  80  96%    4.0   1553 |  80  96%    4.0   1568
+suko                       |  80  89%    4.3   1328 |  80  91%    4.2   1345
+survo                      |  80  64%    5.1   1237 |  74  59%    5.2   1242
+tower-of-hanoi             |  80 100%    7.0    106 |  80 100%    7.0    106
+tower-of-hanoi-4           |  80 100%   19.0    264 |  80 100%   19.0    264
+tower-of-hanoi-5           |  80  79%  104.3    943 |  80  79%  104.3    943
+traveling-salesman         |  80  95%   11.6    370 |  80  95%   11.6    370
+tri-peaks-solitaire        |  80  85%    9.6    595 |  80  85%    9.6    595
+{'a40g': 87.5, 'kall': 87.4}
+
+families' fifteen puzzle, walks of at most 15 moves, seed 1: worth, decisions, seconds since the start; forgotten | kept
+E 0 83869 132	E 0 83869 151
+E 1 4521 145	E 1 4521 166
+E 1 2731 152	E 1 2731 173
+E 1 767 153	E 1 767 175
+E 1 513 154	E 1 513 176
+E 1 513 156	E 1 513 177
+E 1 513 157	E 1 513 178
+E 1 513 158	E 1 513 179
+E 1 513 159	E 1 513 180
+E 1 381 159	E 1 381 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+E 1 12 159	E 1 12 181
+end 160	end 181
+memory of the same runs: 513 MB | 1372 MB
+others with forgetting, stopped after 557 s: usual walks 885 MB, half of the walks at most 15 moves 881 MB; first game lost, second not finished
+
+memory by the least number of rules before forgetting (and the part of all rules), 20,000 decisions of it
+256 (1/8) 117 MB; 2048 (1/4) 136 MB; 4096 (1/2) 141 MB; never 328 MB
