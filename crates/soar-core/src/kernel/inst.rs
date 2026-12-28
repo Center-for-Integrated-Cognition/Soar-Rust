@@ -270,9 +270,10 @@ impl Kernel {
             None => 0,
         };
         let name = self.syms.str_of(sname, &p.name);
-        let pi = self.prods.len() as u32;
-        super::list::room(&mut self.prods);
-        self.prods.push(Prod {
+        // (a forgotten rule that is made again has its old place)
+        let again = self.tmpl_key.1.take();
+        let pi = again.unwrap_or(self.prods.len() as u32);
+        let new = Prod {
             name,
             sname,
             ty,
@@ -294,7 +295,14 @@ impl Kernel {
             rcs: Default::default(),
             learned: Default::default(),
             rl: Default::default(),
-        });
+        };
+        let mut before = None;
+        if again.is_some() {
+            before = Some(std::mem::replace(&mut self.prods[pi as usize], new));
+        } else {
+            super::list::room(&mut self.prods);
+            self.prods.push(new);
+        }
         let rcs: Vec<super::rete::RC> = conds.into_iter().map(|c| super::rete::into_rc(c.1)).collect();
         if !link {
             self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
@@ -313,7 +321,10 @@ impl Kernel {
                     _ => same_actions(&self.prods[q as usize].actions, &self.prods[pi as usize].actions),
                 };
                 if same {
-                    self.prods.pop();
+                    match before {
+                        Some(p) => self.prods[pi as usize] = p,
+                        None => drop(self.prods.pop()),
+                    }
                     return Err(q);
                 }
             }

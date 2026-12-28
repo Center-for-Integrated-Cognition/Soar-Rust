@@ -802,7 +802,6 @@ impl Kernel {
         true
     }
 
-    /// `excise_production` (with `excise_production_from_rete`).
     /// The live justifications, newest first (`all_productions_of_type[JUSTIFICATION]`).
     pub fn live_justifications(&self) -> Vec<String> {
         let mut v: Vec<&Prod> =
@@ -815,6 +814,7 @@ impl Kernel {
         let i = self.prods.iter().position(|p| p.ty == ProdType::Justification && !p.excised && p.p_node != NIL && p.name == name)?;
         Some(i as u32)
     }
+    /// `excise_production`.
     pub fn excise_production(&mut self, prod: u32) {
         if self.prods[prod as usize].excised {
             return;
@@ -827,6 +827,11 @@ impl Kernel {
             self.conf.silent.forget(prod);
             self.conf.exp.failed.retain(|&p| p != prod);
         }
+        self.excise_from_rete(prod);
+    }
+
+    /// `excise_production_from_rete`.
+    pub fn excise_from_rete(&mut self, prod: u32) {
         let pnode = self.prods[prod as usize].p_node;
         if pnode == NIL {
             return;

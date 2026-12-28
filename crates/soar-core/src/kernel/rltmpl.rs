@@ -139,6 +139,27 @@ fn rc_vars(rc: &RC, out: &mut std::collections::HashSet<String>) {
     }
 }
 
+/// A 128-bit hash (two of 64 bits, with different seeds).
+struct Key([std::hash::DefaultHasher; 2]);
+
+impl Key {
+    fn new(prod: u32) -> Key {
+        use std::hash::Hasher;
+        let mut h = [std::hash::DefaultHasher::new(), std::hash::DefaultHasher::new()];
+        h[0].write_u64(prod as u64);
+        h[1].write_u64(!(prod as u64));
+        Key(h)
+    }
+    fn push(&mut self, x: u64) {
+        use std::hash::Hasher;
+        self.0.iter_mut().for_each(|h| h.write_u64(x));
+    }
+    fn done(self) -> u128 {
+        use std::hash::Hasher;
+        (self.0[0].finish() as u128) << 64 | self.0[1].finish() as u128
+    }
+}
+
 impl Kernel {
     /// `rl_build_template_instantiation`: the new rule as source, or None (no numeric value, or
     /// a duplicate). The rule's name number is taken from the template counter.
@@ -160,7 +181,8 @@ impl Kernel {
         if self.tmpl_seen.get(&key).is_some_and(|&q| !self.prods[q as usize].excised) {
             return None;
         }
-        self.tmpl_key = key;
+        let again = self.forgotten(key);
+        self.tmpl_key = (key, again);
         let tname = self.prods[prod as usize].name.to_string();
         let rcs = self.prods[prod as usize].rcs.get().into_owned();
         let conds = self.insts.get(inst).conds.clone();
@@ -177,6 +199,9 @@ impl Kernel {
         }
         // the unique name (last, as it takes a search)
         let name = loop {
+            if let Some(q) = again {
+                break self.prods[q as usize].name.to_string();
+            }
             let id = self.rl.template_count;
             self.rl.template_count += 1;
             let n = format!("rl*{}*{}", tname, id);
@@ -232,7 +257,7 @@ impl Kernel {
         let rval = g.term(val_sym);
         drop(g);
         let STest::Var(rid) = rid else {
-            self.rl.template_count -= 1;
+            self.tmpl_uncount();
             return None;
         };
         let rval = match rval {
@@ -247,10 +272,10 @@ impl Kernel {
 
     /// What a template's new rule is made from: the template, and the positive conditions'
     /// symbols with each identifier replaced by its first place and what names its variable
-    /// (letter, goal, operator). Two matches with the same key make the same rule.
-    fn tmpl_match_key(&self, prod: u32, conds: &[ICond]) -> Vec<u64> {
-        let mut key = Vec::with_capacity(conds.len() * 3 + 1);
-        key.push(prod as u64);
+    /// (letter, goal, operator). Two matches with the same key make the same rule. The key is a 128-bit
+    /// hash of all this, as there may be a hundred symbols in it.
+    fn tmpl_match_key(&self, prod: u32, conds: &[ICond]) -> u128 {
+        let mut key = Key::new(prod);
         let mut seen: Vec<Sym> = vec![];
         for c in conds {
             if c.kind != 0 {
@@ -274,7 +299,7 @@ impl Kernel {
             }
             key.push((1 << 62) | c.acc as u64);
         }
-        key
+        key.done()
     }
 
     /// An RHS value's symbol in this match (no new identifiers).
@@ -288,30 +313,41 @@ impl Kernel {
 
     /// Add a template's new rule, ordered as a sourced rule is; false (and its number given
     /// back) when the Rete already holds the same rule.
+    /// The number of the rule being made was not needed, if it got a new one.
+    fn tmpl_uncount(&mut self) {
+        if self.tmpl_key.1.is_none() {
+            self.rl.template_count -= 1;
+        }
+    }
+
     pub fn rl_add_template_rule(&mut self, p: &Production) -> bool {
         let Some(ord) = self.tmpl_ord.take() else {
-            self.rl.template_count -= 1;
+            self.tmpl_uncount();
             return false;
         };
         let o = crate::agent::matchglue::place_goals(crate::cli::prodprint::OrdView { ord: &ord }.soar_net_order_kept(&mut self.ord_shapes, p));
         self.tmpl_ord = Some(ord);
-        let n = self.prods.len() as u32;
+        let (key, again) = self.tmpl_key;
+        let n = again.unwrap_or(self.prods.len() as u32);
         let i = self.add_production_dup_checked(p, o, ProdType::User);
         // (a justification's number is used again once it is gone, so none is kept)
-        let key = std::mem::take(&mut self.tmpl_key);
         let (Ok(q) | Err(q)) = i;
         if self.prods[q as usize].ty != ProdType::Justification {
             self.tmpl_seen.insert(key, q);
         }
         let Ok(i) = i else {
-            self.rl.template_count -= 1;
+            if again.is_none() {
+                self.rl.template_count -= 1;
+            }
             return false;
         };
         debug_assert_eq!(i, n);
+        self.conf.old.count.1 += again.is_some() as u64;
         // (the rule's starting value is the template's)
         let r = &mut self.prods[i as usize].rl;
         r.ecr = 0.0;
         r.gql = 0.0;
+        self.forget_note(i);
         self.tmpl_new.push(p.clone());
         true
     }
