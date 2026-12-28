@@ -829,7 +829,7 @@ Before and after, 4 seeds, 20 episodes, 90 s a run (`results/walks-2026-12-28.tx
 | families' own agents, the 13 with choices, right model | 62.9% to 64.3% (4.6) | 0.85 times (10%) | 0.98 times (13%) |
 
 - **Better**: the family's own eight puzzle (25% to 75% of goals), fifteen puzzle from English (75% to 100%), sokoban (8.1 actions for 13.2) and the pushing maze (4.1 for 6.7).
-- **Worse**: the eight puzzle written from English takes 4.5 times the decisions (320 to 1,452 for each episode, goals 100% to 99%); the 17 problems written from English that both
+- **Worse**: the eight puzzle written from English takes 4.5 times the decisions (320 to 1,452 for each episode, goals 100% to 99%), nearly all in one first game of 100,000; the 17 problems written from English that both
   finish change little together (goals 91% to 93%, decisions 1.08 times, standard error 9%).
 - **No gain with a learned model**, and a tenth more decisions. King frogs, lazy frogs and Hanoi with 5 discs looked worse with 4 seeds; 8 more seeds show no clear difference
   (-14, -2 and -12 points, standard errors 24, 15 and 17).
