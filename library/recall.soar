@@ -210,7 +210,8 @@ sp {recall*apply*predicted*last
     (<t> ^predicted <p> -)}
 
 # --- the length of a simulation, counted in the copy itself: at the limit it is given up. (The try counts,
-# but its last operator gets no outcome.)
+# but its last operator gets no outcome.) The rules that give up fire together with the count and not after it: an operator that
+# changes the world at once is gone by then.
 sp {recall*apply*count*first
     (state <t> ^imagined yes ^operator <o> -^moves)
     (<o> ^name { <> copy <> finish })
@@ -224,8 +225,9 @@ sp {recall*apply*count
     (<t> ^moves <k> - ^moves (+ <k> 1) ^counted <p> - ^counted <o>)}
 
 sp {recall*apply*give-up
-    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <o> ^superstate <p>)
-    (<p> ^walk-limit < <k> ^tries <c>)
+    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <> <o> ^superstate <p>)
+    (<o> ^name { <> copy <> finish })
+    (<p> ^walk-limit <= <k> ^tries <c>)
     (<c> ^n <n>)
    -(<t> ^given-up yes)
 -->
@@ -233,8 +235,9 @@ sp {recall*apply*give-up
     (<c> ^n <n> - ^n (+ <n> 1))}
 
 sp {recall*apply*give-up*first
-    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <o> ^superstate <p>)
-    (<p> ^walk-limit < <k> ^tries <c>)
+    (state <t> ^imagined yes ^operator <o> ^moves <k> ^counted <> <o> ^superstate <p>)
+    (<o> ^name { <> copy <> finish })
+    (<p> ^walk-limit <= <k> ^tries <c>)
    -(<c> ^n)
 -->
     (<t> ^given-up yes)

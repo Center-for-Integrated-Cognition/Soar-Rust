@@ -5,7 +5,7 @@ Usage: ROSIE=.../Tasks/From-English/rosie-teaching SOAR_RUST=target/release/soar
        tools/confidence/tasks.py TASKS AGENTS [SEEDS] [EPISODES]
 
 TASKS: folders such as block-puzzles/sorting, with commas, or all. AGENTS: rl, all (library/all.soar, no model given),
-right (the same, with the task's own rules as the model). Env: MOVES (a try ends without reward after so many, 200),
+right (the same, with the task's own rules as the model). Env: WALK (the longest imagined walk; else 50 at half of the decisions), MOVES (a try ends without reward after so many, 200),
 LIMIT (seconds for a run, 300; what it has done by then counts), JOBS, OUT (a folder for the raw output).
 
 The rules of a task are used as they are (but for `{ <m> 0 }` in the frogs tasks, of which Soar
@@ -120,6 +120,8 @@ sp {{shim*end*cut*halt (state <s> ^superstate nil ^operator.name episode-cut -^d
 """]
     # (an end that has come ends the imagined state too: no operator of the task there)
     out.append(f"sp {{shim*end*imagined {s} ^imagined yes ^done yes ^operator <o> +) (<o> ^action-handle) --> (<s> ^operator <o> -)}}")
+    if "WALK" in os.environ and agent != "rl":
+        out.append(f"excise recall*elaborate*limit\nexcise models*elaborate*limit\nsp {{shim*limit (state <s> ^impasse uncertain) --> (<s> ^walk-limit {os.environ['WALK']})}}")
     if agent == "right":
         out.append(f"sp {{shim*model {s} ^imagined yes) --> (<s> ^internal-actions true)}}")
     slots = situation(text)

@@ -114,13 +114,14 @@ impl Kernel {
     pub fn note_outcome(&mut self, prod: u32, real: bool, reward: f64, next: &[(f64, Vec<u32>)], g: f64) {
         let mut o = self.prods[prod as usize].rl.outcomes.take().unwrap_or_else(|| self.outcomes_of_evidence(prod));
         let k = self.sums(&o.0[real as usize]);
-        if k.0 > 0.0 {
-            let d = reward + g * self.situation_value(next) - k.1 / k.0;
+        let r = reward + g * self.situation_value(next);
+        self.conf.worth |= r != 0.0;
+        if k.0 > 0.0 && self.conf.worth {
+            let d = r - k.1 / k.0;
             self.conf.unsurprised = if d * d > SURPRISE { 0.0 } else { self.conf.unsurprised + 1.0 };
         }
         let full = o.0[real as usize].len() >= MOST && !o.0[real as usize].iter().any(|x| x.next == next);
         if full {
-            let r = reward + g * self.situation_value(next);
             o.add(real, &[], 1.0, r, r * r, 0.0);
         } else {
             o.add(real, next, 1.0, reward, reward * reward, if next.is_empty() { 0.0 } else { g });
@@ -252,6 +253,21 @@ mod tests {
         k.note_outcome(1, false, 0.3, &[], 1.0);
         k.note_outcome(1, false, 0.3, &[], 1.0);
         assert!(k.conf_prior() < 1.0);
+    }
+
+    #[test]
+    fn nothing_yet_is_no_calm() {
+        let mut k = kernel();
+        // (before any outcome was worth something, all being the same tells nothing)
+        for _ in 0..100 {
+            k.note_outcome(0, false, 0.0, &[], 1.0);
+        }
+        assert_eq!(k.conf_prior(), 1.0);
+        k.note_outcome(1, false, 1.0, &[], 1.0);
+        for _ in 0..30 {
+            k.note_outcome(1, false, 1.0, &[], 1.0);
+        }
+        assert_eq!(k.conf_prior(), 0.5);
     }
 
     #[test]
