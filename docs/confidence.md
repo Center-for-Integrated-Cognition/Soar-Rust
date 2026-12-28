@@ -709,6 +709,98 @@ The largest gaps between the learned and a right model were in survo (30% of goa
   The maze of `recall.py` takes a fifth to a half more decisions with a model that is missing or learned.
 - An outcome of chance can still be compiled when it comes up the same several times in a row (1 of 10 seeds in a coin toss with 3 confirmations).
 
+### The selection space and the lookahead
+
+Two ways to answer a decision with a right model: John's selection space (soar-library: iterative deepening from the state, results kept in chunks) and
+`lookahead.soar` (play on to the end with the current RL values, results kept in those values). The question was whether they combine. The 40 tasks as above, a right model,
+4 seeds, 20 episodes, 90 s a run (`tools/confidence/select.py`, `results/select-2026-12-27.txt`):
+
+| | goals | tasks with no game finished in 90 s | actions for each goal | decisions for each episode | decisions in the first game |
+|---|---|---|---|---|---|
+| lookahead alone | 93% | 0 | 1 | 1 | 1 |
+| selection space alone | 85% (-8.0, standard error 5.7) | 5 | 0.97 | 0.87 (standard error 45%) | 0.78 (42%) |
+| one step of selection at each tie, its values as starting values of the RL rules | 89% (-4.2, 3.7) | 0 | 1.26 | 2.0 | |
+| **selection space for 1,000 decisions, then the lookahead** (`library/search.soar`) | 93% (0.0, 0.8) | 0 | 1.00 | 0.82 (14%) | 0.59 (21%) |
+
+(Actions and decisions: times those of the lookahead alone, geometric means over the tasks where both have a number. RL alone reaches 48%.)
+
+- **The selection space alone** wins nearly every game it finishes, with the shortest solution, and replays it with about 10 decisions a game. It finishes no game in Hanoi with 4 and
+  5 disks, jealous husbands and wives, and missionaries, and only some in sokoban, traveling salesman, kakuro and survo.
+- **One step at each tie** does not help: a step sees only an end that is one move away, and it is paid for at every new situation.
+- **With a limit**, the search wins the short tasks and the lookahead the long ones. When the time is up the agent learns one rule, that this task is `^by lookahead`, so it pays
+  for the search once. It is no better than the lookahead alone in goals. It saves decisions in 18 of the 40 tasks and costs more in the others, most where the search gives up.
+- **Worse**: five-disk Hanoi 75% (one seed of 4 walks in circles; the lookahead alone has 91%, with the same trouble in one seed) and survo 86% (96%). Neither is clear with 4 seeds.
+- **Family crossing** shows what a fixed limit costs: the search alone finds the way after 45,000 decisions and wins 100%; the lookahead alone and the two together win 0%.
+  Missionaries is won by none of them.
+- **`chunk allow-uncertain-operators confident`** must be off here: it compiled a result of the search that was so costly to match that shuffle ran out of memory.
+- soar-library needs a small change for this (rules that leave out the substate of `evaluate-operator` must leave out the lookahead's too); `select.py` makes it in a copy.
+- Not done: the same with a learned model.
+
+**Chunking in 13 of these tasks.** Their files say `chunk never`, so in all runs with a learned model above, its elements were never compiled there. With chunking on (7 of the
+13 run, then stopped), it is worse: n-queens 100 to 70% of games, n-rooks 100 to 88%, n-knights 96 to 84%, kakuro 77 to 50%, traveling salesman 93 to 50% with 2 games done in 90 s for 20,
+and one run of 11 GB. The compiled elements test several relations of the same kind that nothing ties together, which is costly to match. So `chunk never` stays, and the results above stand as
+results without compiling in these tasks.
+
+### The task families
+
+The same four agents on the task families of soar-lean-agents (`Tasks/Families`), with a right model, 4 seeds, 20 episodes, 90 s a run. The stored agents of the families cannot use RL:
+most have no reward and no end to a try. `tools/confidence/families.py` writes them again from the families' own English descriptions, starts, goals and cages, as 28 problems in 8 families
+(`results/families-2026-12-28.txt`).
+
+| goals | RL alone | lookahead alone | selection space alone | selection space for 1,000 decisions, then the lookahead |
+|---|---|---|---|---|
+| blocks world (5 problems) | 88% | 100% | 80% | 100% |
+| eight puzzle | 31% | 100% | 100% | 71% |
+| water jug, Hanoi, left-right (3) | 95% | 100% | 100% | 100% |
+| missionaries and cannibals | 0% | 100% | 0% | 100% |
+| KenKen 4x4 (7) | 0% | 78% | 86% | 84% |
+| KenKen 5x5 (5) | 0% | 20% | 30% | 28% |
+| KenKen 6x6 (4) | 0% | 0% | 0% | 0% |
+| knight's tour, 6x6 and 8x8 (2) | 0% | 0% | 0% | 0% |
+| **all 28 problems** | 27% | 59% | 55% | 61% |
+| all 8 families | 50% | 80% | 66% | 77% |
+
+- **The combination** has 2.0 points more goals than the lookahead alone over the problems (standard error 1.7) and 2.9 fewer over the families (3.7), 1.03 times its actions and 1.18
+  times its decisions: no gain. It loses in the eight puzzle: the search's time starts again at each tie, it leads the agent away from the start, and the lookahead then wanders.
+- **The lookahead** needs 0.21 times the actions of RL alone for each goal (9 problems where both reach it) and 57 times its decisions for each episode.
+- **KenKen**: nearly every simulation loses, so the lookahead learns only where the dead ends are. The selection space goes through them in order, which is better when it ends in time.
+- **Knight's tour** is won by none; the selection space finishes no game.
+- **An error in the kernel** showed up here and is corrected (`next_situation` in kernel/onestep.rs, tests/rejected_next.rs). In the value worked out again from its outcomes, the best
+  operator of the next situation could be a rejected one, whose value is 0 because it is never tried. So dead ends did not carry back where chunks of the search reject operators.
+  In kenken-4-1 the combination had 5% of goals with it and has 96% without.
+- **Changed**: the knight's tour is one tour (the family counts 100 closed ones), and left-right ends with a goal or a failure (it had rewards of its own).
+- **Left out**: hello-world, counting, pyramid, arithmetic and wizards (never two operators to choose from) and tictactoe (an opponent).
+- **Fifteen puzzle** (not in the table): its old start could not reach the goal. With the new one, 10 moves from it, RL alone wins 0% and the other three finish no game in 90 s.
+- **These problems leave out knowledge that the families' own agents have** (ruling out candidates in KenKen, fewest exits first and backing up in the knight's tour, which block goes
+  where, repeated states), so they understate soar-library. The next section has the families' own agents.
+- Not done: the same with a learned model.
+
+### The task families' own agents
+
+The families' own rules as they are (`families-world-lean-2026-12-07.zip`), with an end and a reward added, so that all four agents start with the same knowledge. 26 problems in 8
+families, right model, 4 seeds, 20 episodes, 90 s a run (`tools/confidence/families_own.py`, `results/families-own-2026-12-28.txt`). In 13 of them the four agents make the same moves:
+the rules leave almost nothing to choose. The other 13:
+
+| goals | RL alone | lookahead alone | selection space alone | selection space for 1,000 decisions, then the lookahead |
+|---|---|---|---|---|
+| KenKen with guesses (4-5, 6-1, 6-2, 6-3) | 45% | 42% | 98% | 98% |
+| eight puzzle, fifteen puzzle (2) | 21% | 12% | 100% | 100% |
+| missionaries and cannibals | 0% | 100% | 100% | 100% |
+| knight's tour, 6x6 and 8x8 (2) | 98% | 62% | 99% | 99% |
+| blocks world (3), water jug (1) | 99% | 100% | 100% | 100% |
+| **all 13** | 62% | 63% | 99% | 99% |
+| all 26 | 81% | 81% | 99.6% | 99.6% |
+
+- **The selection space** has 36 points more goals than the lookahead (standard error 11; the 13 problems). It goes through the operators in order and to a depth, and the families' search
+  control (numeric evaluation, repeated states) is written for it. In blocks-world-random it is never asked, as the task makes all operators indifferent: 48 actions, where the other two
+  learn to need 2 and 4.
+- **The combination** has the goals and actions of the selection space, for 1.6 times its decisions. So here the lookahead adds nothing.
+- **The lookahead** stalls when every imagined walk is longer than its budget of 500 decisions: nothing comes of it, no move is made, and it starts again. So in the eight puzzle, where these
+  agents never move a tile back, 1 of 4 runs won a game, and in the fifteen puzzle none finished one.
+- **Changed**: one knight's tour in place of 100, and a copy of its state has the squares' `^jump` relations, which the family does not declare (its agent never looks ahead).
+- **Left out**: blocks-world-operator-subgoaling-relevant. It needs the means-ends rules of soar-library, which RL and the lookahead do not have.
+- Not done: the same with a learned model.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,

@@ -1,0 +1,49 @@
+task                     rl: games goal% moves dec first | right: games goal% moves dec first | library: games goal% moves dec first | search: games goal% moves dec first
+own-blocks-world-look-ahead 4  80 100%    6.1       8 100 | 4  80 100%    3.0      35 100 | 4  80 100%    3.0       9 100 | 4  80 100%    3.0      23 100
+own-blocks-world-random  4  80 100%    4.0       6 100 | 4  80 100%    2.0      30 100 | 4  80  99%   48.0      50 100 | 4  80  99%   48.0      50 100
+own-blocks-world-simple  4  80 100%    6.3       8 100 | 4  80 100%    6.0      35 100 | 4  80 100%    6.5      10 100 | 4  80 100%    6.5      10 100
+own-eight-puzzle         4  80  41%  289.8     122   0 | 4   2  25%   13.0    5025  25 | 4  80 100%    6.9      11 100 | 4  80 100%    7.0      49 100
+own-fifteen-puzzle       4  80   0%      -     202   0 | 4   0   0%      -       -   0 | 4  80 100%   10.0      14 100 | 4  80 100%   10.0      75 100
+own-kenken-4-1           4  80 100%   90.8      93 100 | 4  80 100%   90.8      93 100 | 4  80 100%   90.8      94 100 | 4  80 100%   90.8      94 100
+own-kenken-4-2           4  80 100%   89.8      92 100 | 4  80 100%   89.8      92 100 | 4  80 100%   89.8      93 100 | 4  80 100%   89.8      93 100
+own-kenken-4-3           4  80 100%   95.6      98 100 | 4  80 100%   95.6      98 100 | 4  80 100%   95.6      99 100 | 4  80 100%   95.6      99 100
+own-kenken-4-4           4  80 100%   92.3      94 100 | 4  80 100%   92.3      94 100 | 4  80 100%   92.3      95 100 | 4  80 100%   92.3      95 100
+own-kenken-4-5           4  80  58%  136.9      81  50 | 4  80  54%  145.3     399  25 | 4  80  98%   85.4     143 100 | 4  80  98%   85.4     143 100
+own-kenken-4-6           4  80 100%   87.1      89 100 | 4  80 100%   87.1      89 100 | 4  80 100%   87.1      90 100 | 4  80 100%   87.1      90 100
+own-kenken-4-7           4  80 100%   90.4      92 100 | 4  80 100%   90.4      92 100 | 4  80 100%   90.4      93 100 | 4  80 100%   90.4      93 100
+own-kenken-5-1           4  80 100%  172.2     174 100 | 4  80 100%  172.2     174 100 | 4  80 100%  172.2     175 100 | 4  80 100%  172.2     175 100
+own-kenken-5-2           4  80 100%  171.5     174 100 | 4  80 100%  171.5     174 100 | 4  80 100%  171.5     175 100 | 4  80 100%  171.5     175 100
+own-kenken-5-3           4  80 100%  169.1     171 100 | 4  80 100%  169.1     171 100 | 4  80 100%  169.1     172 100 | 4  80 100%  169.1     172 100
+own-kenken-5-4           4  80 100%  167.4     169 100 | 4  80 100%  167.4     169 100 | 4  80 100%  167.4     170 100 | 4  80 100%  167.4     170 100
+own-kenken-5-5           4  80 100%  182.2     184 100 | 4  80 100%  182.2     184 100 | 4  80 100%  182.2     185 100 | 4  80 100%  182.2     185 100
+own-kenken-6-1           4  80  49%  680.1     334  75 | 4  25  61%  597.2    1419  75 | 4  80  95%  356.9     435 100 | 4  80  95%  356.9     435 100
+own-kenken-6-2           4  80  24% 1319.9     315  50 | 4  29   4% 8764.0    1374   0 | 4  65 100%  369.7     849 100 | 4  67 100%  369.7     850 100
+own-kenken-6-3           4  80  48%  686.2     328  75 | 4  62  49%  658.2     935  25 | 4  80 100%  358.6     560 100 | 4  80 100%  358.6     560 100
+own-kenken-6-4           4  80 100%  464.3     466 100 | 4  80 100%  464.3     466 100 | 4  80 100%  464.3     467 100 | 4  80 100%  464.3     467 100
+own-knights-6            4  80 100%   84.1      86 100 | 4  24 100%   87.8    2678 100 | 4  80 100%   84.1      87 100 | 4  80 100%   84.1      87 100
+own-knights-8            4  68  97%  157.2     157 100 | 4   1  25%   65.0    5578  25 | 4  80  99%  149.7     151 100 | 4  79  99%  150.8     152 100
+own-mac-look-ahead       4  80   0%      -      19   0 | 4  80 100%   13.8      95 100 | 4  80 100%   11.0      53 100 | 4  80 100%   11.0     231 100
+own-towers-of-hanoi      4  80 100%    7.0       9 100 | 4  80 100%    7.0       9 100 | 4  80 100%    7.0      10 100 | 4  80 100%    7.0      10 100
+own-water-jug-look-ahead 4  80  95%   20.6      22  75 | 4  80 100%    4.0      38 100 | 4  80 100%    4.0      20 100 | 4  80 100%    4.0      49 100
+kenken4                  rl 94  right 93  library 100  search 100
+kenken5                  rl 100  right 100  library 100  search 100
+kenken6                  rl 55  right 54  library 99  search 99
+blocks-world             rl 100  right 100  library 100  search 100
+eight-puzzle             rl 21  right 12  library 100  search 100
+knights                  rl 98  right 62  library 99  search 99
+missionaries-cannibals   rl 0  right 100  library 100  search 100
+towers-of-hanoi          rl 100  right 100  library 100  search 100
+water-jug                rl 95  right 100  library 100  search 100
+per problem {'rl': 81.2, 'right': 81.5, 'library': 99.6, 'search': 99.6}
+per family {'rl': 71.5, 'right': 80.1, 'library': 99.8, 'search': 99.8}
+search - right goals +18.2 (se 6.5), by family +19.7 (se 12.4) moves 0.94 (25) dec 0.55 (25)
+search - library goals -0.0 (se 0.0), by family -0.0 (se 0.0) moves 1.00 (26) dec 1.28 (26)
+search - rl goals +18.4 (se 6.4), by family +28.3 (se 16.1) moves 0.76 (24) dec 1.32 (26)
+library - right goals +18.2 (se 6.5), by family +19.7 (se 12.4) moves 0.94 (25) dec 0.46 (25)
+right - rl goals +0.3 (se 5.0), by family +8.6 (se 16.1) moves 0.80 (24) dec 2.51 (25)
+same moves for all 13 ['own-kenken-4-1', 'own-kenken-4-2', 'own-kenken-4-3', 'own-kenken-4-4', 'own-kenken-4-6', 'own-kenken-4-7', 'own-kenken-5-1', 'own-kenken-5-2', 'own-kenken-5-3', 'own-kenken-5-4', 'own-kenken-5-5', 'own-kenken-6-4', 'own-towers-of-hanoi']
+13 {'rl': 62.4, 'right': 62.9, 'library': 99.2, 'search': 99.2}
+search right +36.3 se 11.0
+library rl +36.9 se 10.8
+right rl +0.6 se 10.1
+dec search/library 1.6396512868898114 [('own-blocks-world-look-ahead', 2.4), ('own-eight-puzzle', 4.4), ('own-fifteen-puzzle', 5.4), ('own-mac-look-ahead', 4.3), ('own-water-jug-look-ahead', 2.4)]

@@ -1,0 +1,93 @@
+# search.soar: the selection space of the shared Soar library first, for a limited time, and then lookahead.soar
+# (Soar-Rust pilot; docs/confidence.md, "The selection space and the lookahead").
+#
+# A tie goes to the selection space of soar-library (SoarGroup/soar-lean-agents), which searches with iterative deepening.
+# If it finds a way to the goal, its chunks replay it. If it has found none after so many decisions (search*elaborate*limit),
+# the agent learns one rule, that this task is ^by lookahead, and from then on RL rules and the lookahead do the work.
+#
+# Source it after soar-library and all.soar (without recall.soar, models.soar and explore.soar, when the task has a model).
+# What a task does for it: its RL rules, and its own words for the situation, test ^by lookahead on the state.
+# soar-library needs a small change: what it does not do in the substate of evaluate-operator, it must not do in the one of
+# simulate either, nor in an imagined state (tools/confidence/select.py makes that change in a copy).
+
+# (With `confident`, the search's results that rest on a random choice between evaluations are compiled too. They are not needed,
+# and one was so costly to match that the task shuffle ran out of memory.)
+chunk allow-uncertain-operators off
+
+# --- what is replaced in the two libraries
+# (only an uncertain impasse goes to the lookahead)
+sp {lookahead*tries
+    (state <s> ^impasse uncertain ^attribute operator ^superstate <t>)
+    (<t> ^name)
+-->
+    (<s> ^tries <c>)}
+
+# (an uncertain impasse is not a selection space)
+sp {selection-world*elaborate*selection*name*selection
+    (state <s> ^choices << conflict multiple >> ^impasse <> uncertain)
+-->
+    (<s> ^name selection)}
+
+# (a state that lookahead.soar imagines takes the task's name, not the operator's)
+sp {soar-base*elaborate*state*name
+    (state <s> ^superstate.operator.name { <name> <> simulate })
+-->
+    (<s> ^name <name>)}
+
+# (the library adds to a selected operator what goes to the output, so only its name and objects are compared)
+sp {lookahead*first*reject
+    (state <s> ^first <i> ^name ^operator <o> +)
+    (<o> ^name <v>)
+    (<i> ^name <> <v>)
+-->
+    (<s> ^operator <o> -)}
+
+# (what the library says about a real state is not true of an imagined one)
+sp {lookahead*apply*copy
+    (state <s> ^operator.name copy ^superstate.superstate <t>)
+    (<t> ^{<a> <> type <> name <> superstate <> operator <> io <> epmem <> smem <> svs <> reward-link <> stats
+           <> world <> desireds <> problem-space <> flags <> impasse <> attribute <> choices <> item <> item-count <> non-numeric
+           <> non-numeric-count <> quiescence <> internal-actions <> real <> top-state <> by <> failed-operators <> output-map
+           <> external-top-state <> super-desireds <> scene <> attends} <v>)
+-->
+    (<s> ^<a> <v>)}
+
+# --- the time
+sp {search*elaborate*limit
+    (state <s> ^impasse tie ^superstate.superstate nil)
+-->
+    (<s> ^top-tie <s> ^limit (+ (dc) 1000))}
+sp {search*elaborate*top-tie
+    (state <s> ^superstate.top-tie <t>)
+-->
+    (<s> ^top-tie <t>)}
+sp {search*elaborate*now
+    (state <s> ^top-tie ^operator.name evaluate-operator)
+-->
+    (<s> ^now (dc))}
+sp {search*elaborate*over
+    (state <s> ^top-tie <t> ^now <n>)
+    (<t> ^limit < <n>)
+-->
+    (<t> ^over yes)}
+
+# --- time is up: from now on (a chunk) this task is done with RL rules and the lookahead
+# (a rule that tests what is no longer there keeps the search itself out of the chunk)
+sp {search*elaborate*within
+    (state <s> ^impasse tie ^superstate.superstate nil -^over)
+-->
+    (<s> ^within yes)}
+sp {search*learn*over
+    (state <s> ^limit <l> -^within)
+-->
+    (force-learn <s>)
+    (<s> ^learning yes)}
+sp {search*elaborate*by*lookahead
+    (state <s> ^learning yes ^superstate <t>)
+    (<t> ^name <n> ^superstate nil)
+-->
+    (<t> ^by lookahead)}
+sp {search*elaborate*by*imagined
+    (state <s> ^imagined yes)
+-->
+    (<s> ^by lookahead ^real false ^internal-actions true ^top-state <s>)}

@@ -122,7 +122,7 @@ sp {world*apply*copy*relation*argument
 
 sp {world*apply*copy*relation*other
     (state <s> ^operator.name copy ^world <nw>)
-    (<nw> ^<n> <nr> ^duplicate-of.<n> <r>)
+    (<nw> ^{ <n> <> duplicate-of } <nr> ^duplicate-of.<n> <r>)
     (<nr> ^duplicate-of <r>)
     (<r> ^{ <a> <> duplicate-of } <v>)
    -{(<nw> ^duplicate-of.objects.object <v>)
