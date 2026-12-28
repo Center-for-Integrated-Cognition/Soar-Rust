@@ -1,0 +1,48 @@
+# tools/confidence/families.py, tasks.py and select.py: the task families, a right model, 28 problems, 4 seeds, 20 episodes, LIMIT=90 s a run.
+# each: runs, episodes done in 90 s, goals % (average of the seeds; a run without an episode counts as 0), actions for each goal, decisions for each episode, runs % that win the first game
+# task                     RL alone: games goal% moves dec first | lookahead alone: games goal% moves dec first | soar-library alone: games goal% moves dec first | soar-library for 1,000 decisions, then the lookahead: games goal% moves dec first
+blocks-world             4  80 100%    5.4       7 100 | 4  80 100%    3.0      40 100 | 4  80 100%    3.0      16 100 | 4  80 100%    3.0      32 100
+blocks-world-random      4  80 100%    4.4       6 100 | 4  80 100%    2.0      28 100 | 4  80 100%    2.0       7 100 | 4  80 100%    2.0      22 100
+blocks-world-relevant    4  80 100%    5.9       8 100 | 4  80 100%    3.0      36 100 | 4  80 100%    3.0      16 100 | 4  80 100%    3.0      38 100
+blocks-world-rl          4  80  86%   46.5      42   0 | 4  80 100%    4.0      79 100 | 4  80 100%    4.0     113 100 | 4  80 100%    4.2     120 100
+blocks-world-simple      4  80  51%  227.6     119  50 | 4  80 100%    8.7     287 100 | 4   0   0%      -       -   0 | 4  80 100%    8.8     533 100
+eight-puzzle             4  80  31%  447.8     142   0 | 4  80 100%    8.8     320 100 | 4  80 100%    5.0      81 100 | 4  61  71%   22.0    6290   0
+kenken-4-1               4  80   0%      -       5   0 | 4  80  79%   18.3     668   0 | 4  54 100%   16.0    1935 100 | 4  80  96%   16.4     563  50
+kenken-4-2               4  80   0%      -       5   0 | 4  80  92%   16.5     526  25 | 4  62 100%   16.0    1560 100 | 4  80  90%   17.0     365  25
+kenken-4-3               4  80   0%      -       6   0 | 4  80  81%   17.8     891   0 | 4  52 100%   16.0    1487 100 | 4  80  75%   19.1     685   0
+kenken-4-4               4  80   0%      -       6   0 | 4  80  44%   28.7    1895  25 | 4   0   0%      -       -   0 | 4  80  56%   23.8    1655  25
+kenken-4-5               4  80   0%      -       5   0 | 4  80  71%   20.6     735   0 | 4  80 100%   16.0     572 100 | 4  80  90%   17.3     680  25
+kenken-4-6               4  80   0%      -       5   0 | 4  80  94%   16.5     362   0 | 4  79 100%   16.0     933 100 | 4  80  98%   16.2     326  50
+kenken-4-7               4  80   0%      -       5   0 | 4  80  88%   17.5     475  25 | 4  80 100%   16.0     172 100 | 4  80  85%   17.6     460   0
+kenken-5-1               4  80   0%      -       5   0 | 4  45   0%      -    3040   0 | 4   0   0%      -       -   0 | 4  44  16%   53.8    2710   0
+kenken-5-2               4  80   0%      -       5   0 | 4  80  50%   32.5    1478   0 | 4  13 100%   25.0    3832 100 | 4  80  69%   29.2    1053   0
+kenken-5-3               4  80   0%      -       5   0 | 4  80  48%   36.7    1718   0 | 4   2  50%   25.0   10112  50 | 4  71  48%   35.2    1659   0
+kenken-5-4               4  80   0%      -       5   0 | 4  43   0%      -    3385   0 | 4   0   0%      -       -   0 | 4  36   0%      -    3132   0
+kenken-5-5               4  80   0%      -       5   0 | 4  52   0%      -    2880   0 | 4   0   0%      -       -   0 | 4  38  10%  103.0    3091   0
+kenken-6-1               4  80   0%      -       5   0 | 4  34   0%      -    2489   0 | 4   0   0%      -       -   0 | 4  23   0%      -    2762   0
+kenken-6-2               4  80   0%      -       6   0 | 4  29   0%      -    2643   0 | 4   0   0%      -       -   0 | 4  24   0%      -    2942   0
+kenken-6-3               4  80   0%      -       6   0 | 4  24   0%      -    3267   0 | 4   0   0%      -       -   0 | 4  22   0%      -    3196   0
+kenken-6-4               4  80   0%      -       4   0 | 4  27   0%      -    3211   0 | 4   0   0%      -       -   0 | 4  22   0%      -    3191   0
+knights-6                4  80   0%      -      21   0 | 4  33   0%      -    8076   0 | 4   0   0%      -       -   0 | 4  33   0%      -    7810   0
+knights-8                4  80   0%      -      37   0 | 4   4   0%      -   18419   0 | 4   0   0%      -       -   0 | 4   4   0%      -   17366   0
+left-right               4  80  91%    1.1       3  50 | 4  80 100%    1.0       4 100 | 4  80 100%    1.0       4 100 | 4  80 100%    1.0       8 100
+missionaries-cannibals   4  80   0%      -      18   0 | 4  80 100%   12.1      75 100 | 4   0   0%      -       -   0 | 4  80 100%   11.2     111 100
+towers-of-hanoi          4  80  98%   19.2      21  50 | 4  80 100%    8.5      65 100 | 4  80 100%    7.0     413 100 | 4  80 100%    9.5     129 100
+water-jug                4  80  95%   19.3      20  50 | 4  80 100%    4.0      32 100 | 4  80 100%    4.0      30 100 | 4  80 100%    4.0      77 100
+kenken4                  rl 0  right 78  library 86  search 84
+kenken5                  rl 0  right 20  library 30  search 28
+kenken6                  rl 0  right 0  library 0  search 0
+blocks-world             rl 88  right 100  library 80  search 100
+eight-puzzle             rl 31  right 100  library 100  search 71
+knights                  rl 0  right 0  library 0  search 0
+left-right               rl 91  right 100  library 100  search 100
+missionaries-cannibals   rl 0  right 100  library 0  search 100
+towers-of-hanoi          rl 98  right 100  library 100  search 100
+water-jug                rl 95  right 100  library 100  search 100
+per problem {'rl': 26.9, 'right': 58.8, 'library': 55.4, 'search': 60.8}
+per family {'rl': 50.3, 'right': 80.0, 'library': 65.9, 'search': 77.1}
+search - right goals +2.0 (se 1.7), by family -2.9 (se 3.7) moves 1.03 (19) dec 1.18 (28)
+search - library goals +5.5 (se 5.8), by family +11.3 (se 13.5) moves 1.19 (16) dec 1.07 (16)
+search - rl goals +34.0 (se 7.3), by family +26.8 (se 12.1) moves 0.23 (9) dec 67.05 (28)
+library - right goals -3.4 (se 5.9), by family -14.2 (se 12.6) moves 0.88 (16) dec 1.19 (16)
+right - rl goals +31.9 (se 7.1), by family +29.7 (se 13.1) moves 0.21 (9) dec 56.73 (28)

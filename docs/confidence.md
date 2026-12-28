@@ -741,6 +741,42 @@ Two ways to answer a decision with a right model: John's selection space (soar-l
 and one run of 11 GB. The compiled elements test several relations of the same kind that nothing ties together, which is costly to match. So `chunk never` stays, and the results above stand as
 results without compiling in these tasks.
 
+### The task families
+
+The same four agents on the task families of soar-lean-agents (`Tasks/Families`), with a right model, 4 seeds, 20 episodes, 90 s a run. The stored agents of the families cannot use RL:
+most have no reward and no end to a try. `tools/confidence/families.py` writes them again from the families' own English descriptions, starts, goals and cages, as 28 problems in 8 families
+(`results/families-2026-12-28.txt`).
+
+| goals | RL alone | lookahead alone | selection space alone | selection space for 1,000 decisions, then the lookahead |
+|---|---|---|---|---|
+| blocks world (5 problems) | 88% | 100% | 80% | 100% |
+| eight puzzle | 31% | 100% | 100% | 71% |
+| water jug, Hanoi, left-right (3) | 95% | 100% | 100% | 100% |
+| missionaries and cannibals | 0% | 100% | 0% | 100% |
+| KenKen 4x4 (7) | 0% | 78% | 86% | 84% |
+| KenKen 5x5 (5) | 0% | 20% | 30% | 28% |
+| KenKen 6x6 (4) | 0% | 0% | 0% | 0% |
+| knight's tour, 6x6 and 8x8 (2) | 0% | 0% | 0% | 0% |
+| **all 28 problems** | 27% | 59% | 55% | 61% |
+| all 8 families | 50% | 80% | 66% | 77% |
+
+- **The combination** has 2.0 points more goals than the lookahead alone over the problems (standard error 1.7) and 2.9 fewer over the families (3.7), 1.03 times its actions and 1.18
+  times its decisions: no gain. It loses in the eight puzzle: the search's time starts again at each tie, it leads the agent away from the start, and the lookahead then wanders.
+- **The lookahead** needs 0.21 times the actions of RL alone for each goal (9 problems where both reach it) and 57 times its decisions for each episode.
+- **KenKen**: nearly every simulation loses, so the lookahead learns only where the dead ends are. The selection space goes through them in order, which is better when it ends in time.
+- **Knight's tour** is won by none; the selection space finishes no game.
+- **An error in the kernel** showed up here and is corrected (`next_situation` in kernel/onestep.rs, tests/rejected_next.rs). In the value worked out again from its outcomes, the best
+  operator of the next situation could be a rejected one, whose value is 0 because it is never tried. So dead ends did not carry back where chunks of the search reject operators.
+  In kenken-4-1 the combination had 5% of goals with it and has 96% without.
+- **Changed**: the knight's tour is one tour (the family counts 100 closed ones), and left-right ends with a goal or a failure (it had rewards of its own).
+- **Left out**: hello-world, counting, pyramid, arithmetic and wizards (never two operators to choose from) and tictactoe (an opponent).
+- **Fifteen puzzle** (not in the table): its old start could not reach the goal. With the new one, 10 moves from it, RL alone wins 0% and the other three finish no game in 90 s.
+- **These problems leave out knowledge that the families' own agents have**, so they understate soar-library. The families' own agents (`families-world-lean-2026-12-07.zip`, soar-library as it
+  is, no reward, the same kernel and limit, 3 seeds) solve all 16 KenKens in 88 to 1,098 decisions (they rule out candidates and guess only when stuck), both knight's tours (fewest exits
+  first, and backing up), blocks-world-simple in 8 or 9 (rules for which block goes where) and mac-look-ahead in 777 to 804 (a repeated state is recognized). The English descriptions that
+  `families.py` starts from say none of that. The four agents are compared fairly with each other, on problems without it.
+- Not done: the same with a learned model.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,

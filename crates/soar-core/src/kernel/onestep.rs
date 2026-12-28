@@ -52,12 +52,26 @@ fn off(k: &(f64, f64, f64)) -> f64 {
 }
 
 impl Kernel {
-    /// The operators in slot `s` with numeric preferences.
+    /// The operators in slot `s` with numeric preferences that can be selected: a rejected operator's
+    /// value (0, as it is never tried) says nothing about what the situation is worth.
     pub fn next_situation(&self, s: u32) -> Next {
         let mut v: Vec<(super::sym::Sym, f64, Vec<u32>)> = vec![];
+        let mut out = vec![];
+        for ty in [REJECT, PROHIBIT] {
+            let mut p = self.slots.get(s).prefs[ty as usize].first;
+            while p != NIL {
+                let x = self.prefs.get(p);
+                out.push(x.value);
+                p = x.tlink.next;
+            }
+        }
         let mut p = self.slots.get(s).prefs[NUMERIC_INDIFFERENT as usize].first;
         while p != NIL {
             let x = self.prefs.get(p);
+            if out.contains(&x.value) {
+                p = x.tlink.next;
+                continue;
+            }
             let i = match v.iter().position(|e| e.0 == x.value) {
                 Some(i) => i,
                 None => {
