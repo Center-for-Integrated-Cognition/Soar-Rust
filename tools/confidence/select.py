@@ -15,7 +15,7 @@ import tasks as T
 SHARED = os.environ.get("SOAR_LIBRARY", "")
 BUDGET, LIMIT, GB = os.environ.get("BUDGET", "1000"), float(os.environ.get("LIMIT", "90")), int(os.environ.get("GB", "3"))
 # (what soar-library does itself, so tasks.py need not)
-DOES = r"shim\*(flags|world|object|unachieved|command|command\*argument|command\*over|dead-end)"
+DOES = r"shim\*(flags|world(\*internal|\*monotonic(\*first)?)?|object|unachieved|command|command\*argument|command\*over|dead-end)"
 MORE = """
 sp {shim*complete (state <s> ^superstate nil ^io.output-link.<c> <p>) (<p> -^status) (<s> ^operator.action-handle) --> (<p> ^status complete)}
 sp {shim*top-dead-end (state <x> ^impasse no-change ^attribute state ^superstate <s>) (<s> ^superstate nil ^problem-space.name)
@@ -48,6 +48,9 @@ def shim(text, search):
             if not re.match(r"shim\*(model|end)", n):
                 r = re.sub(r"\(state <s> \^name (\S+?)(?=\)| )", r"(state <s> ^name \1 ^by lookahead", r, count=1)
         out.append(r)
+    if search:      # (lookahead.soar's rule for this is replaced in search.soar)
+        out += [f"sp {{shim*first*{x} (state <s> ^first.{x} <v> ^name ^operator <o> +) (<o> ^{x} <> <v>) --> (<s> ^operator <o> -)}}"
+                for x in T.declared(text).get("with", [])]
     return "\n".join(out) + MORE + (IMAGINED if search else "") \
         + (UNLEARNED if search and re.search(r"(?m)^chunk never", text) else "")
 
