@@ -771,10 +771,34 @@ most have no reward and no end to a try. `tools/confidence/families.py` writes t
 - **Changed**: the knight's tour is one tour (the family counts 100 closed ones), and left-right ends with a goal or a failure (it had rewards of its own).
 - **Left out**: hello-world, counting, pyramid, arithmetic and wizards (never two operators to choose from) and tictactoe (an opponent).
 - **Fifteen puzzle** (not in the table): its old start could not reach the goal. With the new one, 10 moves from it, RL alone wins 0% and the other three finish no game in 90 s.
-- **These problems leave out knowledge that the families' own agents have**, so they understate soar-library. The families' own agents (`families-world-lean-2026-12-07.zip`, soar-library as it
-  is, no reward, the same kernel and limit, 3 seeds) solve all 16 KenKens in 88 to 1,098 decisions (they rule out candidates and guess only when stuck), both knight's tours (fewest exits
-  first, and backing up), blocks-world-simple in 8 or 9 (rules for which block goes where) and mac-look-ahead in 777 to 804 (a repeated state is recognized). The English descriptions that
-  `families.py` starts from say none of that. The four agents are compared fairly with each other, on problems without it.
+- **These problems leave out knowledge that the families' own agents have** (ruling out candidates in KenKen, fewest exits first and backing up in the knight's tour, which block goes
+  where, repeated states), so they understate soar-library. The next section has the families' own agents.
+- Not done: the same with a learned model.
+
+### The task families' own agents
+
+The families' own rules as they are (`families-world-lean-2026-12-07.zip`), with an end and a reward added, so that all four agents start with the same knowledge. 26 problems in 8
+families, right model, 4 seeds, 20 episodes, 90 s a run (`tools/confidence/families_own.py`, `results/families-own-2026-12-28.txt`). In 13 of them the four agents make the same moves:
+the rules leave almost nothing to choose. The other 13:
+
+| goals | RL alone | lookahead alone | selection space alone | selection space for 1,000 decisions, then the lookahead |
+|---|---|---|---|---|
+| KenKen with guesses (4-5, 6-1, 6-2, 6-3) | 45% | 42% | 98% | 98% |
+| eight puzzle, fifteen puzzle (2) | 21% | 12% | 100% | 100% |
+| missionaries and cannibals | 0% | 100% | 100% | 100% |
+| knight's tour, 6x6 and 8x8 (2) | 98% | 62% | 99% | 99% |
+| blocks world (3), water jug (1) | 99% | 100% | 100% | 100% |
+| **all 13** | 62% | 63% | 99% | 99% |
+| all 26 | 81% | 81% | 99.6% | 99.6% |
+
+- **The selection space** has 36 points more goals than the lookahead (standard error 11; the 13 problems). It goes through the operators in order and to a depth, and the families' search
+  control (numeric evaluation, repeated states) is written for it. In blocks-world-random it is never asked, as the task makes all operators indifferent: 48 actions, where the other two
+  learn to need 2 and 4.
+- **The combination** has the goals and actions of the selection space, for 1.6 times its decisions. So here the lookahead adds nothing.
+- **The lookahead** stalls when every imagined walk is longer than its budget of 500 decisions: nothing comes of it, no move is made, and it starts again. So in the eight puzzle, where these
+  agents never move a tile back, 1 of 4 runs won a game, and in the fifteen puzzle none finished one.
+- **Changed**: one knight's tour in place of 100, and a copy of its state has the squares' `^jump` relations, which the family does not declare (its agent never looks ahead).
+- **Left out**: blocks-world-operator-subgoaling-relevant. It needs the means-ends rules of soar-library, which RL and the lookahead do not have.
 - Not done: the same with a learned model.
 
 ## Limits

@@ -8,7 +8,8 @@ families.py starts from the families' descriptions in English. The families' own
 KenKen, which square a knight should take next, which block goes where. Here their rules are taken as they are, from
 Tasks/Families/families-world-lean-2026-12-07.zip. Added: a rule that says when the goal is reached (from the ^desired of the task),
 and comments that tell tasks.py what makes up a situation for RL, which operators RL chooses among, and the longest try.
-One change: the knight's tour ends after one closed tour (the family counts 100).
+Two changes, both in the knight's tour: it ends after one closed tour (the family counts 100), and its problem space declares that a
+copy of the state has the squares' ^jump relations. Without them nothing can be looked ahead (the family's agent never does).
 """
 import os, re, sys, zipfile
 
@@ -56,6 +57,8 @@ if __name__ == "__main__":
         if family == "knights":
             assert text.count("^solutions >= ") == 1
             text = re.sub(r"\^solutions >= \d+", "^solutions >= 1", text)
+            text, k = re.subn(r"(\(<p> \^name knights\n)", r"\1        ^copy-relation jump\n", text)
+            assert k
         init = re.search(r"sp \{\S+\*apply\*initialize-.*?\n\}", text, re.S).group(0)
         task = re.search(r"\(<s> \^name (\S+)", init).group(1)
         n = f"own-{name}"
