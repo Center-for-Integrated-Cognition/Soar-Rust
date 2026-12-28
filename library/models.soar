@@ -24,9 +24,16 @@
 
 smem --set learning on
 
-# (in place of the limit of recall.soar: this model does not end where the agent has not been, and once compiled a step takes one decision)
+# (in place of the limit of recall.soar: this model does not end where the agent has not been, and once compiled a step takes one
+# decision.) At half of the decisions, by chance, a walk ends after 50 moves. Where a goal is near but easily missed, one long walk
+# would take all the time and tell nothing; where it is far, only a long walk gets there. The agent cannot know which it is.
 sp {recall*elaborate*limit
     (state <s> ^impasse uncertain)
+-->
+    (<s> ^short-walks (rand-int 1))}
+
+sp {models*elaborate*limit
+    (state <s> ^impasse uncertain ^short-walks 1)
 -->
     (<s> ^walk-limit 50)}
 

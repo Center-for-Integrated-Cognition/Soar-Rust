@@ -95,7 +95,7 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence margin <x>` | 0.1 | differences this small do not matter |
 | `decide confidence z <x>` | 2 | half-width of the interval, in standard errors |
 | `decide confidence variance <x>` | 1 | variance assumed before there is evidence |
-| `decide confidence calm <n>` | 30 | so many outcomes in a row without a surprise halve that variance; a surprise brings it back. 0: it stays |
+| `decide confidence calm <n>` | 30 | so many outcomes in a row without a surprise halve that variance; a surprise brings it back. Counted from the first outcome that is worth something. 0: it stays |
 | `decide confidence budget <n>` | 500 | decision cycles one impasse may last |
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
 | `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
@@ -501,7 +501,7 @@ another will do.
 - After 3 confirmations and no violation an element is compiled to rules with variables for the objects. They act in imagined states
   only, with no impasse.
 - As before, all of it happens in the impasse, only the real state is stored, and nothing is declared by the task.
-- The limit on an imagined walk is 50 moves, not 5.
+- The limit on an imagined walk is 50 moves, not 5. (It did not work where the model makes a move at once; see "How long an imagined walk may be".)
 
 **Exploration** (`library/explore.soar`). If no simulation of an impasse came to a reward, the operator that led soonest to something the
 model cannot predict is preferred, once. Before a first task there is no reward, so this is also how the agent explores then.
@@ -795,11 +795,43 @@ the rules leave almost nothing to choose. The other 13:
   control (numeric evaluation, repeated states) is written for it. In blocks-world-random it is never asked, as the task makes all operators indifferent: 48 actions, where the other two
   learn to need 2 and 4.
 - **The combination** has the goals and actions of the selection space, for 1.6 times its decisions. So here the lookahead adds nothing.
-- **The lookahead** stalls when every imagined walk is longer than its budget of 500 decisions: nothing comes of it, no move is made, and it starts again. So in the eight puzzle, where these
-  agents never move a tile back, 1 of 4 runs won a game, and in the fifteen puzzle none finished one.
+- **The lookahead** stalls when every imagined walk is longer than its budget of 500 decisions: it learns nothing from them, and moves without knowing better, 500 decisions for each
+  move. So in the eight puzzle, where these agents never move a tile back, 1 of 4 runs won a game, and in the fifteen puzzle none finished one. The next section is about this.
 - **Changed**: one knight's tour in place of 100, and a copy of its state has the squares' `^jump` relations, which the family does not declare (its agent never looks ahead).
 - **Left out**: blocks-world-operator-subgoaling-relevant. It needs the means-ends rules of soar-library, which RL and the lookahead do not have.
 - Not done: the same with a learned model.
+
+### How long an imagined walk may be
+
+John Laird, 2026-12-28: "yes" to a limit on imagined walks. There was one, of 50 moves (`^walk-limit`, library/recall.soar), but its rules tested the operator after it had been counted. When a
+model's rules make the move at once, the operator is gone by then, so with a right model or a compiled one no walk was ever given up. Now they fire together with the count.
+
+A limit that always holds is no answer (right model, seeds 5 to 12 of Hanoi and 1 to 4 of the eight puzzle, 60 s a run, goals of 20 games):
+
+| walks end after 50 moves | Hanoi, 5 discs (31 moves at best) | the family's own eight puzzle (5 at best) |
+|---|---|---|
+| never (as it was) | 17.0 | 0.5 |
+| always | 4.8 | 15.8 |
+| the first 3 at each decision | 14.8 | 0 |
+| **at half of the decisions, by chance** | 16.0 | 7.8 |
+
+The agent cannot know whether the goal is near and easily missed or far, so a coin decides, once for each impasse (library/models.soar). It takes no decisions and nothing is remembered.
+
+**In the kernel**, `calm` took "nothing has happened yet" for knowledge: after a few hundred outcomes of 0 the agent held all moves to be equally good and stopped thinking, before it had ever
+seen a reward. Now the count starts with the first outcome that is worth something. With the limit always on, Hanoi with 5 discs had 14% of goals without this and 60% with it (4 seeds).
+
+Before and after, 4 seeds, 20 episodes, 90 s a run (`results/walks-2026-12-28.txt`; standard errors in brackets):
+
+| | goals | actions for each goal | decisions for each episode |
+|---|---|---|---|
+| 40 tasks, right model | 93.1% to 93.2% (0.8) | 1.02 times (3%) | 0.92 times (4%) |
+| 40 tasks, learned model | 87.8% to 86.1% (1.1) | 1.05 times (4%) | 1.10 times (4%) |
+| families' own agents, the 13 with choices, right model | 62.9% to 64.3% (4.6) | 0.85 times (10%) | 0.98 times (13%) |
+
+- **Better**: the family's own eight puzzle (25% to 75% of goals), fifteen puzzle from English (75% to 100%), sokoban (8.1 actions for 13.2) and the pushing maze (4.1 for 6.7).
+- **No gain with a learned model**, and a tenth more decisions. King frogs, lazy frogs and Hanoi with 5 discs looked worse with 4 seeds; 8 more seeds show no clear difference
+  (-14, -2 and -12 points, standard errors 24, 15 and 17).
+- **Still not won**: the family's fifteen puzzle, 10 moves from the goal. By chance no walk gets there, long or short; it takes an order or an evaluation, as the selection space has.
 
 ## Limits
 

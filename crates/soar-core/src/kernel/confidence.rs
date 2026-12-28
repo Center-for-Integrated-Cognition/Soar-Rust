@@ -214,6 +214,8 @@ pub struct Confidence {
     pub calm: f64,
     /// Outcomes since the last surprise: one unlike the others of its RL rule and kind.
     pub unsurprised: f64,
+    /// Some outcome was worth something. Until then nothing is a surprise, and that tells nothing.
+    pub worth: bool,
     /// Decision cycles an uncertain impasse may last.
     pub budget: u32,
     /// The error probability a chunk may carry.
@@ -279,6 +281,7 @@ impl Default for Confidence {
             variance: 1.0,
             calm: 30.0,
             unsurprised: 0.0,
+            worth: false,
             budget: 500,
             max_error: 0.001,
             agree: 6,
