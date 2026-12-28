@@ -12,8 +12,9 @@
 use super::core::*;
 use super::list::NIL;
 
-/// New rules looked through at a time, at least.
-const BATCH: usize = 256;
+/// So many of them there may be at least (`Confidence::forget`). Often a situation comes back soon, and making its rules
+/// again takes time.
+pub const MANY: usize = 4096;
 
 #[derive(Clone, Debug, Default)]
 pub struct Forget {
@@ -28,15 +29,15 @@ pub struct Forget {
 impl Kernel {
     /// A template made this rule.
     pub fn forget_note(&mut self, prod: u32) {
-        if self.conf.impasse && self.conf.forget {
+        if self.conf.impasse && self.conf.forget > 0 {
             self.conf.old.young.push(prod);
         }
     }
 
-    /// Are there enough new rules to look through? (`kept`: the agent's rules, which are gone through
-    /// when some are forgotten. So the work for each new rule is the same however many there are.)
+    /// Are there enough new rules to look through? (`kept`: the agent's rules. They are gone through when some
+    /// are forgotten, so the work for each new rule is the same however many there are.)
     pub fn forget_due(&self, kept: usize) -> bool {
-        self.conf.old.young.len() >= self.conf.old.limit.max(BATCH).max(kept / 8)
+        self.conf.forget > 0 && self.conf.old.young.len() >= self.conf.old.limit.max(self.conf.forget).max(kept / 4)
     }
 
     /// Forget the rules that do not match now, and that nothing was learned about.

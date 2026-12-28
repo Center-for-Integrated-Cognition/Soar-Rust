@@ -42,13 +42,13 @@ fn numbers(s: &str) -> Vec<usize> {
 fn what_is_forgotten_makes_no_difference() {
     // (with a starting value of 0, and with another, which the records of other rules need)
     for start in ["0.0", "0.5"] {
-        let (out, rules, says) = walk("on", start);
+        let (out, rules, says) = walk("256", start);
         let (out2, rules2, _) = walk("off", start);
         assert!(out.matches('+').count() > 1000, "{}", &out[..out.len().min(400)]);
         assert_eq!(out, out2);
         // (some were made again, and each rule that is there is as it would have been, its number too)
         let n = numbers(&says);
-        assert!(n[0] > 400 && n[1] > 100, "{says}");
+        assert!(n[1] > 400 && n[2] > 100, "{says}");
         assert!(rules.len() * 2 < rules2.len(), "{} {}", rules.len(), rules2.len());
         let all: std::collections::HashSet<&String> = rules2.iter().collect();
         assert!(rules.iter().all(|r| all.contains(r)));
