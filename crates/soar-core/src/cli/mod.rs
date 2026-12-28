@@ -1267,6 +1267,8 @@ pub struct PmRule {
     text: RuleText,
     /// A Soar-RL rule: one numeric-indifferent preference action.
     pub rl: bool,
+    /// An RL template made it.
+    pub made: bool,
     /// The file it was sourced from (`Agent::src_files`, counted from 1; 0: none).
     pub file: u32,
 }
@@ -1277,8 +1279,8 @@ impl PmRule {
         let rl = p.acts.len() == 1 && matches!(p.acts[0], crate::syntax::Action::Pref(_, _, crate::syntax::PrefKind::NumericIndiff, _, _));
         let (template, chunk) = (p.template, p.chunk);
         match text {
-            Some(text) => PmRule { name: std::mem::take(&mut p.name), template, chunk, text, rl, file: 0 },
-            None => PmRule { name: p.name.clone(), template, chunk, text: RuleText::None(Box::new(p)), rl, file: 0 },
+            Some(text) => PmRule { name: std::mem::take(&mut p.name), template, chunk, text, rl, made: false, file: 0 },
+            None => PmRule { name: p.name.clone(), template, chunk, text: RuleText::None(Box::new(p)), rl, made: false, file: 0 },
         }
     }
     /// The whole rule.

@@ -218,6 +218,10 @@ pub struct Confidence {
     pub worth: bool,
     /// In an imagined walk, take the least tried of the operators that are equally good so far.
     pub spread: bool,
+    /// Forget RL rules made by templates that were never updated, once they no longer match and there are
+    /// so many (0: never).
+    pub forget: usize,
+    pub old: super::forget::Forget,
     /// Decision cycles an uncertain impasse may last.
     pub budget: u32,
     /// The error probability a chunk may carry.
@@ -285,6 +289,8 @@ impl Default for Confidence {
             unsurprised: 0.0,
             worth: false,
             spread: true,
+            forget: super::forget::MANY,
+            old: Default::default(),
             budget: 500,
             max_error: 0.001,
             agree: 6,

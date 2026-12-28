@@ -36,6 +36,7 @@ pub mod bttrace;
 pub mod api;
 pub mod idgc;
 pub mod rl;
+pub mod forget;
 pub mod rltmpl;
 pub mod wma;
 pub mod epmem;

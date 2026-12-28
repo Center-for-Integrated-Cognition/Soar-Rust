@@ -654,12 +654,13 @@ pub struct Kernel {
     /// The matches (template, canonical instantiated conditions) whose rule the Rete already
     /// holds: a template firing them again makes a duplicate, so it is dropped before the rule
     /// is built. Each with that rule, which may be excised later.
-    pub tmpl_seen: super::fx::FxMap<Vec<u64>, u32>,
+    pub tmpl_seen: super::fx::FxMap<u128, u32>,
     /// The condition orders of the rules made while running, by the rules' shapes.
     pub ord_shapes: crate::matching::shapes::Kept,
     /// Rules' conditions unpacked for explaining instantiations (`rccodec`).
     pub rc_cache: super::rccodec::RcCache,
-    pub tmpl_key: Vec<u64>,
+    /// Of the rule that is being made: its key in `tmpl_seen`, and the forgotten rule that it was.
+    pub tmpl_key: (u128, Option<u32>),
     /// The specification's number for the next identifier made (0: the next in turn).
     pub forced_gnum: u64,
     /// The trace (`crate::agent::Ev` parts for the command line), its flags
@@ -910,7 +911,7 @@ impl Kernel {
             tmpl_seen: Default::default(),
             ord_shapes: Default::default(),
             rc_cache: Default::default(),
-            tmpl_key: vec![],
+            tmpl_key: (0, None),
             n_templates: 0,
             forced_gnum: 0,
             events: vec![],

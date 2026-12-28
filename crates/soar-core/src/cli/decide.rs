@@ -246,7 +246,7 @@ impl Agent {
     /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
         use crate::kernel::confidence::Results;
-        const USE: &str = "Syntax: decide confidence [impasse|expectation on|off | evidence|kinds|records|judge|spread on|off | margin|z|variance|calm|budget|max-error|agree <value> | results auto|whole|start | rules]";
+        const USE: &str = "Syntax: decide confidence [impasse|expectation on|off | evidence|kinds|records|judge|spread|forget on|off | forget <count> | margin|z|variance|calm|budget|max-error|agree <value> | results auto|whole|start | rules]";
         if a == ["rules"] {
             let mut o = String::new();
             for (i, p) in self.k.prods.iter().enumerate().filter(|(_, p)| p.rl.rule && p.rl.conf.n() > 0.0) {
@@ -274,6 +274,9 @@ impl Agent {
                 ("records", "on" | "off", _) => k.conf.records = *v == "on",
                 ("judge", "on" | "off", _) => k.conf.judge = *v == "on",
                 ("spread", "on" | "off", _) => k.conf.spread = *v == "on",
+                ("forget", "on", _) => k.conf.forget = crate::kernel::forget::MANY,
+                ("forget", "off", _) => k.conf.forget = 0,
+                ("forget", _, Some(x)) => k.conf.forget = x as usize,
                 ("margin", _, Some(x)) => k.conf.margin = x,
                 ("z", _, Some(x)) => k.conf.z = x,
                 ("variance", _, Some(x)) => k.conf.variance = x,
@@ -291,7 +294,7 @@ impl Agent {
         let c = &self.k.conf;
         let [made, better, equal, out, stuck] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  expectation  {} (an impasse when a reward falls short)\n  margin     {}\n  z          {}\n  variance   {}\n  calm       {} ({} outcomes since the last surprise)\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  records    {} (values from the one-step records)\n  judge      {} (the model, by its one-step outcomes)\n  spread     {} (imagined walks take the least tried of equally good operators)\n  results    {} (what a numeric result says of a value)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nFailed expectations: {} impasses, {} of them with nothing new to test\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  expectation  {} (an impasse when a reward falls short)\n  margin     {}\n  z          {}\n  variance   {}\n  calm       {} ({} outcomes since the last surprise)\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  records    {} (values from the one-step records)\n  judge      {} (the model, by its one-step outcomes)\n  spread     {} (imagined walks take the least tried of equally good operators)\n  forget     {} (RL rules from templates that were never updated, {} at least at a time: {} forgotten, {} made again)\n  results    {} (what a numeric result says of a value)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nFailed expectations: {} impasses, {} of them with nothing new to test\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
             if c.expect { "on" } else { "off" },
             g6(c.margin),
@@ -307,6 +310,10 @@ impl Agent {
             if c.records { "on" } else { "off" },
             if c.judge { "on" } else { "off" },
             if c.spread { "on" } else { "off" },
+            if c.forget > 0 { "on" } else { "off" },
+            c.forget,
+            c.old.count.0,
+            c.old.count.1,
             match c.results {
                 Results::Auto => "auto",
                 Results::Whole => "whole",
