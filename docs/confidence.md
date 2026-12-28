@@ -859,7 +859,7 @@ eight puzzle: spreading needs the short walks of the last section. With them the
 - **The family's fifteen puzzle** is won for the first time, but only with walks of at most 15 moves and 7 minutes: one run, first game lost after 84,000 decisions, then 19 of 19 won. Within
   the usual 90 s it finishes no game. If a third or a half of the walks are that short, the run is out of memory (3.5 GB) after the first game: each situation visited makes RL rules. Short walks
   of 15 moves are not the default, as Hanoi with 5 discs falls to 65% with a third of them.
-- **KenKen 4x4 from English** has 83% to 78% of goals over 7 problems, some up and some down.
+- **KenKen 4x4 from English** has 82% to 78% of goals over 7 problems, some up and some down (78% before the walk limit).
 - **Where chance matters nothing changes**: dice regret 0.0050 and 0.0049 (60 seeds, standard error 0.0004), blackjack 0.0066 and 0.0078 (4 seeds, 0.001), chains the same.
 - Knight's tour (8x8) and KenKen 6x6 are as they were.
 
