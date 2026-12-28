@@ -1,0 +1,166 @@
+before (PR 31) and after, 4 seeds, 20 episodes, 90 s a run
+40 right 40 goals 93.2 -> 93.4, change +0.2 (se 0.3) moves/goal 0.99x (se 2%) dec 0.92x (se 3%)
+40 right vs before PR31 40 goals 93.1 -> 93.4, change +0.3 (se 0.9) moves/goal 1.01x (se 3%) dec 0.84x (se 6%)
+40 learned 40 goals 86.1 -> 87.5, change +1.4 (se 1.1) moves/goal 1.00x (se 4%) dec 0.96x (se 3%)
+40 learned vs before PR31 40 goals 87.8 -> 87.5, change -0.3 (se 1.0) moves/goal 1.01x (se 6%) dec 1.05x (se 5%)
+own 13 goals 64.3 -> 68.7, change +4.4 (se 2.8) moves/goal 0.92x (se 8%) dec 0.93x (se 10%)
+own vs PR30 13 goals 62.9 -> 68.7, change +5.8 (se 6.6) moves/goal 0.78x (se 17%) dec 0.92x (se 21%)
+regenerated 18 goals 87.5 -> 85.8, change -1.6 (se 1.3) moves/goal 0.98x (se 3%) dec 0.83x (se 18%)
+
+each line: episodes, goals, moves for each goal, decisions for each episode; columns: before PR 31 | PR 31 | now
+40 tasks, right model (last column: a third of the walks at most 15 moves, not kept)
+4-corner-knights           |  80 100%    4.0    100 |  80 100%    4.0    102 |  80 100%    4.0    110 |  80 100%    4.0    117
+8-men-on-a-raft            |  80 100%   24.0    220 |  80 100%   24.0    210 |  80 100%   24.0    221 |  80 100%   24.0    249
+blocks-world               |  80 100%    5.0     65 |  80 100%    4.5     60 |  80 100%    5.0     69 |  80 100%    4.5     63
+eight-puzzle               |  80 100%    3.2    188 |  80 100%    3.0     71 |  80 100%    3.0     36 |  80 100%    3.0     30
+family-crossing            |  80   0%    0.0    252 |  80   0%    0.0    246 |  80   5% 3924.5    224 |  80   5% 3922.5    232
+fifteen-puzzle             |  60  75%    1.0     48 |  80 100%    1.0     38 |  80 100%    1.0     21 |  80 100%    1.0     16
+five-puzzle                |  80 100%    3.0     44 |  80 100%    3.0     29 |  80 100%    3.0     25 |  80 100%    3.0     24
+four-map-coloring          |  80 100%    3.0    145 |  80 100%    3.0    144 |  80 100%    3.0    142 |  80 100%    3.0    142
+fox-goose-bean             |  80 100%    7.0     45 |  80 100%    7.0     44 |  80 100%    7.0     46 |  80 100%    7.0     44
+frogs-and-toads            |  80 100%    8.0     38 |  80 100%    8.0     37 |  80 100%    8.0     37 |  80 100%    8.0     37
+golf-solitaire             |  80 100%    9.0     49 |  80 100%    9.0     49 |  80 100%    9.0     46 |  80 100%    9.0     49
+jealous-husbands           |  80  99%   14.8    420 |  80  96%   13.9    349 |  80  98%   20.1    360 |  80  95%   14.3    403
+jealous-wives              |  80 100%   12.4    336 |  80  99%   14.7    389 |  80  99%   14.9    409 |  80 100%   15.8    442
+kakuro                     |  80  85%    4.5    974 |  80  86%    4.4    934 |  80  92%    4.2    965 |  80  95%    4.2    943
+killer-sudoku              |  80 100%    4.0    278 |  80 100%    4.0    259 |  80 100%    4.0    265 |  80 100%    4.0    263
+king-stacking-frogs        |  80  99%    3.1    340 |  80  99%    5.6    257 |  80 100%    3.0    186 |  80 100%    3.0    174
+knights-tour               |  80 100%   11.0     44 |  80 100%   11.0     46 |  80 100%   11.0     47 |  80 100%   11.0     47
+lazy-stacking-frogs        |  80 100%    3.0    177 |  80  99%    5.5    118 |  80  99%    5.6    116 |  80 100%    3.0     63
+mahjong                    |  80 100%    4.0    107 |  80 100%    4.0     95 |  80 100%    4.0     85 |  80 100%    4.0     97
+missionaries-and-cannibals |  80   0%    0.0    276 |  80   0%    0.0    283 |  80   0%    0.0    261 |  80   0%    0.0    260
+n-kings                    |  80  99%    4.0   1038 |  80 100%    4.0   1106 |  80 100%    4.0   1070 |  80 100%    4.0   1086
+n-knights                  |  80  96%    8.2   3266 |  80  98%    8.1   3287 |  80  98%    8.2   3255 |  73  96%    8.2   3301
+n-queens                   |  80  99%    4.0   1071 |  80 100%    4.0   1004 |  80  96%    4.1    978 |  80  99%    4.0   1002
+n-rooks                    |  80 100%    4.0    971 |  80 100%    4.0   1093 |  80 100%    4.0    948 |  80 100%    4.0    899
+peg-solitaire              |  80 100%    8.0    117 |  80 100%    8.0    109 |  80 100%    8.0    111 |  80 100%    8.0    115
+pushing-maze               |  80  99%    6.7    159 |  80 100%    4.1     91 |  80 100%    4.0     39 |  80 100%    4.0     43
+shuffle                    |  80  99%    3.0    275 |  80 100%    3.0    258 |  80 100%    3.0    234 |  80  99%    3.0    234
+simple-maze                |  80 100%    3.0     21 |  80 100%    3.0     22 |  80 100%    3.0     23 |  80 100%    3.0     23
+sokoban                    |  80  98%   13.2    443 |  80 100%    8.1    247 |  80  99%   10.6    311 |  80  99%   10.7    248
+sorting                    |  80 100%    3.6    313 |  80 100%    4.6    330 |  80 100%    4.6    297 |  80 100%    4.5    301
+stacking-frogs             |  80 100%    3.0    228 |  80 100%    3.0    188 |  80 100%    3.0    154 |  80 100%    3.0    146
+sudoku                     |  80  99%    4.0    282 |  80 100%    4.0    276 |  80 100%    4.0    265 |  80 100%    4.0    257
+sujiko                     |  80  99%    4.0   1072 |  80  98%    4.1   1163 |  80  96%    4.0   1090 |  80  96%    4.0   1054
+suko                       |  80  92%    4.2   1229 |  80  88%    4.4   1219 |  80  85%    4.5   1161 |  80  90%    4.3   1117
+survo                      |  80  96%    4.1   1145 |  80  81%    4.5   1071 |  80  76%    4.6    990 |  80  84%    4.4   1138
+tower-of-hanoi             |  80 100%    7.5     73 |  80 100%    7.8     62 |  80 100%    7.0     55 |  80 100%    7.5     61
+tower-of-hanoi-4           |  80 100%   18.3    180 |  80 100%   21.1    233 |  80 100%   16.9    178 |  80 100%   18.0    196
+tower-of-hanoi-5           |  80  91%   69.7    629 |  80  88%   77.7    963 |  80  94%   60.4    810 |  80  65%  165.2   1622
+traveling-salesman         |  80 100%   11.0    120 |  80 100%   11.0    125 |  80 100%   11.0    136 |  80 100%   11.0    132
+tri-peaks-solitaire        |  80 100%    9.0     69 |  80 100%    9.0     68 |  80 100%    9.0     68 |  80 100%    9.0     68
+{'j2': 93.1, 'f40': 93.2, 'g40': 93.4, 't40r': 93.1}
+
+40 tasks, learned model
+4-corner-knights           |  80 100%    4.7    209 |  80 100%    4.2    199 |  80 100%    4.2    193
+8-men-on-a-raft            |  80  95%   24.2    269 |  80  96%   24.1    273 |  80  96%   24.1    271
+blocks-world               |  80 100%    5.3    124 |  80 100%    4.5    103 |  80 100%    4.6    116
+eight-puzzle               |  60  75%    3.1     81 |  60  75%    3.2     95 |  80 100%    3.1     66
+family-crossing            |  80   2% 7917.0    295 |  80   0%    0.0    291 |  80  10% 1900.0    267
+fifteen-puzzle             |  80 100%    1.2    106 |  80 100%    1.1    114 |  80 100%    1.1     57
+five-puzzle                |  80 100%    3.1     67 |  80 100%    3.1     57 |  80 100%    3.0     47
+four-map-coloring          |  80  96%    3.0    187 |  80  95%    3.1    182 |  80  95%    3.1    175
+fox-goose-bean             |  80  90%    7.2     67 |  80  90%    7.1     79 |  80  89%    7.2     77
+frogs-and-toads            |  80 100%    8.0     50 |  80 100%    8.0     46 |  80 100%    8.0     46
+golf-solitaire             |  80  96%    9.1     69 |  80  94%    9.1     87 |  80  94%    9.1     88
+jealous-husbands           |  80  84%   25.4   1106 |  80  84%   16.6    945 |  80  88%   14.9   1067
+jealous-wives              |  80  86%   17.2   1097 |  80  86%   17.4   1140 |  80  92%   14.7   1030
+kakuro                     |  80  78%    4.5   1140 |  80  84%    4.4   1229 |  80  82%    4.5   1243
+killer-sudoku              |  80  95%    4.1    306 |  80  95%    4.1    279 |  80  95%    4.1    286
+king-stacking-frogs        |  56  85%   12.3    907 |  57  67%   16.2    864 |  44  62%   15.2    862
+knights-tour               |  80  98%   11.2    121 |  80  98%   11.2    123 |  80  98%   11.2    126
+lazy-stacking-frogs        |  61  74%    6.6    239 |  44  57%   13.4    332 |  40  62%   35.2    305
+mahjong                    |  80 100%    4.0    264 |  80  96%    4.1    473 |  80  96%    4.1    551
+missionaries-and-cannibals |  80   0%    0.0    385 |  80   0%    0.0    325 |  80   0%    0.0    441
+n-kings                    |  80 100%    4.0   1863 |  80 100%    4.0   1851 |  80  99%    4.0   1769
+n-knights                  |  37  97%    8.2   3604 |  40  89%    8.7   3475 |  35  88%    8.7   3429
+n-queens                   |  80 100%    4.0   1594 |  80  99%    4.0   1544 |  80 100%    4.0   1479
+n-rooks                    |  80 100%    4.0   1828 |  80 100%    4.0   1802 |  80 100%    4.0   1788
+peg-solitaire              |  80  92%    8.6    223 |  80  90%    8.8    244 |  80  90%    8.8    238
+pushing-maze               |  80 100%    4.3     83 |  80  99%    7.6    241 |  80  99%    7.0    320
+shuffle                    |  80  95%    3.1    294 |  80  95%    3.1    301 |  80  95%    3.1    295
+simple-maze                |  80 100%    3.0     42 |  80 100%    3.0     47 |  80 100%    3.0     48
+sokoban                    |  80  85%   43.6   1133 |  80  90%   30.5   1226 |  80  88%   38.7   1475
+sorting                    |  80 100%    4.3    433 |  80 100%    5.5    575 |  80 100%    4.8    445
+stacking-frogs             |  46  81%   12.5    775 |  35  89%   15.9   1154 |  32  80%   24.2   1044
+sudoku                     |  80  95%    4.1    324 |  80  95%    4.1    317 |  80  95%    4.1    302
+sujiko                     |  80  94%    4.1   1470 |  80  95%    4.1   1487 |  80  96%    4.0   1553
+suko                       |  80  89%    4.3   1336 |  80  90%    4.2   1427 |  80  89%    4.3   1328
+survo                      |  80  66%    4.9   1200 |  80  71%    4.8   1258 |  80  64%    5.1   1237
+tower-of-hanoi             |  80 100%    7.5    102 |  80 100%    7.6    114 |  80 100%    7.0    106
+tower-of-hanoi-4           |  80 100%   19.9    210 |  80  99%   22.2    268 |  80 100%   19.0    264
+tower-of-hanoi-5           |  80  78%  118.0   1167 |  80  45%  291.7   1959 |  80  79%  104.3    943
+traveling-salesman         |  80  94%   11.7    396 |  80  95%   11.6    365 |  80  95%   11.6    370
+tri-peaks-solitaire        |  80  91%    9.3    472 |  80  89%    9.5    509 |  80  85%    9.6    595
+{'a40o': 87.8, 'a40f': 86.1, 'a40g': 87.5}
+
+families' own agents, right model
+own-blocks-world-look-ahead |  80 100%    3.0     35 |  80 100%    3.0     34 |  80 100%    3.0     40
+own-blocks-world-random    |  80 100%    2.0     30 |  80 100%    2.0     29 |  80 100%    2.0     30
+own-blocks-world-simple    |  80 100%    6.0     35 |  80 100%    6.0     36 |  80 100%    6.0     36
+own-eight-puzzle           |   2  25%   13.0   5025 |  31  75%    7.8   1801 |  80 100%    6.3    670
+own-fifteen-puzzle         |   0   0%    0.0      0 |   0   0%    0.0      0 |   0   0%    0.0      0
+own-kenken-4-5             |  80  54%  145.3    399 |  80  52%  148.0    805 |  80  54%  144.0    786
+own-kenken-6-1             |  25  61%  597.2   1419 |  14  50%  652.0   1330 |  15  62%  556.2   1338
+own-kenken-6-2             |  29   4% 8764.0   1374 |  10   8% 3129.0   1618 |   9  33% 1414.0   1764
+own-kenken-6-3             |  62  49%  658.2    935 |  14  50%  633.9   1321 |  16  44%  746.0   1330
+own-knights-6              |  24 100%   87.8   2678 |   9 100%   72.3   2187 |   6 100%   77.0   2624
+own-knights-8              |   1  25%   65.0   5578 |   0   0%    0.0      0 |   0   0%    0.0      0
+own-mac-look-ahead         |  80 100%   13.8     95 |  80 100%   12.0     93 |  80 100%   13.3     85
+own-water-jug-look-ahead   |  80 100%    4.0     38 |  80 100%    4.0     37 |  80 100%    4.0     33
+{'own1/K': 62.9, 'fown': 64.3, 'gown': 68.7}
+
+families from English, right model
+blocks-world               |  80 100%    3.0     40 |  80 100%    3.0     40 |  80 100%    3.0     39
+blocks-world-random        |  80 100%    2.0     28 |  80 100%    2.0     28 |  80 100%    2.0     28
+blocks-world-relevant      |  80 100%    3.0     36 |  80 100%    3.0     37 |  80 100%    3.0     36
+blocks-world-rl            |  80 100%    4.0     79 |  80 100%    4.5     80 |  80 100%    4.0     76
+blocks-world-simple        |  80 100%    8.7    287 |  80 100%    7.9    238 |  80 100%    7.0    239
+eight-puzzle               |  80 100%    8.8    320 |  80  99%    7.8   1452 |  80 100%    5.0     66
+fifteen-puzzle             |   0   0%    0.0      0 |   0   0%    0.0      0 |   0   0%    0.0      0
+kenken-4-1                 |  80  79%   18.3    668 |  80  86%   17.5    628 |  80  82%   18.0    580
+kenken-4-2                 |  80  92%   16.5    526 |  80  89%   17.0    479 |  80  86%   17.2    485
+kenken-4-3                 |  80  81%   17.8    891 |  80  81%   18.0    766 |  80  72%   19.3    855
+kenken-4-4                 |  80  44%   28.7   1895 |  63  58%   20.8   1719 |  54  40%   26.5   1900
+kenken-4-5                 |  80  71%   20.6    735 |  80  79%   18.8    773 |  80  89%   17.6    773
+kenken-4-6                 |  80  94%   16.5    362 |  80  90%   16.8    388 |  80  88%   17.0    397
+kenken-4-7                 |  80  88%   17.5    475 |  80  92%   16.7    481 |  80  88%   17.2    523
+left-right                 |  80 100%    1.0      4 |  80 100%    1.0      4 |  80 100%    1.0      4
+missionaries-cannibals     |  80 100%   12.1     75 |  80 100%   14.0     77 |  80 100%   15.1     78
+towers-of-hanoi            |  80 100%    8.5     65 |  80 100%    7.5     62 |  80 100%    7.0     60
+water-jug                  |  80 100%    4.0     32 |  80 100%    4.0     41 |  80 100%    4.0     31
+{'i2': 86.0, 'freg': 87.5, 'greg': 85.8}
+
+forms, 45 s: 0 as before, 1 least tried of equally good, 2 untried ones first whatever the value; n walks of any length, c 50 moves at half of the decisions, t 15/50/any by thirds, q 15 at half; goals/games of each run
+own-eight-puzzle 0c              goals/run 7.7 dec/game 811 | 20/20 0/0 3/3
+own-eight-puzzle 0n              goals/run 0.3 dec/game 2011 | 0/0 0/0 1/1
+own-eight-puzzle 1c              goals/run 20.0 dec/game 772 | 20/20 20/20 20/20
+own-eight-puzzle 1n              goals/run 0.0 dec/game 0 | 0/0 0/0
+own-eight-puzzle 2c              goals/run 20.0 dec/game 1034 | 20/20 20/20
+own-eight-puzzle 2n              goals/run 0.0 dec/game 0 | 0/0 0/0
+own-fifteen-puzzle 0c            goals/run 0.0 dec/game 0 | 0/0 0/0 0/0
+own-fifteen-puzzle 0n            goals/run 0.0 dec/game 0 | 0/0 0/0 0/0
+own-fifteen-puzzle 1c            goals/run 0.0 dec/game 0 | 0/0 0/0 0/0
+own-fifteen-puzzle 1n            goals/run 0.0 dec/game 0 | 0/0 0/0
+own-fifteen-puzzle 2c            goals/run 0.0 dec/game 0 | 0/0 0/0
+own-fifteen-puzzle 2n            goals/run 0.0 dec/game 0 | 0/0 0/0
+own-knights-6 0c                 goals/run 1.0 dec/game 2726 | 1/1 1/1 1/1
+own-knights-6 0n                 goals/run 0.7 dec/game 2564 | 1/1 0/0 1/1
+own-knights-6 1c                 goals/run 1.0 dec/game 2483 | 2/2 1/1 0/0
+own-knights-6 1n                 goals/run 1.0 dec/game 2834 | 1/1 1/1
+own-knights-6 2c                 goals/run 1.0 dec/game 2452 | 1/1 1/1
+own-knights-6 2n                 goals/run 1.0 dec/game 2834 | 1/1 1/1
+tower-of-hanoi-5 0c              goals/run 17.0 dec/game 1019 | 17/20 20/20 14/20
+tower-of-hanoi-5 0n              goals/run 19.3 dec/game 693 | 19/20 19/20 20/20
+tower-of-hanoi-5 1c              goals/run 19.0 dec/game 829 | 19/20 18/20 20/20
+tower-of-hanoi-5 1n              goals/run 16.7 dec/game 722 | 15/20 18/20 17/20
+tower-of-hanoi-5 2c              goals/run 17.5 dec/game 1076 | 17/20 18/20
+tower-of-hanoi-5 2n              goals/run 16.5 dec/game 737 | 15/20 18/20
+own-eight-puzzle 1q              goals/run 20.0 dec/game 475 | 20/20 20/20 20/20 20/20
+own-eight-puzzle 1t              goals/run 20.0 dec/game 319 | 20/20 20/20 20/20 20/20
+tower-of-hanoi-5 1c              goals/run 18.8 dec/game 810 | 19/20 18/20 20/20 18/20
+tower-of-hanoi-5 1q              goals/run 15.8 dec/game 1159 | 20/20 20/20 9/20 14/20
+tower-of-hanoi-5 1t              goals/run 16.5 dec/game 1283 | 13/20 14/20 19/20 20/20
+
+families' fifteen puzzle, 420 s, walks of at most 15 moves (reward, decisions of each game)
+E 0 83869 E 1 4521 E 1 2731 E 1 767 E 1 513 E 1 513 E 1 513 E 1 513 E 1 513 E 1 381 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 E 1 12 

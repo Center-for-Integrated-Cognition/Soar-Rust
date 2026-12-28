@@ -689,7 +689,10 @@ impl Kernel {
         };
         // (`conf_decide`: what is known to be worse is not explored)
         let worse = std::mem::take(&mut self.conf.worse);
-        let open: Vec<(SSym, f64)> = cv.iter().zip(&cl).filter(|x| !worse.contains(x.1)).map(|x| x.0.clone()).collect();
+        let mut open: Vec<(SSym, f64)> = cv.iter().zip(&cl).filter(|x| !worse.contains(x.1)).map(|x| x.0.clone()).collect();
+        if forced == NIL {
+            self.spread(s, &cl, &mut open);
+        }
         let policy = self.rl.p.learning_policy;
         let (mut top_value, mut top_rl) = (cv[0].1, rl && self.prefs.get(cl[0]).rl_contribution);
         if rl && policy & super::rl::OFF_POLICY != 0 {

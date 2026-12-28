@@ -67,6 +67,29 @@ impl Kernel {
         (n, r.len(), sim)
     }
 
+    /// In an imagined walk, of the operators that are best by value only those with the least evidence are left to choose
+    /// among. Where nothing is known yet the walks so spread over what can be done, and do not repeat themselves by chance.
+    pub fn spread(&self, s: u32, cl: &[u32], open: &mut Vec<(crate::sym::Sym, f64)>) {
+        if !self.conf.spread || !self.conf.impasse || !self.conf_cut_off(self.slots.get(s).id) {
+            return;
+        }
+        let top = open.iter().map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
+        if open.iter().filter(|x| x.1 == top).count() < 2 {
+            return;
+        }
+        // (evidence of the operators that are best; none for the others, which stay)
+        let n: Vec<Option<f64>> = open
+            .iter()
+            .map(|x| match &x.0 {
+                crate::sym::Sym::Int(i) if x.1 == top => Some(self.silent_evidence(s, self.prefs.get(cl[i.get() as usize]).value).0),
+                _ => None,
+            })
+            .collect();
+        let least = n.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+        let mut n = n.into_iter();
+        open.retain(|_| n.next().unwrap().is_none_or(|n| n == least));
+    }
+
     /// An uncertain impasse begins.
     pub fn silent_begin(&mut self, s: u32, candidates: u32) {
         let mut v = vec![];

@@ -216,6 +216,8 @@ pub struct Confidence {
     pub unsurprised: f64,
     /// Some outcome was worth something. Until then nothing is a surprise, and that tells nothing.
     pub worth: bool,
+    /// In an imagined walk, take the least tried of the operators that are equally good so far.
+    pub spread: bool,
     /// Decision cycles an uncertain impasse may last.
     pub budget: u32,
     /// The error probability a chunk may carry.
@@ -282,6 +284,7 @@ impl Default for Confidence {
             calm: 30.0,
             unsurprised: 0.0,
             worth: false,
+            spread: true,
             budget: 500,
             max_error: 0.001,
             agree: 6,

@@ -103,6 +103,7 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence kinds on\|off` | on | real and simulated evidence apart; off: all counts as real |
 | `decide confidence records on\|off` | on | values from the one-step records; off: RL's usual update |
 | `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
+| `decide confidence spread on\|off` | on | an imagined walk takes the least tried of the operators that are equally good so far; off: any of them |
 | `decide confidence results auto\|whole\|start` | auto | what a numeric result says of its operator's value: `whole`, evidence for all of it; `start`, where it starts; `auto`, whole with a discount rate of 0 |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
@@ -834,6 +835,33 @@ Before and after, 4 seeds, 20 episodes, 90 s a run (`results/walks-2026-12-28.tx
 - **No gain with a learned model**, and a tenth more decisions. King frogs, lazy frogs and Hanoi with 5 discs looked worse with 4 seeds; 8 more seeds show no clear difference
   (-14, -2 and -12 points, standard errors 24, 15 and 17).
 - **Still not won**: the family's fifteen puzzle, 10 moves from the goal. By chance no walk gets there, long or short; it takes an order or an evaluation, as the selection space has.
+
+### Imagined walks that spread
+
+John Laird, 2026-12-28: "yes" to imagined walks that prefer what was not tried yet. Before, a walk among operators of equal value (all of them, until something is known) chose by chance.
+Now it takes the one with the least evidence (`decide confidence spread on`, the default; kernel/silent.rs). The evidence is what each RL rule already has, so there is nothing new in working
+memory and no decision more. It holds only inside an uncertain impasse, and only between operators of the same value: once one is better, the walk follows it. The agent's own moves are as before.
+
+Forms tried (right model, 3 runs or fewer of 45 s; `results/spread-2026-12-28.txt`): taking untried operators first whatever their value was no better. Walks of any length with it do not win the
+eight puzzle: spreading needs the short walks of the last section. With them the family's own eight puzzle is won in all games.
+
+4 seeds, 20 episodes, 90 s a run (standard errors in brackets):
+
+| | goals | actions for each goal | decisions for each episode |
+|---|---|---|---|
+| 40 tasks, right model | 93.2% to 93.4% (0.3) | 0.99 times (2%) | 0.92 times (3%) |
+| 40 tasks, learned model | 86.1% to 87.5% (1.1) | 1.00 times (4%) | 0.96 times (3%) |
+| families' own agents, 13 problems with choices, right model | 64.3% to 68.7% (2.8) | 0.92 times (8%) | 0.93 times (10%) |
+| families from English, 18 problems, right model | 87.5% to 85.8% (1.3) | 0.98 times (3%) | 0.83 times (18%) |
+
+- **Better**: the families' own eight puzzle 75% to 100% of goals with 0.37 times the decisions; the one from English 1,452 to 66 decisions for each episode; Hanoi with 5 discs with a learned
+  model 45% to 79%, which was the loss of the last section.
+- **The family's fifteen puzzle** is won for the first time, but only with walks of at most 15 moves and 7 minutes: one run, first game lost after 84,000 decisions, then 19 of 19 won. Within
+  the usual 90 s it finishes no game. If a third or a half of the walks are that short, the run is out of memory (3.5 GB) after the first game: each situation visited makes RL rules. Short walks
+  of 15 moves are not the default, as Hanoi with 5 discs falls to 65% with a third of them.
+- **KenKen 4x4 from English** has 82% to 78% of goals over 7 problems, some up and some down (78% before the walk limit).
+- **Where chance matters nothing changes**: dice regret 0.0050 and 0.0049 (60 seeds, standard error 0.0004), blackjack 0.0066 and 0.0078 (4 seeds, 0.001), chains the same.
+- Knight's tour (8x8) and KenKen 6x6 are as they were.
 
 ## Limits
 
