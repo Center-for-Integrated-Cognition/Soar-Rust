@@ -252,9 +252,6 @@ fn failed(a: &Agent) -> (u32, u32) {
 #[test]
 fn a_failed_expectation_leads_to_rules_that_test_more() {
     let (a, rules) = boxes(&["decide confidence expectation on"], 3000);
-    // (half of the chunks recognize, in the substate, what has been tried)
-    let (known, rules): (Vec<String>, Vec<String>) = rules.into_iter().partition(|r| r.contains("^tried yes"));
-    assert!(known.len() >= rules.len() && known.iter().all(|r| r.contains("(state <s1> ^name attend ")), "{known:?}");
     // (the color of the box the operator would pick, as a constant)
     for c in 0..3 {
         let test = format!("^color {c})");
@@ -275,16 +272,4 @@ fn a_failed_expectation_leads_to_rules_that_test_more() {
 fn no_expectation_impasse_unless_turned_on() {
     let (a, rules) = boxes(&[], 1000);
     assert!(rules.is_empty() && failed(&a) == (0, 0));
-}
-
-/// A try that ends right after the failure: RL rules stay over init-soar, and so does what failed.
-#[test]
-fn a_failure_at_the_end_of_a_try_is_kept_over_init_soar() {
-    let (a, _) = boxes(&["decide confidence expectation on"], 0);
-    for _ in 0..40 {
-        // (new, pick, and the decision in which RL sees the reward)
-        a.execute("run 3").unwrap();
-        a.execute("init-soar").unwrap();
-    }
-    assert!(failed(&a).0 > 0, "{:?}", failed(&a));
 }

@@ -1488,7 +1488,7 @@ impl Kernel {
             let lg = self.idd(goal).lower_goal;
             self.update_impasse_items(lg, candidates);
             if impasse_type == UNCERTAIN_IMPASSE && self.conf.exp.open {
-                self.expect_describe(lg);
+                self.expect_describe(lg, s);
             }
             self.on_new_impasse(goal, impasse_type, attribute_of_impasse);
         } else {

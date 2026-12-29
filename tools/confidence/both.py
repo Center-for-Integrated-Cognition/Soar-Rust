@@ -14,7 +14,7 @@ def agent(seed,noise,task,imp,exp,model):
     o=[t, f"decide confidence impasse {'on' if imp else 'off'}"]
     if model:
         o.append("""sp {eval*elaborate (state <s> ^impasse uncertain ^superstate <ss>) (<ss> ^name t ^thing <i>) --> (<s> ^name eval ^thing <i> ^top <ss>)}
-sp {eval*propose*imagine (state <s> ^name eval ^item <i> -^roll) (<i> ^name << use-a use-MB >>) --> (<s> ^operator <o> + =) (<o> ^name imagine ^item <i>) }
+sp {eval*propose*imagine (state <s> ^name eval ^item <i> -^roll) (<i> ^is << a MB >>) --> (<s> ^operator <o> + =) (<o> ^name imagine ^item <i>) }
 sp {eval*apply*imagine (state <s> ^name eval ^operator <o>) (<o> ^name imagine ^item <i>) --> (<s> ^roll <r>) (<r> ^item <i> ^n (+ 1 (rand-int 99)))}
 sp {eval*return (state <s> ^name eval ^roll <r> ^top <ss>) (<r> ^item <i> ^value <v>) (<ss> ^operator <i> +) --> (<ss> ^operator <i> = <v>)}
 sp {eval*propose*next (state <s> ^name eval ^roll <r>) (<r> ^value) --> (<s> ^operator <o> +) (<o> ^name next ^roll <r>)}
@@ -24,7 +24,7 @@ sp {eval*apply*next (state <s> ^name eval ^operator <o> ^roll <r>) (<o> ^name ne
                 q=100-noise if c in wins else noise
                 test=' '.join(f'^f{a} {b}' for a,b in zip(f,c))
                 for v,cmp in ((1.0,'<='),(0.0,'>')):
-                    o.append(f"sp {{model*{op}*{'*'.join(map(str,c))}*{int(v)} (state <s> ^name eval ^thing <i> ^roll <r>) (<i> {test}) (<r> ^item <a> ^n {cmp} {q}) (<a> ^name use-{op}) --> (<r> ^value {v})}}")
+                    o.append(f"sp {{model*{op}*{'*'.join(map(str,c))}*{int(v)} (state <s> ^name eval ^thing <i> ^roll <r>) (<i> {test}) (<r> ^item <a> ^n {cmp} {q}) (<a> ^is {op}) --> (<r> ^value {v})}}")
     o=[x.replace('MB','a' if model==2 else 'b') for x in o]
     return '\n'.join(o)+'\n',w
 def run(a):

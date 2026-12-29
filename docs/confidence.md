@@ -297,31 +297,27 @@ working memory. It works without an internal action model.
 **The impasse** (`decide confidence expectation on`, `kernel/expect.rs`). RL already works out how far
 a real reward, with what follows it, is from the value its operator had. When it falls short by more
 than the margin in the top state, the RL rules behind that value are noted. The next time one of them speaks for
-a candidate there is a substate with `^impasse failed-expectation` and the operators in question
-(`^failed`). What RL rules test is never shown in working memory (John, 2026-12-29; until then there was a
-description, `^rule`). The impasse ends when an RL rule has been learned, when the substate has nothing left to do, or with the
-budget. It does not need `decide confidence impasse on`, and by itself leaves exploration as it is.
+a candidate there is a substate with `^impasse failed-expectation`, the operators in question
+(`^failed`), and what their RL rules tested (`^rule`; the form is at `expect_describe`). It ends when an
+RL rule has been learned, when the substate has nothing left to do, or with the budget. It does not
+need `decide confidence impasse on`, and by itself leaves exploration as it is.
 
 **When it stops.** If the substate finds nothing new to test, its RL rules are marked with how many of
 them there were for the operator. A failure leads to another impasse only if one of the operator's
 rules is unmarked, or if fewer rules speak for it than were marked. This is a small table outside
 working memory, which starts again when a rule is excised and is not saved.
 
-**The library** (`library/attend.soar`). A problem space with one operator, attend, which knows nothing about the rules.
+**The library** (`library/attend.soar`). A problem space with one operator, attend. It takes the most
+general of the RL rules with something left to try and one more property: a symbol or an integer on the
+operator, on the state, on what these point to, or on the input link and what that points to. It
+goes through what the rule tested and the property, and returns a numeric preference of 0. The chunk is
+an RL rule with the conditions of the first one plus the property, as constants. This is close to the
+way Miller's SCA learns concepts from general to specific, but a step is taken only after a failure. No rule in it
+names an operator or a property of a task. A task can add preferences among the attend operators
+(they do not get into the chunk), and set `^attend-limit`: how many properties may be put
+together, 2 if absent.
 
-1. It is proposed for each property of the situation: a symbol or an integer on the operator, on the state, on what these point to, on
-   the input link and what that points to, or on what a relation on `^world` ties to an argument of the operator; or the same value in two
-   of the operator's things (the block and the place have the same color). One is picked at random unless the task adds preferences.
-2. The first time, nothing applies it, and in a second substate a rule returns `^tried yes`. The chunk recognizes that property for that
-   operator from then on. This is how the agent knows what it has tried.
-3. Then it applies: it tests the property in the state above and returns a numeric preference of 0. The chunk is an RL rule for operators
-   of that name in that task, with the property as a constant, or one variable in two places for a relation.
-4. What is recognized at the start is rejected. Two properties together come when each has been tried alone; `^attend-limit 1` on the state turns that off.
-
-This is close to the way Miller's SCA learns concepts from general to specific, but a step is taken only after a failure. Operators need a
-`^name`. The kernel leaves out of these chunks why the operators above were selected (operator selection knowledge).
-
-**Test** (`tools/confidence/attend.py`; results/attend-2026-12-29.txt). A thing with 6 properties of 3
+**Test** (`tools/confidence/attend.py`; results/attend-2026-12-24.txt). A thing with 6 properties of 3
 values each, two operators, and a payoff that depends on one property (or on two together), a
 different one for each operator. 2,000 trials, 20 seeds, 20% of the payoffs flipped. Regret is over the last 400
 trials, and includes about 0.015 to 0.025 for epsilon-greedy exploration.
@@ -329,53 +325,14 @@ trials, and includes about 0.015 to 0.025 for epsilon-greedy exploration.
 | RL rules | one property matters | two matter together | impasses | in the last 400 trials |
 |---|---|---|---|---|
 | general only | 0.092 | 0.128 | | |
-| the library, one at a time | 0.017 | 0.069 | 50 | 0 |
-| the library, up to two | 0.014 | 0.034 | 362 | 0 to 1 |
+| the library, one at a time | 0.019 | 0.060 | 50 | 0 |
+| the library, up to two | 0.014 | 0.030 | 362 | 1 to 2 |
 | templates for all, by hand | 0.016 | 0.032 | | |
 | templates for what matters, by hand | 0.014 | 0.015 | | |
 
 An impasse takes about 2 decisions. In a second task (tests/confident_chunks.rs) the property
 that matters is on an object the operator points to. It showed that the library did not look there,
-which it now does for any task. The version before 2026-12-29, which read the rules, had 0.019, 0.060, 0.014 and 0.030.
-
-**In puzzles** (`tools/confidence/general/attend_puzzles.py`; results/attend-puzzles-2026-12-29.txt). RL alone, without lookahead or a model; 20 tries, another start
-each time, at most 200 actions a try, one property a rule.
-
-1. **With a reward only at the goal it does not help.** At the margin of 0.1 there is no failed expectation: a step without progress falls short by a tenth
-   of a value that is itself small. At 0.001 nearly every step is one, 74 to 127 impasses a run, and the new rules' values stay near 0. The goal is
-   reached in 16% of the last four tries, for 25% with one general rule an operator (sorting, 8 seeds). In the first 4 seeds it was 62%, which did not hold.
-2. **With a reward for each part of the goal reached or lost, it does in sorting.** The task's `^achieved` gives it, as the change of a potential, which
-   leaves the best way to act as it is. All agents get the same reward. Sorting, 16 seeds, actions with decisions beside them:
-
-| RL rules | first four tries | goals | last four tries | goals |
-|---|---|---|---|---|
-| one for each operator | 160 (162) | 33% | 172 (174) | 25% |
-| one for each whole situation | 92 (94) | 82% | 16 (18) | 100% |
-| general, more specific after failures | 26 (60) | 100% | 5.7 (11) | 100% |
-| both | 16 (37) | 100% | 5.1 (9) | 100% |
-
-   Standard errors: 6 to 8 actions in the first two rows (2 at the end of the second), 4 and 2 in the first four tries of the others, 0.5 at the end.
-   The very first try is won in 16 of 16 runs, for 8 of 16 with a rule for each situation. Without relations as properties, the last four tries take 36 actions (14; 8 seeds) for 5.3.
-3. **Not in the five puzzle** (8 seeds). General and more specific rules reach the goal in 28% of the last four tries, and rules for each situation in 84%; together 38%, so
-   there the general rules do harm. Parts of the goal must be undone on the way there, which one property of a move does not say.
-4. **More puzzles, after a fix.** `library/progress.soar` holds this reward now, and the noted failure stays over init-soar as the RL rules do
-   (before, a failure at the last step of a try was lost, so puzzles with dead ends never had an impasse). See the next section.
-5. Two properties together do not finish: a puzzle has about a hundred properties, so thousands of pairs.
-
-**A reward for parts of the goal** (`library/progress.soar`, optional; John, 2026-12-29; results/progress-2026-12-29.txt). It reads `^desireds.achieved`, and does
-nothing useful where the goal is one part, as in most of the puzzles (Hanoi, blocks world, mazes, crossings). It works in the top state only, so not in lookahead. RL alone in the 15 puzzles
-with several parts that were tried, 20 tries:
-
-1. **By itself, with a rule for each situation, it helps some** (8 seeds): goals 32% for 21% in the first four tries (difference 11, standard error over puzzles 4), 65% for 58% in the
-   last four (6, 5). Most in sorting, sujiko and suko; the fox, goose and bean are worse at the end (56% for 81%).
-2. **General to specific with it gains in sorting only.** With new seeds (31-38) sorting takes 49 actions (16) in the first four tries and 27 (19) in the last, for 93 (13) and 16 (3)
-   with a rule for each situation: one run of 8 lost most of its tries. Added to the rules for each situation: 27 (6) and 4.8 (0.4), and no try lost.
-3. **Elsewhere it does not help or does harm.** Added to the rules for each situation, goals in the last four tries: knights 34% for 100%, five puzzle 38% for 62%, sujiko 34% for 72%,
-   suko 6% for 50% (8 seeds each). In the first 4 seeds sujiko and suko looked better with it, which did not hold. Some runs of n-queens, n-kings, n-knights and
-   the jealous husbands do not finish: boards have too many properties.
-
-So one property for each rule is enough where a move is good or bad by itself. Where that depends on what else is the case, the general rules average over it, and their values, which add
-to those of the exact rules, mislead.
+which it now does for any task. It has been tried on these two small tasks only.
 
 **Together with the uncertain impasse** (`tools/confidence/both.py`; 1,000 trials, 6 seeds, two properties
 matter, 20% of payoffs flipped). The two answer different questions: the uncertain impasse asks which operator is better,
@@ -388,12 +345,12 @@ too, and its chunks already test what it depends on.
 | Model | Impasses on | regret, last 200 trials | decisions per trial |
 |---|---|---|---|
 | none | uncertain | 0.118 | 2.0 |
-| none | failed expectation | 0.046 | 3.0 |
-| none | both | 0.046 | 3.0 |
+| none | failed expectation | 0.036 | 2.7 |
+| none | both | 0.038 | 2.7 |
 | of both operators | uncertain | 0.000 | 217 |
-| of both operators | both | 0.001 | 301 |
-| of one operator | uncertain | 0.007 | 27 |
-| of one operator | both | 0.020 | 55 |
+| of both operators | both | 0.002 | 305 |
+| of one operator | uncertain | 0.021 | 23 |
+| of one operator | both | 0.017 | 64 |
 
 **Operators that simulation says nothing about** (`kernel/silent.rs`; John agreed 2026-12-24). An operator is
 silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: its time was up
@@ -1053,6 +1010,22 @@ and set the relation apart as clearly as all situations with the imagined ones d
 uncertain impasse, where the candidates are together already, with nothing added to the other decisions.
 
 The properties to choose from were given to the script, and seeds 1 and 2 of these puzzles were used to pick the signal.
+
+### A reward for parts of the goal
+
+`library/progress.soar`, optional, not in `all.soar` (John Laird, 2026-12-29; results/progress-2026-12-29.txt). It rewards each part of the goal that is
+reached and takes that back when the part is lost: the change of a potential, which leaves the best way to act as it is. It reads `^desireds.achieved`, and does
+nothing useful where the goal is one part, as in most of the puzzles (Hanoi, blocks world, mazes, crossings). It works in the top state only, so not in
+lookahead.
+
+RL alone in the 15 puzzles with several parts that were tried, one RL rule for each whole situation, 20 tries, 8 seeds: goals 32% for 21% in the first four
+tries (difference 11, standard error over puzzles 4), and 65% for 58% in the last four (6, 5). Most in sorting, sujiko and suko; the fox, goose and bean are
+worse at the end (56% for 81%).
+
+**From general to specific inside Soar** was tried with it: a failed expectation (`library/attend.soar`) adds RL rules that test one more property. It
+gained in sorting only (new seeds: 49 actions (16) in the first four tries for 93 (13)), and did harm in knights, the five puzzle, sujiko and suko, where one
+property does not decide whether a move is good. John ended the experiment on 2026-12-29, and the impasse and the library go. The numbers are in
+results/attend-puzzles-2026-12-29.txt and progress-2026-12-29.txt; the code is in the history of this branch (65f885b).
 
 ## Limits
 

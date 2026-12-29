@@ -7,14 +7,14 @@ for them otherwise. The design, results and limits are in [docs/confidence.md](.
 |---|---|---|---|
 | [rewards.soar](rewards.soar) | nothing | passes `^reward` on the state to RL | `^reward` for one decision |
 | [lookahead.soar](lookahead.soar) | an operator tie or `^impasse uncertain` | simulates an operator in a copy of the state; RL learns from the simulated reward | operators that apply in the copy (or `recall.soar`), `^reward`, `^done yes` |
-| [attend.soar](attend.soar) | `^impasse failed-expectation`; not in `all.soar` | learns an RL rule that tests one property of the situation, or a relation between two things; recognizes what it has tried by a chunk | `^name` on the state and its operators, an RL rule for each operator; no model |
-| [progress.soar](progress.soar) | nothing; not in `all.soar` | a reward for each part of the goal reached, taken back when it is lost (the change of a potential) | `^desireds.achieved` on the state; a goal with several parts; RL without lookahead |
+| [attend.soar](attend.soar) | `^impasse failed-expectation`; not in `all.soar` | learns an RL rule that tests one more property | an RL rule for each operator; no model |
 | [recall.soar](recall.soar) | operator no-change in lookahead's copy | predicts the operator from the last episode in the same situation | a deterministic world; what the agent works out itself excluded from episodic memory |
 | [world.soar](world.soar) | nothing (it serves the others) | copies and compares a situation in objects and relations | the form of World-Conventions, `^problem-space.copy-relation` and `^share-relation` |
 | [models.soar](models.soar) | the same impasse as `recall.soar` | learns general elements from episodes (objects named by their part in the operator, numbers by what is added or taken away), keeps them in semantic memory, compiles them after 3 confirmations and no violation | as `recall.soar`; load it after that |
 | [explore.soar](explore.soar) | `^impasse uncertain`, when no simulation came to a reward | prefers the operator that leads to what the model cannot predict | load it after `models.soar` |
 | [search.soar](search.soar) | an operator tie; not in `all.soar` | gives a tie to the selection space of soar-library for 1,000 decisions, and then to the lookahead | soar-library (with a small change), a right model, RL rules that test `^by lookahead` (`tools/confidence/select.py`) |
 | [elements.soar](elements.soar) | the same, before `recall.soar`; not in `all.soar` | as models, with one element for each exact situation | as `recall.soar`; load it after that, without `models.soar` |
+| [progress.soar](progress.soar) | nothing; not in `all.soar` | a reward for each part of the goal reached, taken back when it is lost (the change of a potential) | `^desireds.achieved` on the state; a goal with several parts; RL without lookahead |
 
 ## Loading
 

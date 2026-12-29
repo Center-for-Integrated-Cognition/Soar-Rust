@@ -2,15 +2,11 @@
 #
 # A problem space for the impasse after a failed expectation (`decide confidence expectation
 # on`; docs/confidence.md). A reward fell short of what the RL rules said, so they may be too
-# general. The substate picks a property of the present situation, tests it in the state above, and
-# returns a numeric preference of 0 for the operator. Chunking makes that into an RL rule for operators of
-# that name in situations with that property. RL then learns what the property is worth.
+# general. The substate takes one of them and one more property of the present situation, and
+# returns a numeric preference of 0 for the operator. Chunking makes that into an RL rule with
+# the conditions of the first one plus the property. RL then learns what the property is worth.
 #
-# The agent never sees what its rules test. That a property has been tried is learned too: the first
-# time, a second substate returns ^tried yes for the operator `attend`, and the chunk recognizes it from then on.
-#
-# A property is a constant (the block is red), or the same value in two things (the block and the place
-# it goes to have the same color). Nothing here names a task's operators or properties. It needs no action model.
+# Nothing here names a task's operators or properties. It needs no action model.
 #
 # Settings it needs:
 #   chunk only (or always): the library marks its own substates (force-learn)
@@ -18,12 +14,12 @@
 #   rl --set learning on
 #   decide confidence expectation on
 #
-# What a task supplies: ^name on the state and on its operators, and a first RL rule for each operator.
-# What it may add:
-#   - preferences among the operators named `attend`, which have ^count and
-#       ^test (^of <place> ^attribute <a> ^value <v>)  or  ^test (^of <place> ^and-of <place> ^attribute <a> ^relation same)
-#     They change what is tried first, not what the chunk tests.
-#   - ^attend-limit on the state above: how many properties may be put together (1, or 2; 2 if absent).
+# What a task may add (none is needed):
+#   - preferences among the operators named `attend`, which have
+#       ^rule <r> ^object <x> ^attribute <a> ^value <v> ^where state|operator|<link>
+#     in the state named `attend`. They change what is tried first, not what the chunk tests.
+#   - ^attend-limit on the state above: how many properties may be put together (2 if absent).
+#     A rule counts them by what it tests beyond the smallest rule for the operator.
 
 sp {elaborate*attend
    (state <s> ^impasse failed-expectation)
@@ -31,308 +27,270 @@ sp {elaborate*attend
    (<s> ^name attend)
    (force-learn <s>)}
 
-### The things whose properties count: the operator and the state, what they point to, the input link and
-### what that points to, and what a relation on ^world ties to a thing of the operator.
+sp {attend*elaborate*limit*default
+   (state <s> ^name attend ^superstate <ss>)
+   (<ss> -^attend-limit)
+-->
+   (<s> ^limit 2)}
+
+sp {attend*elaborate*limit
+   (state <s> ^name attend ^superstate.attend-limit <n>)
+-->
+   (<s> ^limit <n>)}
+
+### Where a property can be: on the operator and on the state, on what they point to, and on the
+### input link and what that points to. ^path is a list of the links that lead there,
+### in the form of what the impasse gives for the RL rules.
 
 sp {attend*elaborate*place*operator
    (state <s> ^name attend ^failed <o>)
 -->
    (<s> ^place <p>)
-   (<p> ^kind operator ^of operator ^for <o> ^object <o>)}
-
-sp {attend*elaborate*place*operator*object
-   (state <s> ^name attend ^failed <o>)
-   (<o> ^<l> <x>)
--->
-   (<s> ^place <p>)
-   (<p> ^kind operator-object ^of <l> ^for <o> ^link <l> ^object <x>)}
+   (<p> ^object <o> ^where operator ^path nil ^for <o>)}
 
 sp {attend*elaborate*place*state
    (state <s> ^name attend ^failed <o> ^superstate <ss>)
 -->
    (<s> ^place <p>)
-   (<p> ^kind state ^of state ^for <o> ^object <ss>)}
+   (<p> ^object <ss> ^where state ^path nil ^for <o>)}
 
-sp {attend*elaborate*place*state*object
+sp {attend*elaborate*place*operator*object
+   (state <s> ^name attend ^failed <o>)
+   (<o> ^<l> <x>)
+-->
+   (<s> ^place <p> ^operator-has <x>)
+   (<p> ^object <x> ^where <l> ^path <k> ^for <o>)
+   (<k> ^test <t> ^next nil)
+   (<t> ^id <o> ^attribute <l> ^value <x> ^kind identifier)}
+
+sp {attend*elaborate*place*object
    (state <s> ^name attend ^failed <o> ^superstate <ss>)
    (<ss> ^{ <l> <> io <> superstate <> operator <> smem <> epmem <> svs <> reward-link <> stats } <x>)
-  -{(<o> ^<l2> <x>)}
 -->
    (<s> ^place <p>)
-   (<p> ^kind state-object ^of (concat |state.| <l>) ^for <o> ^link <l> ^object <x>)}
+   (<p> ^object <x> ^where <l> ^path <k> ^for <o>)
+   (<k> ^test <t> ^next nil)
+   (<t> ^id <ss> ^attribute <l> ^value <x> ^kind identifier)}
 
 sp {attend*elaborate*place*input
-   (state <s> ^name attend ^failed <o> ^superstate.io.input-link <il>)
+   (state <s> ^name attend ^failed <o> ^superstate <ss>)
+   (<ss> ^io <io>)
+   (<io> ^input-link <il>)
 -->
    (<s> ^place <p>)
-   (<p> ^kind input ^of input-link ^for <o> ^object <il>)}
+   (<p> ^object <il> ^where input-link ^path <k1> ^for <o>)
+   (<k1> ^test <t1> ^next <k2>)
+   (<t1> ^id <ss> ^attribute io ^value <io> ^kind identifier)
+   (<k2> ^test <t2> ^next nil)
+   (<t2> ^id <io> ^attribute input-link ^value <il> ^kind identifier)}
 
 sp {attend*elaborate*place*input*object
-   (state <s> ^name attend ^failed <o> ^superstate.io.input-link <il>)
+   (state <s> ^name attend ^failed <o> ^superstate <ss>)
+   (<ss> ^io <io>)
+   (<io> ^input-link <il>)
    (<il> ^<l> <x>)
 -->
    (<s> ^place <p>)
-   (<p> ^kind input-object ^of (concat |input.| <l>) ^for <o> ^link <l> ^object <x>)}
-
-sp {attend*elaborate*place*related
-   (state <s> ^name attend ^failed <o> ^superstate.world <w>)
-   (<o> ^<l> <x>)
-   (<w> ^{ <n> <> objects } <r>)
-   (<r> ^argument1 <x> ^argument2 { <y> <> <x> })
--->
-   (<s> ^place <p>)
-   (<p> ^kind related ^of (concat <l> |-| <n>) ^for <o> ^link <l> ^relation <n> ^object <y>)}
+   (<p> ^object <x> ^where <l> ^path <k1> ^for <o>)
+   (<k1> ^test <t1> ^next <k2>)
+   (<t1> ^id <ss> ^attribute io ^value <io> ^kind identifier)
+   (<k2> ^test <t2> ^next <k3>)
+   (<t2> ^id <io> ^attribute input-link ^value <il> ^kind identifier)
+   (<k3> ^test <t3> ^next nil)
+   (<t3> ^id <il> ^attribute <l> ^value <x> ^kind identifier)}
 
 ### The properties: symbols and integers. (An equality test of a decimal number would hardly
 ### ever match again.)
 
 sp {attend*elaborate*property*symbol
-   (state <s> ^name attend ^superstate.name <t> ^place <p>)
-   (<p> ^object <x> ^of <l> ^for <o>)
-   (<o> ^name <n>)
+   (state <s> ^name attend ^place <p>)
+   (<p> ^object <x>)
    (<x> ^{ <a> <> superstate <> impasse <> choices <> quiescence <> type <> attribute
            <> attend-limit <> name } { <v> <=> nil })
 -->
-   (<s> ^property <q>)
-   (<q> ^task <t> ^operator <n> ^of <l> ^attribute <a> ^value <v> ^kind constant ^place <p> ^for <o>)}
+   (<p> ^property <q>)
+   (<q> ^id <x> ^attribute <a> ^value <v>)}
 
 sp {attend*elaborate*property*integer
-   (state <s> ^name attend ^superstate.name <t> ^place <p>)
-   (<p> ^object <x> ^of <l> ^for <o>)
-   (<o> ^name <n>)
+   (state <s> ^name attend ^place <p>)
+   (<p> ^object <x>)
    (<x> ^{ <a> <> item-count <> non-numeric-count <> attend-limit } { <v> <=> 1 })
 -->
-   (<s> ^property <q>)
-   (<q> ^task <t> ^operator <n> ^of <l> ^attribute <a> ^value <v> ^kind constant ^place <p> ^for <o>)}
+   (<p> ^property <q>)
+   (<q> ^id <x> ^attribute <a> ^value <v>)}
 
-# the same value in two things of the operator
-sp {attend*elaborate*property*relation
-   (state <s> ^name attend ^property <q1> ^property { <q2> <> <q1> })
-   (<q1> ^task <t> ^operator <n> ^kind constant ^for <o> ^of <l1> ^attribute <a> ^value <v> ^place <p1>)
-   (<q2> ^kind constant ^for <o> ^of { <l2> <> <l1> } ^attribute <a> ^value <v> ^place { <p2> <> <p1> })
-   (<p1> ^kind << operator-object related >>)
-   (<p2> ^kind << operator-object related >>)
+### Which RL rule tests what
+
+sp {attend*elaborate*rule*tests
+   (state <s> ^name attend ^rule <r> ^place <p>)
+   (<r> ^item <o> ^test <t>)
+   (<p> ^for <o> ^property <q>)
+   (<q> ^id <x> ^attribute <a> ^value <v>)
+   (<t> ^id <x> ^attribute <a> ^value <v>)
 -->
-   (<s> ^property <q>)
-   (<q> ^task <t> ^operator <n> ^of <l1> ^and-of <l2> ^attribute <a> ^relation same ^kind relation ^place <p1> ^and-place <p2> ^for <o>)}
+   (<r> ^has <q>)}
 
-### Attend to one property. Two together come only when each one has been tried by itself.
+sp {attend*elaborate*rule*next-size
+   (state <s> ^name attend ^rule <r>)
+   (<r> ^size <n>)
+-->
+   (<r> ^next-size (+ <n> 1))}
+
+# <r2> tests all that <r> does, and one thing more
+sp {attend*elaborate*rule*one-more
+   (state <s> ^name attend ^rule <r> ^rule <r2>)
+   (<r> ^item <o> ^next-size <n>)
+   (<r2> ^item <o> ^size <n>)
+  -{(<r> ^test <t>)
+    (<t> ^kind constant)
+    (<r2> -^test <t>)}
+-->
+   (<r2> ^one-more-than <r>)}
+
+# how many properties a rule has beyond the smallest one for the operator
+sp {attend*elaborate*smallest
+   (state <s> ^name attend ^failed <o> ^rule <r>)
+   (<r> ^item <o> ^size <n>)
+  -{(<s> ^rule <r2>)
+    (<r2> ^item <o> ^size < <n>)}
+-->
+   (<s> ^smallest <m>)
+   (<m> ^item <o> ^size <n>)}
+
+sp {attend*elaborate*rule*depth
+   (state <s> ^name attend ^rule <r> ^smallest <m>)
+   (<m> ^item <o> ^size <n0>)
+   (<r> ^item <o> ^size <n>)
+-->
+   (<r> ^depth (- <n> <n0>))}
+
+### Not worth trying: what the rule tests, what another rule tests on top of it, and anything
+### for a rule at the limit.
+### (These are only tested by negated conditions, so that they stay out of what is learned.)
+
+sp {attend*elaborate*closed*tested
+   (state <s> ^name attend ^rule <r>)
+   (<r> ^has <q>)
+-->
+   (<r> ^closed <q>)}
+
+sp {attend*elaborate*closed*tried
+   (state <s> ^name attend ^rule <r> ^rule <r2>)
+   (<r2> ^one-more-than <r> ^has <q>)
+   (<r> -^has <q>)
+-->
+   (<r> ^closed <q>)}
+
+sp {attend*elaborate*closed*limit
+   (state <s> ^name attend ^limit <max> ^rule <r>)
+   (<r> ^depth >= <max>)
+-->
+   (<r> ^closed all)}
+
+sp {attend*elaborate*open
+   (state <s> ^name attend ^rule <r> ^place <p>)
+   (<r> ^item <o> -^closed all)
+   (<p> ^for <o> ^property <q> -^closed)
+  -{(<r> ^closed <q>)}
+-->
+   (<r> ^open yes)}
+
+# (what the operator points to is that thing, and not just some thing of the state)
+sp {attend*elaborate*closed*place
+   (state <s> ^name attend ^place <p> ^operator-has <x>)
+   (<p> ^object <x> ^for <o> ^path.test.id <> <o>)
+-->
+   (<p> ^closed yes)}
+
+# the most general rule first
+sp {attend*elaborate*open-size
+   (state <s> ^name attend ^rule <r>)
+   (<r> ^open yes ^size <n>)
+-->
+   (<s> ^open-size <n>)}
+
+sp {attend*elaborate*later
+   (state <s> ^name attend ^rule <r> ^open-size < <n>)
+   (<r> ^size <n>)
+-->
+   (<r> ^later yes)}
 
 sp {attend*propose*attend
-   (state <s> ^name attend ^property <q>)
+   (state <s> ^name attend ^rule <r> ^place <p> -^returned)
+   (<r> ^item <o> -^closed all -^later)
+   (<p> ^for <o> ^property <q> ^object <x> ^where <w> ^path <k> -^closed)
+   (<q> ^attribute <a> ^value <v>)
+  -{(<r> ^closed <q>)}
 -->
    (<s> ^operator <op> + =)
-   (<op> ^name attend ^count 1 ^test <q>)}
+   (<op> ^name attend ^rule <r> ^object <x> ^attribute <a> ^value <v> ^where <w> ^path <k>)}
 
-sp {attend*elaborate*single
-   (state <s> ^name attend ^operator <op> +)
-   (<op> ^count 1 -^tried)
+### What the walk below has reached so far. (It ties each thing in the list to the state and the
+### operator above, which the list by itself does not.)
+
+sp {attend*elaborate*reached*state
+   (state <s> ^name attend ^superstate <ss>)
 -->
-   (<s> ^single yes)}
+   (<s> ^reached <ss>)}
 
-sp {attend*propose*attend*two
-   (state <s> ^name attend ^property <q1> ^property { <q2> <> <q1> } -^single -^superstate.attend-limit 1)
-   (<q1> ^for <o>)
-   (<q2> ^for <o>)
--->
-   (<s> ^operator <op> + =)
-   (<op> ^name attend ^count 2 ^test <q1> ^test <q2>)}
-
-# what is recognized as tried is not tried again
-sp {attend*reject*tried
-   (state <s> ^name attend ^operator <op> +)
-   (<op> ^name attend ^tried yes)
-  -(<s> ^operator <op>)
--->
-   (<s> ^operator <op> -)}
-
-### Not recognized: nothing applies the operator, and the substate says that it is tried now.
-### The chunk tests what the operator attends to. (`string` makes a name or a value part of what is
-### learned, a constant and not a variable. Which operator is the selected one is only tested by a negated
-### condition, so that the chunk works on proposed operators.)
-
-sp {attend*elaborate*remember
-   (state <s> ^impasse no-change ^attribute operator ^superstate <ss>)
-   (<ss> ^name attend)
--->
-   (<s> ^name remember)
-   (force-learn <s>)}
-
-# (a wave later than ^other)
-sp {remember*elaborate*ready
-   (state <s> ^name remember)
--->
-   (<s> ^ready yes)}
-
-sp {remember*elaborate*other
-   (state <s> ^name remember ^superstate <ss>)
-   (<ss> ^operator <op> + -^operator <op>)
--->
-   (<s> ^other <op>)}
-
-sp {remember*elaborate*constant
-   (state <s> ^name remember ^ready yes ^superstate <ss>)
-   (<ss> ^name attend ^operator <op> +)
-  -(<s> ^other <op>)
-   (<op> ^name attend ^test <q>)
-   (<q> ^task <t> ^operator <n> ^of <l> ^attribute <a> ^value <v>)
--->
-   (<s> ^saw <k>)
-   (<k> ^test <q> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 none ^w5 (string <a>) ^w6 (string <v>))}
-
-sp {remember*elaborate*relation
-   (state <s> ^name remember ^ready yes ^superstate <ss>)
-   (<ss> ^name attend ^operator <op> +)
-  -(<s> ^other <op>)
-   (<op> ^name attend ^test <q>)
-   (<q> ^task <t> ^operator <n> ^of <l> ^and-of <l2> ^attribute <a> ^relation <v>)
--->
-   (<s> ^saw <k>)
-   (<k> ^test <q> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 (string <l2>) ^w5 (string <a>) ^w6 (string <v>))}
-
-sp {remember*return*one
-   (state <s> ^name remember ^superstate <ss> ^saw <k>)
-   (<k> ^test <q> ^w1 <w1> ^w2 <w2> ^w3 <w3> ^w4 <w4> ^w5 <w5> ^w6 <w6>)
-   (<ss> ^name attend ^operator <op> +)
-  -(<s> ^other <op>)
-   (<op> ^count 1 ^test <q>)
--->
-   (<op> ^tried yes)}
-
-sp {remember*return*two
-   (state <s> ^name remember ^superstate <ss> ^saw <k> ^saw { <k2> <> <k> })
-   (<k> ^test <q> ^w1 <w1> ^w2 <w2> ^w3 <w3> ^w4 <w4> ^w5 <w5> ^w6 <w6>)
-   (<k2> ^test { <q2> <> <q> } ^w1 <u1> ^w2 <u2> ^w3 <u3> ^w4 <u4> ^w5 <u5> ^w6 <u6>)
-   (<ss> ^name attend ^operator <op> +)
-  -(<s> ^other <op>)
-   (<op> ^count 2 ^test <q> ^test <q2>)
--->
-   (<op> ^tried yes)}
-
-### Then the operator applies: find the thing in the state above, and test it there.
-
-sp {attend*apply*find*operator
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind operator ^for <o>)
-   (<ss> ^name <t> ^operator <o> +)
-   (<o> ^name <n>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <o> ^w1 (string <t>) ^w2 (string <n>) ^w3 none ^w4 none)}
-
-sp {attend*apply*find*operator*object
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind operator-object ^for <o> ^link <l> ^object <x>)
-   (<ss> ^name <t> ^operator <o> +)
-   (<o> ^name <n> ^<l> <x>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <x> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 none)}
-
-sp {attend*apply*find*state
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind state ^for <o>)
-   (<ss> ^name <t> ^operator <o> +)
-   (<o> ^name <n>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <ss> ^w1 (string <t>) ^w2 (string <n>) ^w3 none ^w4 none)}
-
-sp {attend*apply*find*state*object
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind state-object ^for <o> ^link <l> ^object <x>)
-   (<ss> ^name <t> ^operator <o> + ^<l> <x>)
-   (<o> ^name <n>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <x> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 none)}
-
-sp {attend*apply*find*input
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind input ^for <o>)
-   (<ss> ^name <t> ^operator <o> + ^io.input-link <il>)
-   (<o> ^name <n>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <il> ^w1 (string <t>) ^w2 (string <n>) ^w3 none ^w4 none)}
-
-sp {attend*apply*find*input*object
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind input-object ^for <o> ^link <l> ^object <x>)
-   (<ss> ^name <t> ^operator <o> + ^io.input-link <il>)
-   (<il> ^<l> <x>)
-   (<o> ^name <n>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <x> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 none)}
-
-sp {attend*apply*find*related
-   (state <s> ^operator <op> ^superstate <ss>)
-   (<op> ^name attend ^tried yes ^test.<< place and-place >> <p>)
-   (<p> ^kind related ^for <o> ^link <l> ^relation <r> ^object <y>)
-   (<ss> ^name <t> ^operator <o> + ^world <w>)
-   (<o> ^name <n> ^<l> <x>)
-   (<w> ^<r> <e>)
-   (<e> ^argument1 <x> ^argument2 <y>)
--->
-   (<s> ^found <f>)
-   (<f> ^place <p> ^object <y> ^w1 (string <t>) ^w2 (string <n>) ^w3 (string <l>) ^w4 (string <r>))}
-
-sp {attend*apply*test*constant
-   (state <s> ^operator <op> ^found <f>)
-   (<op> ^name attend ^test <q>)
-   (<q> ^kind constant ^place <p> ^attribute <a> ^value <v>)
-   (<f> ^place <p> ^object <x> ^w1 <w1> ^w2 <w2> ^w3 <w3> ^w4 <w4>)
-   (<x> ^<a> <v>)
--->
-   (<s> ^tested <y>)
-   (<y> ^test <q> ^w1 (string <a>) ^w2 (string <v>))}
-
-sp {attend*apply*test*relation
-   (state <s> ^operator <op> ^found <f> ^found <f2>)
-   (<op> ^name attend ^test <q>)
-   (<q> ^kind relation ^place <p> ^and-place <p2> ^attribute <a>)
-   (<f> ^place <p> ^object <x> ^w1 <w1> ^w2 <w2> ^w3 <w3> ^w4 <w4>)
-   (<f2> ^place <p2> ^object <x2> ^w1 <u1> ^w2 <u2> ^w3 <u3> ^w4 <u4>)
-   (<x> ^<a> <v>)
-   (<x2> ^<a> <v>)
--->
-   (<s> ^tested <y>)
-   (<y> ^test <q> ^w1 (string <a>) ^w2 none)}
-
-sp {attend*apply*return*one
-   (state <s> ^operator <op> ^superstate <ss> ^tested <y>)
-   (<op> ^name attend ^count 1 ^test <q>)
-   (<q> ^for <o>)
-   (<y> ^test <q> ^w1 <w1> ^w2 <w2>)
+sp {attend*elaborate*reached*operator
+   (state <s> ^name attend ^superstate <ss> ^failed <o>)
    (<ss> ^operator <o> +)
 -->
-   (<ss> ^operator <o> = 0.0)}
+   (<s> ^reached <o>)}
 
-sp {attend*apply*return*two
-   (state <s> ^operator <op> ^superstate <ss> ^tested <y> ^tested { <y2> <> <y> })
-   (<op> ^name attend ^count 2 ^test <q> ^test { <q2> <> <q> })
-   (<q> ^for <o>)
-   (<y> ^test <q> ^w1 <w1> ^w2 <w2>)
-   (<y2> ^test <q2> ^w1 <u1> ^w2 <u2>)
+### Attend: go through what the rule tested, the links to the new property, and the property.
+### `string` makes a name or value part of what is learned (a constant and not a variable).
+
+sp {attend*apply*attend*start
+   (state <s> ^operator <op> ^reached <o>)
+   (<op> ^name attend ^rule <r>)
+   (<r> ^item <o> ^first <t>)
+-->
+   (<s> ^attended <m>)
+   (<m> ^rest <t> ^then path ^with <op> ^item <o> ^attribute none ^value none)}
+
+sp {attend*apply*attend*constant
+   (state <s> ^operator <op> ^attended <m> ^reached <x>)
+   (<m> ^rest <c> ^then <then> ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<c> ^test <t> ^next <n>)
+   (<t> ^kind constant ^id <x> ^attribute <a> ^value <v>)
+   (<x> ^<a> <v>)
+-->
+   (<s> ^attended <m2>)
+   (<m2> ^rest <n> ^then <then> ^with <op> ^item <o> ^attribute (string <a>) ^value (string <v>))}
+
+sp {attend*apply*attend*link
+   (state <s> ^operator <op> ^attended <m> ^reached <x>)
+   (<m> ^rest <c> ^then <then> ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<c> ^test <t> ^next <n>)
+   (<t> ^kind identifier ^id <x> ^attribute <a> ^value <v>)
+   (<x> ^<a> <v>)
+-->
+   (<s> ^attended <m2> ^reached <v>)
+   (<m2> ^rest <n> ^then <then> ^with <op> ^item <o> ^attribute (string <a>) ^value none)}
+
+sp {attend*apply*attend*path
+   (state <s> ^operator <op> ^attended <m>)
+   (<m> ^rest nil ^then path ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<op> ^path <k>)
+-->
+   (<s> ^attended <m2>)
+   (<m2> ^rest <k> ^then property ^with <op> ^item <o> ^attribute none ^value none)}
+
+sp {attend*apply*attend*property
+   (state <s> ^operator <op> ^attended <m> ^reached <x>)
+   (<m> ^rest nil ^then property ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<op> ^object <x> ^attribute <a> ^value <v>)
+   (<x> ^<a> <v>)
+-->
+   (<s> ^attended <m2>)
+   (<m2> ^then return ^with <op> ^item <o> ^attribute (string <a>) ^value (string <v>))}
+
+sp {attend*apply*attend*return
+   (state <s> ^operator <op> ^attended <m> ^superstate <ss>)
+   (<m> ^then return ^with <op> ^item <o> ^attribute <a> ^value <v>)
    (<ss> ^operator <o> +)
 -->
-   (<ss> ^operator <o> = 0.0)}
-
-# (Chunking had this rule already: on to another property.)
-sp {attend*apply*spent
-   (state <s> ^operator <op> ^tested.test <q>)
-   (<op> ^name attend ^test <q>)
--->
-   (<s> ^spent <op>)}
-
-sp {attend*reject*spent
-   (state <s> ^name attend ^operator <op> + ^spent <op>)
--->
-   (<s> ^operator <op> -)}
+   (<ss> ^operator <o> = 0.0)
+   (<s> ^returned <op>)}

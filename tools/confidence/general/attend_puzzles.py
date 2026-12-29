@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""library/attend.soar in puzzles, RL alone (no lookahead, no model); docs/confidence.md, "In puzzles".
+"""library/attend.soar in puzzles, RL alone (no lookahead, no model); docs/confidence.md, "A reward for parts of the goal".
 
 usage: attend_puzzles.py OUT SEEDS TRIES TASKS
 

@@ -1,6 +1,6 @@
 # progress.soar: a reward for each part of the goal reached, taken back when it is lost.
 #
-# Optional, not in all.soar (docs/confidence.md, "In puzzles"). For agents that learn by RL from their own actions, without
+# Optional, not in all.soar (docs/confidence.md, "A reward for parts of the goal"). For agents that learn by RL from their own actions, without
 # lookahead: it works in the top state only, so imagined steps get no such reward.
 #
 # The reward is the change of a potential, discount * (parts reached after) - (parts reached before), which leaves the best way

@@ -53,9 +53,9 @@ sp {{t*deal*first (state <s> ^name t -^thing) --> (<s> ^operator.name deal)}}
 sp {{t*deal (state <s> ^name t ^world.hidden.outcome) --> (<s> ^operator.name deal)}}
 sp {{t*deal*rm (state <s> ^operator.name deal ^thing <i>) --> (<s> ^thing <i> -)}}
 sp {{t*deal*rm2 (state <s> ^operator.name deal ^world.hidden <h>) (<h> ^outcome <i>) --> (<h> ^outcome <i> -)}}
-sp {{t*use (state <s> ^name t ^thing <i> ^world.hidden <h>) (<h> -^outcome) --> (<s> ^operator <a> + ^operator <b> +) (<a> ^name use-a) (<b> ^name use-b)}}
-sp {{t*rl*a (state <s> ^name t ^operator <o> +) (<o> ^name use-a) --> (<s> ^operator <o> = 0.0)}}
-sp {{t*rl*b (state <s> ^name t ^operator <o> +) (<o> ^name use-b) --> (<s> ^operator <o> = 0.0)}}
+sp {{t*use (state <s> ^name t ^thing <i> ^world.hidden <h>) (<h> -^outcome) --> (<s> ^operator <a> + ^operator <b> +) (<a> ^name use ^is a) (<b> ^name use ^is b)}}
+sp {{t*rl*a (state <s> ^name t ^operator <o> +) (<o> ^name use ^is a) --> (<s> ^operator <o> = 0.0)}}
+sp {{t*rl*b (state <s> ^name t ^operator <o> +) (<o> ^name use ^is b) --> (<s> ^operator <o> = 0.0)}}
 sp {{t*reward (state <s> ^name t ^world.hidden.outcome <v> ^reward-link <r>) --> (<r> ^reward.value <v>)}}
 sp {{t*deal*new (state <s> ^operator.name deal ^world.hidden <h>) (<h> ^trial <t>) --> (<s> ^thing <i>) (<h> ^trial <t> - ^trial (+ <t> 1) ^roll (+ 1 (rand-int 99))) (<i> {fs})}}
 sp {{t*deal*roll (state <s> ^operator.name deal ^world.hidden <h>) (<h> ^roll <r>) --> (<h> ^roll <r> -)}}"""]
@@ -67,14 +67,14 @@ sp {{t*deal*roll (state <s> ^operator.name deal ^world.hidden <h>) (<h> ^roll <r
             q = 100 - noise if c in wins else noise
             test = ' '.join(f'^f{a} {b}' for a, b in zip(f, c))
             for g, cmp in ((1, '<='), (0, '>')):
-                o.append(f"sp {{t*out*{t}*{'*'.join(map(str, c))}*{g} (state <s> ^operator <o> ^thing <i> ^world.hidden <h>) (<o> ^name use-{t}) (<i> {test} {fv}) (<h> ^roll {cmp} {q}) --> (write (crlf) |T {t} | {fw}) (<h> ^outcome {g})}}")
+                o.append(f"sp {{t*out*{t}*{'*'.join(map(str, c))}*{g} (state <s> ^operator <o> ^thing <i> ^world.hidden <h>) (<o> ^name use ^is {t}) (<i> {test} {fv}) (<h> ^roll {cmp} {q}) --> (write (crlf) |T {t} | {fw}) (<h> ^outcome {g})}}")
     sets = []
     if kind == 'all':
         sets = [('<x>', c) for n in range(1, task + 1) for c in itertools.combinations(range(NF), n)]
     elif kind == 'told':
         sets = [(t, tuple(sorted(f))) for t, (f, _) in w.items()]
     for t, c in sets:
-        o.append(f"sp {{tmpl*{t.strip('<>')}*{'*'.join(map(str, c))} :template (state <s> ^name t ^operator <o> + ^thing <i>) (<o> ^name {t if t[0]=='<' else 'use-'+t}) (<i> {' '.join(f'^f{k} <v{k}>' for k in c)}) --> (<s> ^operator <o> = 0.0)}}")
+        o.append(f"sp {{tmpl*{t.strip('<>')}*{'*'.join(map(str, c))} :template (state <s> ^name t ^operator <o> + ^thing <i>) (<o> ^name use ^is {t}) (<i> {' '.join(f'^f{k} <v{k}>' for k in c)}) --> (<s> ^operator <o> = 0.0)}}")
     return '\n'.join(o) + '\n', w
 
 
