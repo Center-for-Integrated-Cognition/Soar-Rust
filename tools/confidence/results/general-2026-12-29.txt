@@ -1,0 +1,48 @@
+gen.py, 4 seeds, 10 tries, agent with a learned model, LIMIT 100 (eight-puzzle D in the first part: cut by time, see the second part)
+tower-of-hanoi-4   R all   hint 0   tries 10.0 goals 100% actions   19.4 dec/try     503 | try 1:   24.0    4574 goals 100%
+tower-of-hanoi-4   R all   hint 0.5 tries 10.0 goals 100% actions   18.2 dec/try     460 | try 1:   20.5    3834 goals 100%
+tower-of-hanoi-4   R all   hint 2   tries 10.0 goals 100% actions   16.8 dec/try     413 | try 1:   19.0    3734 goals 100%
+tower-of-hanoi-4   D all   hint 0   tries 10.0 goals 100% actions   12.9 dec/try     591 | try 1:   16.5    3029 goals 100%
+tower-of-hanoi-4   D all   hint 0.5 tries 10.0 goals 100% actions   14.8 dec/try     681 | try 1:   17.5    2977 goals 100%
+tower-of-hanoi-4   D all   hint 2   tries 10.0 goals 100% actions   12.9 dec/try     654 | try 1:   15.2    2676 goals 100%
+tower-of-hanoi-5   R all   hint 0   tries 10.0 goals  58% actions  120.4 dec/try    1712 | try 1:  171.2   12842 goals  25%
+tower-of-hanoi-5   R all   hint 0.5 tries 10.0 goals  98% actions   53.8 dec/try    1530 | try 1:  136.2   12799 goals  75%
+tower-of-hanoi-5   R all   hint 2   tries 10.0 goals 100% actions   48.4 dec/try    1062 | try 1:   98.2    9106 goals 100%
+tower-of-hanoi-5   D all   hint 0   tries 10.0 goals  90% actions   67.5 dec/try    2123 | try 1:  167.8   18046 goals  50%
+tower-of-hanoi-5   D all   hint 0.5 tries 10.0 goals 100% actions   46.6 dec/try    1257 | try 1:  101.8   10049 goals 100%
+tower-of-hanoi-5   D all   hint 2   tries 10.0 goals 100% actions   40.5 dec/try    1108 | try 1:   78.5    8617 goals 100%
+five-puzzle        R all   hint 0   tries 10.0 goals 100% actions    3.1 dec/try      89 | try 1:    4.0     732 goals 100%
+five-puzzle        R all   hint 0.5 tries 10.0 goals 100% actions    3.1 dec/try      88 | try 1:    4.0     708 goals 100%
+five-puzzle        R all   hint 2   tries 10.0 goals 100% actions    3.1 dec/try      90 | try 1:    4.0     720 goals 100%
+five-puzzle        D all   hint 0   tries 10.0 goals 100% actions   12.4 dec/try     934 | try 1:   26.0    5551 goals 100%
+five-puzzle        D all   hint 0.5 tries 10.0 goals 100% actions   11.1 dec/try     771 | try 1:   13.0    2610 goals 100%
+five-puzzle        D all   hint 2   tries 10.0 goals 100% actions   15.4 dec/try    3254 | try 1:   38.0   15018 goals 100%
+eight-puzzle       R all   hint 0   tries 10.0 goals 100% actions    3.2 dec/try     127 | try 1:    5.0    1141 goals 100%
+eight-puzzle       R all   hint 0.5 tries 10.0 goals 100% actions    3.2 dec/try     114 | try 1:    5.0    1004 goals 100%
+eight-puzzle       R all   hint 2   tries 10.0 goals 100% actions    3.1 dec/try     103 | try 1:    4.5     900 goals 100%
+eight-puzzle       D all   hint 0.5 tries  7.5 goals  75% actions   29.2 dec/try    5208 | try 1:   25.0    7761 goals 100%
+eight-puzzle       D all   hint 2   tries  2.5 goals  18% actions   91.9 dec/try   42521 | try 1:   45.2   18424 goals 100%
+sorting            R all   hint 0   tries 10.0 goals 100% actions    4.9 dec/try     816 | try 1:   11.2    5014 goals 100%
+sorting            R all   hint 0.5 tries 10.0 goals 100% actions    3.2 dec/try     544 | try 1:    4.8    1980 goals 100%
+sorting            R all   hint 2   tries 10.0 goals 100% actions    3.2 dec/try     544 | try 1:    4.8    1980 goals 100%
+sorting            D all   hint 0   tries 10.0 goals 100% actions    6.4 dec/try    2291 | try 1:   12.2    5583 goals 100%
+sorting            D all   hint 0.5 tries 10.0 goals 100% actions    4.1 dec/try    1498 | try 1:    5.5    2330 goals 100%
+sorting            D all   hint 2   tries 10.0 goals 100% actions    4.1 dec/try    1498 | try 1:    5.5    2330 goals 100%
+4-corner-knights   R all   hint 0   tries 10.0 goals 100% actions    4.4 dec/try     379 | try 1:    8.0    3251 goals 100%
+4-corner-knights   R all   hint 0.5 tries 10.0 goals 100% actions    4.3 dec/try     438 | try 1:    7.0    2596 goals 100%
+4-corner-knights   R all   hint 2   tries 10.0 goals 100% actions    4.2 dec/try     427 | try 1:    6.0    2303 goals 100%
+4-corner-knights   D all   hint 0   tries 10.0 goals 100% actions    7.6 dec/try    1073 | try 1:    6.5    2275 goals 100%
+4-corner-knights   D all   hint 0.5 tries 10.0 goals 100% actions    7.2 dec/try    1271 | try 1:    6.0    2128 goals 100%
+4-corner-knights   D all   hint 2   tries 10.0 goals 100% actions    6.3 dec/try    1117 | try 1:    7.0    2325 goals 100%
+
+eight-puzzle D again, LIMIT 400
+eight-puzzle       D all   hint 0   tries  4.5 goals  28% actions  103.4 dec/try   44968 | try 1:  200.0   97922 goals   0%
+eight-puzzle       D all   hint 0.5 tries 10.0 goals  98% actions   39.3 dec/try   10232 | try 1:   68.8   30808 goals  75%
+
+gsum.py, 6 tasks, eight-puzzle D from the second part
+R 0.5 tasks 6 goals +6.7 (6.7) actions 0.80 (x/ 1.14) decisions 0.91 (x/ 1.08) | try 1 actions 0.80 (x/ 1.14) decisions 0.78 (x/ 1.15)
+D 0.5 tasks 6 goals +13.3 (11.5) actions 0.77 (x/ 1.14) decisions 0.73 (x/ 1.21) | try 1 actions 0.60 (x/ 1.19) decisions 0.56 (x/ 1.20)
+goals of 10 for seeds 1-4: hanoi-5 R 8 1 4 10 -> 9 10 10 10, D 7 10 10 9 -> 10 10 10 10; eight-puzzle D 2 0 9 0 -> 10 9 10 10
+strength 2, eight-puzzle D (LIMIT 100): 18% of goals
+
+Before this, 2 seeds, 5 tries, strength 2: five-puzzle D with a right model 1492 -> 6849 decisions a try, learned 2121 -> 4688
