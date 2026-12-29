@@ -74,7 +74,7 @@ sp {{t*deal*roll (state <s> ^operator.name deal ^world.hidden <h>) (<h> ^roll <r
     elif kind == 'told':
         sets = [(t, tuple(sorted(f))) for t, (f, _) in w.items()]
     for t, c in sets:
-        o.append(f"sp {{tmpl*{t.strip('<>')}*{'*'.join(map(str, c))} :template (state <s> ^name t ^operator <o> + ^thing <i>) (<o> ^name use-{t}) (<i> {' '.join(f'^f{k} <v{k}>' for k in c)}) --> (<s> ^operator <o> = 0.0)}}")
+        o.append(f"sp {{tmpl*{t.strip('<>')}*{'*'.join(map(str, c))} :template (state <s> ^name t ^operator <o> + ^thing <i>) (<o> ^name {t if t[0]=='<' else 'use-'+t}) (<i> {' '.join(f'^f{k} <v{k}>' for k in c)}) --> (<s> ^operator <o> = 0.0)}}")
     return '\n'.join(o) + '\n', w
 
 

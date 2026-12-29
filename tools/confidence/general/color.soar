@@ -1,0 +1,30 @@
+# A small task for library/attend.soar: put the block on the place of its own color (run it from this folder).
+
+decide srand 1
+chunk only
+rl -s learning on
+rl -s decay-mode exp
+rl -s temporal-extension off
+rl -s discount-rate 0
+decide indifferent-selection --epsilon-greedy
+chunk allow-uncertain-operators confident
+decide confidence expectation on
+source ../../../library/attend.soar
+sp {t*init (state <s> ^superstate nil) --> (<s> ^name t ^attend-limit 1 ^n 0 ^w <w>) (<w> ^p <p1> <p2> <p3>) (<p1> ^type place ^color red ^id p1) (<p2> ^type place ^color blue ^id p2) (<p3> ^type place ^color green ^id p3)}
+sp {t*new (state <s> ^name t -^block) --> (<s> ^operator.name new)}
+sp {t*new*a (state <s> ^operator.name new) --> (<s> ^block <b> ^roll (rand-int 2)) (<b> ^type block)}
+sp {t*c0 (state <s> ^roll 0 ^block <b>) --> (<b> ^color red)}
+sp {t*c1 (state <s> ^roll 1 ^block <b>) --> (<b> ^color blue)}
+sp {t*c2 (state <s> ^roll 2 ^block <b>) --> (<b> ^color green)}
+sp {t*p (state <s> ^name t ^block <b> ^w.p <p>) (<b> ^color) --> (<s> ^operator <o> +) (<o> ^name put ^argument1 <b> ^argument2 <p>)}
+sp {t*g (state <s> ^name t ^operator <o> +) (<o> ^name put) --> (<s> ^operator <o> = 0.0)}
+sp {t*a (state <s> ^operator <o> ^block <b> ^roll <q>) (<o> ^name put) --> (<s> ^block <b> - ^roll <q> - ^out <x>) (<x> ^ok yes)}
+sp {t*a*win (state <s> ^operator <o>) (<o> ^name put ^argument1.color <c> ^argument2.color <c>) --> (<s> ^win yes) (write (crlf) |W|)}
+sp {t*a*old (state <s> ^operator.name new ^out <x>) --> (<s> ^out <x> -)}
+sp {t*a*old2 (state <s> ^operator.name new ^win <x>) --> (<s> ^win <x> -)}
+sp {t*rw (state <s> ^win yes ^reward-link <r>) --> (<r> ^reward.value 1)}
+trace 0
+run 6000
+decide confidence
+print --chunks --full
+print --rl --full
