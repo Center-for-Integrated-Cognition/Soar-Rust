@@ -989,6 +989,21 @@ What came out:
 4. **Not from Hanoi with 4 to 5 blocks** (goals 41% to 19%, 4 seeds, own spread large). The rule found is only part of the one by hand, which
    also says which blocks are in place already.
 
+**Several kinds of puzzles together.** Five tries at each puzzle, with all evidence in one set, then the eight puzzle with another start each try (8 new
+seeds, 13 to 20; the same seeds in each row):
+
+| Before the eight puzzle | general rules | color relation found | first try won |
+|---|---|---|---|
+| sorting, Hanoi with 4 blocks, knights, five puzzle | learned | 8 of 8 | 6 of 8 |
+| the same four | none | | 0 of 8 |
+| only the five puzzle | learned | 5 of 8 | 3 of 8 |
+| sorting, knights | learned | 8 of 8 | 1 of 8 |
+| the same two | none | | 0 of 8 |
+
+With more kinds the relation is found every time, and what holds for one kind only, as a row or a column of the knights' board, is more often left out. After
+sorting and knights alone such conditions stay in the rules, and the agent has no model of sliding yet: the first try is mostly lost, but 6 of 8 runs win the
+second (1 of 8 without general rules).
+
 The properties to choose from were given to the script, and seeds 1 and 2 of these puzzles were used to pick the signal.
 
 ## Limits
