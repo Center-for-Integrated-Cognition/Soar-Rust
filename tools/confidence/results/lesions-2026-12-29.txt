@@ -1,0 +1,117 @@
+11 mechanisms taken out one at a time (tasks.py with a setting switched off; two by a scratch build). Baseline: main at PR 33
+goals: change in points; act/goal and dec: times; standard errors over 40 tasks; then the tasks that change most. 4 seeds
+records.right  tasks 40 same 0/160 goals -4.2 (2.0) act/goal 1.06 (8%) dec 4.84 (14%) | tower-of-hanoi-5-56 n-knights-46 8-men-on-a-raft-22 family-crossing+22 traveling-salesman-10
+open.right     tasks 40 same 35/160 goals -7.2 (1.6) act/goal 1.12 (4%) dec 1.01 (2%) | jealous-husbands-35 sujiko-32 n-knights-30 killer-sudoku-22 shuffle-22
+open.all       tasks 40 same 36/160 goals -7.0 (1.6) act/goal 1.08 (3%) dec 1.00 (2%) | jealous-wives-36 jealous-husbands-35 killer-sudoku-26 sudoku-22 suko-21
+silent.right   tasks 40 same 126/160 goals -0.1 (0.3) act/goal 1.00 (0%) dec 1.00 (0%) | kakuro-6 n-knights-5 suko+5
+silent.all     tasks 40 same 18/160 goals -1.2 (1.1) act/goal 1.02 (4%) dec 1.02 (3%) | tower-of-hanoi-5-28 king-stacking-frogs-25 lazy-stacking-frogs-15 survo+12 suko-9
+calm.right     tasks 40 same 4/160 goals -0.1 (0.3) act/goal 0.98 (2%) dec 2.27 (6%) | n-knights-9 sujiko-5 tower-of-hanoi-5+5
+calm.all       tasks 40 same 6/160 goals -1.2 (1.1) act/goal 0.98 (3%) dec 1.80 (7%) | lazy-stacking-frogs-29 tower-of-hanoi-5+21 jealous-husbands-18 jealous-wives-11 stacking-frogs+9
+kinds.right    tasks 40 same 49/160 goals -0.7 (0.6) act/goal 1.01 (2%) dec 1.06 (2%) | tower-of-hanoi-5-22 kakuro-9 n-knights-5
+kinds.all      tasks 40 same 16/160 goals +0.0 (0.4) act/goal 1.00 (3%) dec 1.03 (5%) | tower-of-hanoi-5+11 king-stacking-frogs-8 jealous-wives-5 sokoban+5
+margin.right   tasks 40 same 33/160 goals +0.1 (0.3) act/goal 1.00 (3%) dec 3.84 (17%) | n-knights-6 tower-of-hanoi-5+6
+margin.all     tasks 40 same 34/160 goals -2.4 (2.4) act/goal 0.92 (6%) dec 2.53 (17%) | sokoban-88 pushing-maze-24 tower-of-hanoi-5+21 stacking-frogs+20 jealous-wives-12
+spread.right            tasks 40 same 1/160 goals -0.2 (0.3) act/goal 1.01 (2%) dec 1.09 (3%) | kakuro-6 tower-of-hanoi-5-6 family-crossing-5 survo+5
+spread.all           tasks 40 same 2/160 goals -1.4 (1.1) act/goal 1.00 (4%) dec 1.04 (3%) | tower-of-hanoi-5-34 eight-puzzle-25 family-crossing-10 stacking-frogs+8 survo+8
+forget.right            tasks 40 same 150/160 goals -0.1 (0.0) act/goal 1.00 (0%) dec 1.00 (0%) | 
+forget.all           tasks 40 same 148/160 goals +0.1 (0.1) act/goal 1.00 (0%) dec 1.00 (0%) | 
+one seed
+records.all    tasks 40 same 0/40 goals -9.1 (3.5) act/goal 1.05 (17%) dec 3.51 (16%) | jealous-husbands-85 jealous-wives-67 king-stacking-frogs-60 n-knights-51 stacking-frogs+33
+judge.right    tasks 40 same 40/40 goals +0.0 (0.0) act/goal 1.00 (0%) dec 1.00 (0%) | 
+judge.all      tasks 40 same 38/40 goals +0.6 (0.4) act/goal 0.98 (2%) dec 1.00 (0%) | survo+15 lazy-stacking-frogs+6 tri-peaks-solitaire+5
+filter.right   tasks 40 same 40/40 goals +0.0 (0.0) act/goal 1.00 (0%) dec 1.00 (0%) | 
+filter.all     tasks 40 same 40/40 goals +0.5 (0.4) act/goal 0.99 (1%) dec 1.00 (0%) | survo+15 n-knights+6
+whole.right    tasks 40 same 40/40 goals +0.0 (0.0) act/goal 1.00 (0%) dec 1.00 (0%) | 
+whole.all      tasks 40 same 40/40 goals +0.4 (0.4) act/goal 0.99 (1%) dec 1.00 (0%) | survo+15
+
+chance, wrong models, chains: regret and decisions for each episode (standard errors)
+base dice regret 0.0053 (0.0005) dec 44.5307 (1.2006)
+base walk wrong regret 0.0046 (0.0013) dec 4.7598 (0.1333)
+base walk regret 0.0004 (0.0002) dec 4.9184 (0.2437)
+base blackjack regret 0.0077 (0.0012) dec 124.8708 (2.7926)
+base blackjack wrong regret 0.0330 (0.0009) dec 34.0224 (0.7401)
+base chain 6 regret 0.0007 (0.0007) dec 9.8978 (0.2531)
+base chain 25 regret 0.0001 (0.0000) dec 31.3922 (0.4949)
+records dice regret 0.0097 (0.0011) dec 47.6466 (2.1929)
+records walk wrong regret 0.0056 (0.0013) dec 5.0177 (0.2470)
+records walk regret 0.0000 (0.0000) dec 3.5015 (0.0606)
+records blackjack regret 0.0070 (0.0009) dec 127.2345 (2.2640)
+records blackjack wrong regret 0.0308 (0.0008) dec 44.6056 (0.6380)
+records chain 6 regret 0.1799 (0.0000) dec 8.4728 (0.0971)
+records chain 25 regret 0.1791 (0.0002) dec 44.4448 (3.2189)
+kinds dice regret 0.0060 (0.0006) dec 42.8978 (1.0166)
+kinds walk wrong regret 0.0389 (0.0013) dec 7.1141 (0.0702)
+kinds walk regret 0.0009 (0.0002) dec 17.1318 (1.3985)
+kinds blackjack regret 0.0078 (0.0012) dec 126.4186 (2.9250)
+kinds blackjack wrong regret 0.0346 (0.0010) dec 33.0192 (0.7950)
+kinds chain 6 regret 0.0000 (0.0000) dec 9.7742 (0.2193)
+kinds chain 25 regret 0.0001 (0.0001) dec 31.6327 (0.4924)
+judge dice regret 0.0052 (0.0004) dec 42.9117 (0.7877)
+judge walk wrong regret 0.0417 (0.0016) dec 7.2081 (0.0905)
+judge walk regret 0.0026 (0.0020) dec 4.9874 (0.2974)
+judge blackjack regret 0.0077 (0.0012) dec 121.7047 (2.7529)
+judge blackjack wrong regret 0.0354 (0.0009) dec 29.4958 (0.5341)
+judge chain 6 regret 0.0000 (0.0000) dec 9.8308 (0.2408)
+judge chain 25 regret 0.0001 (0.0000) dec 31.3853 (0.4949)
+calm dice regret 0.0056 (0.0006) dec 47.7775 (1.8783)
+calm walk wrong regret 0.0057 (0.0014) dec 4.8694 (0.1465)
+calm walk regret 0.0004 (0.0002) dec 4.9184 (0.2437)
+calm blackjack regret 0.0069 (0.0010) dec 128.4644 (3.1705)
+calm blackjack wrong regret 0.0329 (0.0011) dec 33.1899 (0.7836)
+calm chain 6 regret 0.0007 (0.0007) dec 9.7622 (0.2259)
+calm chain 25 regret 0.0001 (0.0001) dec 31.6617 (0.4863)
+margin dice regret 0.0029 (0.0006) dec 199.2675 (7.1451)
+margin walk wrong regret 0.0101 (0.0014) dec 11.9416 (1.1446)
+margin walk regret 0.0001 (0.0000) dec 5.3803 (0.4492)
+margin blackjack regret 0.0074 (0.0012) dec 143.9278 (4.3520)
+margin blackjack wrong regret 0.0351 (0.0009) dec 47.2157 (2.7130)
+margin chain 6 regret 0.0000 (0.0000) dec 9.8308 (0.2408)
+margin chain 25 regret 0.0001 (0.0000) dec 31.3853 (0.4949)
+open dice regret 0.0053 (0.0005) dec 44.5307 (1.2006)
+open walk wrong regret 0.0046 (0.0013) dec 4.7598 (0.1333)
+open walk regret 0.0004 (0.0002) dec 4.9184 (0.2437)
+open blackjack regret 0.0077 (0.0012) dec 124.8708 (2.7926)
+open blackjack wrong regret 0.0330 (0.0009) dec 34.0224 (0.7401)
+open chain 6 regret 0.0007 (0.0007) dec 9.8978 (0.2531)
+open chain 25 regret 0.0001 (0.0000) dec 31.3922 (0.4949)
+silent dice regret 0.0053 (0.0005) dec 44.5307 (1.2006)
+silent walk wrong regret 0.0044 (0.0012) dec 4.8077 (0.1397)
+silent walk regret 0.0061 (0.0039) dec 5.3819 (0.3461)
+silent blackjack regret 0.0080 (0.0012) dec 122.6611 (3.0594)
+silent blackjack wrong regret 0.0329 (0.0008) dec 34.5698 (0.6737)
+silent chain 6 regret 0.0007 (0.0007) dec 9.8978 (0.2531)
+silent chain 25 regret 0.0001 (0.0001) dec 31.3870 (0.4958)
+spread dice regret 0.0050 (0.0006) dec 44.0543 (1.5170)
+spread walk wrong regret 0.0046 (0.0013) dec 4.7598 (0.1333)
+spread walk regret 0.0004 (0.0002) dec 4.9184 (0.2437)
+spread blackjack regret 0.0073 (0.0007) dec 121.5042 (1.7608)
+spread blackjack wrong regret 0.0332 (0.0011) dec 33.6950 (0.8329)
+spread chain 6 regret 0.0007 (0.0007) dec 9.8978 (0.2531)
+spread chain 25 regret 0.0001 (0.0000) dec 31.3922 (0.4949)
+forget dice regret 0.0053 (0.0005) dec 44.5307 (1.2006)
+forget walk wrong regret 0.0046 (0.0013) dec 4.7598 (0.1333)
+forget walk regret 0.0004 (0.0002) dec 4.9184 (0.2437)
+forget blackjack regret 0.0077 (0.0012) dec 124.8708 (2.7926)
+forget blackjack wrong regret 0.0330 (0.0009) dec 34.0224 (0.7401)
+forget chain 6 regret 0.0007 (0.0007) dec 9.8978 (0.2531)
+forget chain 25 regret 0.0001 (0.0000) dec 31.3922 (0.4949)
+
+picks.py, 10 seeds
+sum      on         trials 1000  decisions 3024  chunks 6.5  totals 5.5  hand fixed 1  hands compete 0  wrong 0  commonest pick 1
+sum      off        trials 1000  decisions 8003  chunks 0  totals 0  hand fixed 0  hands compete 0  wrong 0  commonest pick 0.5177
+sum      confident  trials 1000  decisions 4209  chunks 10.4  totals 5.4  hand fixed 0  hands compete 1  wrong 0  commonest pick 0.5097
+pay      on         trials 1000  decisions 3023  chunks 6.3  totals 5.3  hand fixed 1  hands compete 0  wrong 0  regret 0.2  regret, last half 0.2  commonest pick 1
+pay      off        trials 1000  decisions 7994  chunks 0  totals 0  hand fixed 0  hands compete 0  wrong 0  regret 0.2019  regret, last half 0.2014  commonest pick 0.5126
+pay      confident  trials 1000  decisions 4197  chunks 10.4  totals 5.4  hand fixed 0  hands compete 1  wrong 0  regret 0.02524  regret, last half 0.02096  commonest pick 0.9369
+chance   on         trials 1000  decisions 3023  chunks 6.4  totals 5.4  hand fixed 1  hands compete 0  wrong 0  commonest pick 1
+chance   off        trials 1000  decisions 7992  chunks 0  totals 0  hand fixed 0  hands compete 0  wrong 0  commonest pick 0.5086
+chance   confident  trials 1000  decisions 5155  chunks 5.7  totals 5.7  hand fixed 0  hands compete 0  wrong 0  commonest pick 0.5078
+nested   on         trials 1000  decisions 3026  chunks 7.5  totals 5.5  hand fixed 1  hands compete 0  wrong 0  commonest pick 1
+nested   off        trials 1000  decisions 1e+04  chunks 0  totals 0  hand fixed 0  hands compete 0  wrong 0  commonest pick 0.5177
+nested   confident  trials 1000  decisions 4238  chunks 15.4  totals 5.4  hand fixed 0  hands compete 2  wrong 0  commonest pick 0.5097
+imagine  on         trials 1000  decisions 2012  chunks 5  regret 0.01344
+imagine  off        trials 1000  decisions 8004  chunks 0  regret 0.06857
+imagine  confident  trials 1000  decisions 2279  chunks 5  regret 0
+doors    on         trials 0  decisions 103  chunks 1
+doors    off        trials 1000  decisions 3000  chunks 0  commonest pick 0.5131
+doors    confident  trials 1000  decisions 1005  chunks 1  commonest pick 0.5131

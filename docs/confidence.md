@@ -889,6 +889,36 @@ The family's fifteen puzzle, walks of at most 15 moves, one run each way, side b
 - **Not solved**: with the usual walks, or half of them at most 15 moves, the fifteen puzzle still loses its first game and does not finish the second in 9 minutes. It no longer runs out of memory
   (0.9 GB). Memory still grows with the situations visited, at about 0.4 times the rate: the rules that were updated, mostly once and to a value of 0, are what is left.
 
+### Each mechanism taken out
+
+John Laird, 2026-12-28: test the settings by removing them, for "a somewhat stable version". Each row takes one mechanism out and leaves the rest. 40 tasks, 20 episodes, 90 s a run, 4 seeds (one seed where
+marked); changes against the full agent, standard errors over the tasks in brackets (`results/lesions-2026-12-29.txt`).
+
+| Taken out | goals, right model | decisions | goals, learned model | decisions |
+|---|---|---|---|---|
+| values from one-step records (`records`) | -4.2 (2.0) | 4.8 times | -9.1 (3.5), one seed | 3.5 times |
+| exploring only what is not clearly worse | -7.2 (1.6) | 1.0 | -7.0 (1.6) | 1.0 |
+| `calm` | -0.1 (0.3) | 2.3 times | -1.2 (1.1) | 1.8 times |
+| the margin of 0.1 | +0.1 (0.3) | 3.8 times | -2.4 (2.4) | 2.5 times |
+| `spread` (PR 31 against PR 32) | -0.2 (0.3) | 1.09 times | -1.4 (1.1) | 1.04 times |
+| silent operators | -0.1 (0.3) | 1.0 | -1.2 (1.1) | 1.0 |
+| `kinds` | -0.7 (0.6) | 1.06 times | 0.0 (0.4) | 1.03 times |
+| `forget` | the same | 1.0 | the same | 1.0 |
+| `judge`, `chunk allow-uncertain-operators confident`, `results`, one seed | the same runs | | the same runs, but for `judge` in 2 of 40 | |
+
+Actions for each goal change clearly only without the exploring rule (1.12 times with a right model and 1.08 with a learned one, standard error 4% and 3%). Mechanisms that these tasks do not need are needed elsewhere:
+
+- **Wrong model** (`walk`, 3,000 episodes, 120 seeds): regret 0.0046; without `kinds` 0.0389, without `judge` 0.0417. In blackjack with the wrong cards (8,000 hands, 12 seeds) the difference is
+  small: 0.0330, 0.0346 and 0.0354 (0.0009).
+- **Chunks over uncertain picks** (`picks.py`, 10 seeds): with chunks as in Soar 9.6.6 one random pick is fixed for good in four of the six tests, at a regret of 0.20 against 0.025 in the test that pays, and
+  one agent never finishes a trial.
+- **Long chains** (`chain.py`): without `records` the agent settles on the sure reward (regret 0.18 against 0.00). Dice regret is 0.0097 for 0.0053.
+- **A model of one operator of two** (`both.py`, 600 trials, 6 seeds): without the rule for silent operators 138 decisions for each trial against 44, and 425 against 59 with the failed-expectation
+  impasse on, for the same regret.
+- **`spread`** wins the families' own eight puzzle (75% to 100%), and **`forget`** takes the fifteen puzzle's memory from 1,372 to 513 MB.
+
+**Conclusion.** All of them stay, except the setting `results`: its `auto` rule works by itself, and nobody needs to set it.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,

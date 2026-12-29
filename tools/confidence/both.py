@@ -5,6 +5,7 @@ The task is that of attend.py. The model is right: 0 = none, 1 = for both operat
 usage: both.py SOAR SEEDS TRIALS
 """
 import sys, re, os, subprocess, itertools, tempfile
+os.environ.setdefault('CHUNK', 'chunk always')     # (what the substate works out has to be learned)
 import attend as A
 from concurrent.futures import ThreadPoolExecutor
 SOAR,S,N=sys.argv[1],int(sys.argv[2]),int(sys.argv[3])
