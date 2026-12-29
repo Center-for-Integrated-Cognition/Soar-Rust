@@ -1,0 +1,101 @@
+# STOPPED (John, 2026-12-29), kept only as a record. Not a library: it reads the description of RL rules (^rule) that the failed-expectation
+# impasse puts in working memory, and the architecture must never show what rules contain. To be written again without that.
+#
+# attend-relations.soar: relations as properties for attend.soar (load it after that).
+#
+# A property of attend.soar is a constant: the block is red. Here it is also that two things have the same value for an
+# attribute, whatever it is: the block and the place it goes to have the same color. The two things are what the operator points
+# to, and what a relation on ^world ties to its arguments (the place the block is on). The chunk tests the value with one
+# variable in both, so the RL rule holds for any value, and in other tasks with such objects.
+#
+# Nothing here names a task's operators, relations or attributes.
+
+# --- a thing that a relation on ^world ties to an argument of the operator
+sp {attend*elaborate*place*related
+   (state <s> ^name attend ^failed <o> ^superstate <ss>)
+   (<o> ^<l> <x>)
+   (<ss> ^world <w>)
+   (<w> ^{ <n> <> objects } <r>)
+   (<r> ^argument1 <x> ^argument2 { <y> <> <x> })
+-->
+   (<s> ^place <p>)
+   (<p> ^object <y> ^where <n> ^of <l> ^path <k0> ^for <o>)
+   (<k0> ^test <t0> ^next <k1>)
+   (<t0> ^id <o> ^attribute <l> ^value <x> ^kind identifier)
+   (<k1> ^test <t1> ^next <k2>)
+   (<t1> ^id <ss> ^attribute world ^value <w> ^kind identifier)
+   (<k2> ^test <t2> ^next <k3>)
+   (<t2> ^id <w> ^attribute <n> ^value <r> ^kind identifier)
+   (<k3> ^test <t3> ^next <k4>)
+   (<t3> ^id <r> ^attribute argument1 ^value <x> ^kind identifier)
+   (<k4> ^test <t4> ^next nil)
+   (<t4> ^id <r> ^attribute argument2 ^value <y> ^kind identifier)}
+
+# (only these are compared. This is tested by negated conditions, so that it stays out of what is learned.)
+sp {attend*elaborate*place*whole
+   (state <s> ^name attend ^failed <o> ^place <p>)
+   (<p> ^object <x> ^for <o> ^path.test.id <> <o>)
+-->
+   (<p> ^whole yes)}
+
+sp {attend*elaborate*place*whole*operator
+   (state <s> ^name attend ^failed <o> ^place <p>)
+   (<p> ^object <o>)
+-->
+   (<p> ^whole yes)}
+
+# --- the same value in two of them
+sp {attend*elaborate*relation
+   (state <s> ^name attend ^place <p> ^place { <p2> <> <p> })
+   (<p> -^whole ^for <o> ^object <x> ^property <q>)
+   (<p2> -^whole ^for <o> ^object { <y> <> <x> } ^property <q2>)
+   (<q> ^attribute <a> ^value <v>)
+   (<q2> ^attribute <a> ^value <v>)
+-->
+   (<s> ^relation <e>)
+   (<e> ^for <o> ^place <p> ^place2 <p2> ^property <q> ^property2 <q2>)}
+
+# tried: a rule tests both
+sp {attend*elaborate*closed*relation
+   (state <s> ^name attend ^rule <r> ^relation <e>)
+   (<r> ^item <o> ^has <q> ^has <q2>)
+   (<e> ^for <o> ^property <q> ^property2 <q2>)
+-->
+   (<e> ^closed yes)}
+
+sp {attend*elaborate*open*relation
+   (state <s> ^name attend ^rule <r> ^relation <e>)
+   (<r> ^item <o> -^closed all)
+   (<e> ^for <o> -^closed yes)
+-->
+   (<r> ^open yes)}
+
+sp {attend*propose*attend*relation
+   (state <s> ^name attend ^rule <r> ^relation <e> -^returned)
+   (<r> ^item <o> -^closed all -^later)
+   (<e> ^for <o> ^place <p> ^place2 <p2> ^property <q> -^closed yes)
+   (<p> ^object <x> ^where <w> ^path <k>)
+   (<p2> ^object <y> ^where <w2> ^path <k2>)
+   (<q> ^attribute <a>)
+-->
+   (<s> ^operator <op> + =)
+   (<op> ^name attend ^kind relation ^rule <r> ^object <x> ^object2 <y> ^attribute <a> ^where <w> ^where2 <w2> ^path <k> ^path2 <k2>)}
+
+# --- the walk of attend.soar, with a second path, and one value for both
+sp {attend*apply*attend*path2
+   (state <s> ^operator <op> ^attended <m>)
+   (<m> ^rest nil ^then property ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<op> ^kind relation ^path2 <k>)
+-->
+   (<s> ^attended <m2>)
+   (<m2> ^rest <k> ^then relation ^with <op> ^item <o> ^attribute none ^value none)}
+
+sp {attend*apply*attend*relation
+   (state <s> ^operator <op> ^attended <m> ^reached <x> ^reached <y>)
+   (<m> ^rest nil ^then relation ^with <op> ^item <o> ^attribute <a0> ^value <v0>)
+   (<op> ^object <x> ^object2 <y> ^attribute <a>)
+   (<x> ^<a> <v>)
+   (<y> ^<a> <v>)
+-->
+   (<s> ^attended <m2>)
+   (<m2> ^then return ^with <op> ^item <o> ^attribute (string <a>) ^value none)}

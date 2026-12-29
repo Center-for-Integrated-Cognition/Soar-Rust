@@ -12,3 +12,4 @@ Not part of the stable version, and nothing here is used by the libraries. Resul
    learned"; `../results/general-learned-2026-12-29.txt`). `A>B` for a task: first A, then B with all that was learned. Environment as for gen.py, and
    SEED0 (first seed), NA (tries at A), KEEP (keep the RL rules of each try). HS 0 is the agent without general rules.
 5. `real.py OUT`: whether the situations met in the world are enough to find the relations.
+6. `attend-relations.soar`: STOPPED, a record only. Relations for `library/attend.soar`; it depends on the description of rules in the failed-expectation impasse, which John ruled out (2026-12-29).
