@@ -5,9 +5,8 @@
 //! started with. Such a rule is taken out once its situation is gone. If the situation comes back, the
 //! template makes the rule again, as it was.
 //!
-//! What stays is the rule's number and its starting value, since the one-step records of other rules
-//! (`onestep.rs`) name what there was to choose from next by the numbers of the RL rules. The rule gets its
-//! old number and name back. So the agent acts as if nothing had been forgotten.
+//! What stays is the rule's number, name and starting value, and it gets them back. So the agent acts, and
+//! prints its rules, as if nothing had been forgotten.
 
 use super::core::*;
 use super::list::NIL;

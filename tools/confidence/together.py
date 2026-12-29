@@ -12,7 +12,7 @@ operators are legal, and whether its goal is reached, but not what its operators
   workroom2  the same, with the brush and the drill in another place in each episode
 
 Agents: a comma list of names from AGENTS below, or of the form base+part or base-part.
-Parts: think (the uncertain impasse with lookahead), recall, models, explore, elements, attend; right (the world's own rules are the model).
+Parts: think (the uncertain impasse with lookahead), recall, models, explore, elements; right (the world's own rules are the model).
 RL rules to start with: general (the operator alone), whole (the operator, the goal and all of the
 situation), hand (those of the situation that matter, picked by a person).
 
@@ -405,13 +405,8 @@ AGENTS = {
     "think-hand": (("think",), "hand", []),
     "elements-hand": (("think", "recall", "elements"), "hand", []),
     "rl-general": ((), "general", []),
-    "attend": (("attend",), "general", []),
-    "attend-think": (("think", "attend"), "general", []),
-    "all-attend": (("think", "recall", "elements", "attend"), "general", []),
     "elements-kinds": (("think", "recall", "elements"), "whole", ["decide confidence kinds off"]),
-    "elements-records": (("think", "recall", "elements"), "whole", ["decide confidence records off"]),
     "elements-confident": (("think", "recall", "elements"), "whole", ["chunk allow-uncertain-operators on"]),
-    "elements-judge": (("think", "recall", "elements"), "whole", ["decide confidence judge off"]),
 }
 
 
@@ -424,14 +419,12 @@ def config(name, task, seed, n):
         if p not in parts:
             src = "\n".join(l for l in src.splitlines() if not any(w in l for w in ws))
     # (what all.soar leaves out)
-    src += "".join("\n" + l for p, l in (("elements", "source elements.soar"), ("attend", "decide confidence expectation on\nsource attend.soar")) if p in parts)
+    src += "".join("\n" + l for p, l in (("elements", "source elements.soar")) if p in parts)
     src = re.sub(r"^source ", f"source {LIB}/", src, flags=re.M)
     c = [f"decide srand {seed}", "trace 0", "soar max-elaborations 1000", src, f"rl --set discount-rate {GAMMA}",
          f"decide indifferent-selection --epsilon {os.environ.get('EPS', '0.1')}", *more, *os.environ.get("MORE", "").split(";"),
          f"source {HERE}/agents/measure.soar", f"sp {{limit (state <s> ^superstate nil ^stats <st>) --> (<st> ^limit {n})}}",
          world(t, "right" in parts), template(t, rl)]
-    if "attend" in parts and os.environ.get("ATTEND"):
-        c.append(f"sp {{attend-limit (state <s> ^superstate nil) --> (<s> ^attend-limit {os.environ['ATTEND']})}}")
     return "\n".join(c) + "\n"
 
 
@@ -563,7 +556,7 @@ def run(job):
         score.append((GAMMA ** (len(ms) - best) if ok else 0.0, len(ms)))
     num = lambda e: int((re.search(e, out) or [0, "0"])[1].replace(",", ""))
     total = num(r"([\d,]+) decisions")
-    return score, dc + [total], num(r"Uncertain impasses: (\d+)"), num(r"Failed expectations: (\d+)"), num(r"(\d+) chunks\)"), num(r"Kernel CPU Time: +(\d+)"), model, explored
+    return score, dc + [total], num(r"Uncertain impasses: (\d+)"), num(r"(\d+) chunks\)"), num(r"Kernel CPU Time: +(\d+)"), model, explored
 
 
 def show(task, name, seeds, n):
@@ -579,19 +572,19 @@ def show(task, name, seeds, n):
     se = (sum((x - m) ** 2 for x in per) / max(1, len(per) - 1) / len(per)) ** 0.5
     d = [sum((x[1][n] if k == 1 else x[1][n // 2]) - (x[1][n // 2] if k else 0) for x in done) / len(done) / 1000 for k in (0, 1)]
     # (with those of the exploration)
-    moves = [x[7] + sum(e[1] for e in x[0][:n]) for x in done]
+    moves = [x[6] + sum(e[1] for e in x[0][:n]) for x in done]
     mv = sum(moves) / len(done)
     mse = (sum((x - mv) ** 2 for x in moves) / max(1, len(moves) - 1) / len(moves)) ** 0.5
     reached = sum(sum(e[0] > 0 for e in x[0][:n]) / n for x in done) / len(done)
-    share = lambda w: 100 * sum(x[6].count(w) / max(1, len(x[6])) for x in done) / len(done)
-    z = [sum(x[i] for x in done) / len(done) for i in (2, 3, 4, 5)]
-    print(f"{task:10} {name:18} {mv:7.0f} {mse:5.0f} | {d[0]:8.1f} {d[1]:8.1f} | {share('right'):4.0f} {share('wrong'):4.0f} {share('none'):4.0f} | " + " ".join(f"{x:5.2f}" for x in q) + f" | {m:5.3f} {se:5.3f} | {z[0]:6.0f} {z[1]:6.0f} {z[2]:6.0f} | {z[3]:5.0f} | {len(done)} | {100 * reached:3.0f}", flush=True)
+    share = lambda w: 100 * sum(x[5].count(w) / max(1, len(x[5])) for x in done) / len(done)
+    z = [sum(x[i] for x in done) / len(done) for i in (2, 3, 4)]
+    print(f"{task:10} {name:18} {mv:7.0f} {mse:5.0f} | {d[0]:8.1f} {d[1]:8.1f} | {share('right'):4.0f} {share('wrong'):4.0f} {share('none'):4.0f} | " + " ".join(f"{x:5.2f}" for x in q) + f" | {m:5.3f} {se:5.3f} | {z[0]:6.0f} {z[1]:6.0f} | {z[2]:5.0f} | {len(done)} | {100 * reached:3.0f}", flush=True)
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
     seeds, n = int(a[2]) if len(a) > 2 else 8, int(a[3]) if len(a) > 3 else 80
-    print(f"{n} episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | impasses: uncertain, failed expectation; rules learned | seconds | runs | goals reached, %")
+    print(f"{n} episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %")
     for task in a[0].split(","):
         for name in a[1].split(","):
             show(task, name, seeds, n)

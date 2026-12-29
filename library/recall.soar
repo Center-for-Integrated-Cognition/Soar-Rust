@@ -8,7 +8,7 @@
 #     stored by the architecture, at the selection phase, when the operator is on the state.
 #   - Only the real state is stored. Substates ask, and are never stored or retrieved.
 #   - An operator never used in that situation gives no prediction, and lookahead gives up that
-#     simulation, with no result. Operators that never get one are left to real experience (kernel/silent.rs).
+#     simulation, with no result.
 #
 # It names no task, operator or attribute. What it needs:
 #   - the copy is marked ^imagined yes (lookahead.soar does);

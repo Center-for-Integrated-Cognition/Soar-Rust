@@ -7,26 +7,26 @@ anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessio
 
 1. **The Soar 9.6.6 part of the kernel**, with the differences in [gaps-vs-9.6.6.md](gaps-vs-9.6.6.md).
 2. **Decision confidence** ([confidence.md](confidence.md)), off by default. `decide confidence impasse on` turns it on.
-   Each of its mechanisms is needed in some task ("Each mechanism taken out"). The defaults are frozen:
+   What it keeps is in the RL rules, but for one number for the agent (`calm`): on 2026-12-29 the parts that kept a hidden memory of a
+   task's structure were taken out ("What was taken out" there, with what it costs). The defaults are frozen:
 
    | Setting | Default |
    |---|---|
    | margin, z, variance | 0.1, 2, 1 |
    | calm | 30 |
    | budget | 500 |
-   | max-error, agree | 0.001, 6 |
-   | kinds, records, judge, spread | on |
+   | max-error | 0.001 |
+   | kinds, spread | on |
    | forget | on (4,096) |
 
-   What several of these numbers should be was never tested by itself: z, variance, max-error and agree.
+   What several of these numbers should be was never tested by itself: z, variance and max-error.
 3. **The libraries that `library/all.soar` loads**: rewards, lookahead, world, recall, models, explore.
 
 ## What it does not hold
 
 4. Experimental, and may change or go:
-   1. `decide confidence expectation` and `library/attend.soar`
-   2. `library/search.soar` (needs a right model and a changed soar-library)
-   3. `library/elements.soar` (`models.soar` takes its place)
+   1. `library/search.soar` (needs a right model and a changed soar-library)
+   2. `library/elements.soar` (`models.soar` takes its place)
 
 ## Checks
 

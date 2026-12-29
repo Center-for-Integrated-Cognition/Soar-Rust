@@ -7,7 +7,6 @@ for them otherwise. The design, results and limits are in [docs/confidence.md](.
 |---|---|---|---|
 | [rewards.soar](rewards.soar) | nothing | passes `^reward` on the state to RL | `^reward` for one decision |
 | [lookahead.soar](lookahead.soar) | an operator tie or `^impasse uncertain` | simulates an operator in a copy of the state; RL learns from the simulated reward | operators that apply in the copy (or `recall.soar`), `^reward`, `^done yes` |
-| [attend.soar](attend.soar) | `^impasse failed-expectation`; not in `all.soar` | learns an RL rule that tests one more property | an RL rule for each operator; no model |
 | [recall.soar](recall.soar) | operator no-change in lookahead's copy | predicts the operator from the last episode in the same situation | a deterministic world; what the agent works out itself excluded from episodic memory |
 | [world.soar](world.soar) | nothing (it serves the others) | copies and compares a situation in objects and relations | the form of World-Conventions, `^problem-space.copy-relation` and `^share-relation` |
 | [models.soar](models.soar) | the same impasse as `recall.soar` | learns general elements from episodes (objects named by their part in the operator, numbers by what is added or taken away), keeps them in semantic memory, compiles them after 3 confirmations and no violation | as `recall.soar`; load it after that |
@@ -27,7 +26,6 @@ to load it alone:
 | For | Settings |
 |---|---|
 | lookahead | `decide confidence impasse on`, `rl --set learning-policy q-learning`, `rl --set temporal-extension off` |
-| attend | `decide confidence expectation on`, `chunk only` or `chunk always`, `chunk allow-uncertain-operators confident` |
 | recall | `epmem --set exclusions done`, `epmem --set exclusions reward` (what the agent works out itself); `epmem --set append memory`, so that `init-soar` keeps the episodes |
 | models, elements | those for recall, and `chunk only` |
 
@@ -41,5 +39,5 @@ to load it alone:
 - Its operators apply only where a world rule says so. Without rules for imagined states (`^imagined yes`), the learned model predicts.
 - One RL rule for each operator tests the whole situation and the goal.
 
-Examples: `tools/confidence/together.py` (all of it, in three tasks), `english.py` (a task generated from English), `attend.py`, `compare.py` (lookahead),
-`recall.py` (lookahead with recall and elements), `both.py` (the two impasses).
+Examples: `tools/confidence/together.py` (all of it, in three tasks), `english.py` (a task generated from English), `compare.py` (lookahead),
+`recall.py` (lookahead with recall and elements), `partial.py` (no model, or a model of one operator of two).
