@@ -1,0 +1,51 @@
+diff --git a/crates/soar-core/src/kernel/silent.rs b/crates/soar-core/src/kernel/silent.rs
+index dd8bf69..51fbb9a 100644
+--- a/crates/soar-core/src/kernel/silent.rs
++++ b/crates/soar-core/src/kernel/silent.rs
+@@ -70,7 +70,9 @@ impl Kernel {
+     /// In an imagined walk, of the operators that are best by value only those with the least evidence are left to choose
+     /// among. Where nothing is known yet the walks so spread over what can be done, and do not repeat themselves by chance.
+     pub fn spread(&self, s: u32, cl: &[u32], open: &mut Vec<(crate::sym::Sym, f64)>) {
+-        if !self.conf.spread || !self.conf.impasse || !self.conf_cut_off(self.slots.get(s).id) {
++        let goal = self.slots.get(s).id;
++        let hw: f64 = std::env::var("HINT").ok().and_then(|x| x.parse().ok()).unwrap_or(0.0);
++        if !self.conf.spread || !self.conf.impasse || !(self.conf_cut_off(goal) || (hw > 0.0 && std::env::var("HINTTOP").is_ok())) {
+             return;
+         }
+         let top = open.iter().map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
+@@ -81,7 +83,11 @@ impl Kernel {
+         let n: Vec<Option<f64>> = open
+             .iter()
+             .map(|x| match &x.0 {
+-                crate::sym::Sym::Int(i) if x.1 == top => Some(self.silent_evidence(s, self.prefs.get(cl[i.get() as usize]).value).0),
++                crate::sym::Sym::Int(i) if x.1 == top => {
++                    let op = self.prefs.get(cl[i.get() as usize]).value;
++                    let n = self.silent_evidence(s, op).0;
++                    Some(if hw > 0.0 { (n + 1.0) * (-hw * self.hint_of(goal, op)).exp() } else { n })
++                }
+                 _ => None,
+             })
+             .collect();
+@@ -90,6 +96,22 @@ impl Kernel {
+         open.retain(|_| n.next().unwrap().is_none_or(|n| n == least));
+     }
+ 
++    fn hint_of(&self, goal: Sym, op: Sym) -> f64 {
++        let f = |id: Sym, a: &str| -> Vec<Sym> {
++            let s = self.find_slot(id, self.syms.find(&crate::sym::Sym::Str(a.into())));
++            if s == NIL { vec![] } else { self.wl_vec(&self.slots.get(s).wmes).iter().map(|&w| self.wmes.get(w).val).collect() }
++        };
++        let mut t = 0.0;
++        for x in f(goal, "stats") {
++            for h in f(x, "hint") {
++                if f(h, "for").contains(&op) {
++                    t += f(h, "value").iter().map(|&v| self.sym_number(v)).sum::<f64>();
++                }
++            }
++        }
++        t
++    }
++
+     /// An uncertain impasse begins.
+     pub fn silent_begin(&mut self, s: u32, candidates: u32) {
+         let mut v = vec![];

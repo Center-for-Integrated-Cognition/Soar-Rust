@@ -946,6 +946,26 @@ mostly from imagined walks. Sokoban and the pushing maze are left out, as the go
 | Hanoi, 3 to 4 blocks | 100% | 100% | 4,574 to 2,016 |
 | Hanoi, 4 to 5 blocks | 58% | 35% (not a clear difference: 8, 1, 4, 10 against 0, 2, 4, 8 of 10) | 12,842 to 5,079 |
 
+### General rules by hand
+
+A trial, not in the library or the kernel (`tools/confidence/general`, `results/general-2026-12-29.txt`). Each operator gets a second value
+from general rules that name objects by their part in the operator and by the goal: moving a block onto a place of its colour is worth 1,
+moving it off one -1 (Hanoi: the next block of the finished tower). The value only decides which of equally good operators an imagined
+walk tries first; the exact RL rule still decides in the world. Six puzzles, 4 seeds, 10 tries, a learned model; against the same
+agent without general rules (geometric means over the puzzles, standard errors as factors; tries that both finished):
+
+| Starts | goals | actions | decisions | actions, first try | decisions, first try |
+|---|---|---|---|---|---|
+| the same each try | +7 points (7) | 0.80 (1.14) | 0.91 (1.08) | 0.80 (1.14) | 0.78 (1.15) |
+| another each try | +13 points (12) | 0.77 (1.14) | 0.73 (1.21) | 0.60 (1.19) | 0.56 (1.20) |
+
+1. The gain is in the hard puzzles: the eight puzzle with other starts 28% to 98% of goals (400 seconds a run), Hanoi with 5 blocks 58% to 98%
+   (same start). In four puzzles all goals were reached anyway. Over the puzzles the gain in goals is within two standard errors.
+2. The strength matters. This is for 0.5, the better of the two tried, chosen after seeing the results. With 2 the eight puzzle with
+   other starts falls to 18% of goals (100 seconds a run) and the five puzzle needs 3.5 times the decisions: "into place" is often
+   wrong for a move or two in sliding puzzles.
+3. The rules were written by a person who knows the puzzles. The trial says what such rules could be worth, not that they can be learned.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
