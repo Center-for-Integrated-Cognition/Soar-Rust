@@ -48,7 +48,7 @@ sp {solve*propose*count
     (state <s> ^name solve ^problem <p> -^from)
     (<p> -^total)
 -->
-    (<s> ^operator <o1> + ^operator <o1> = ^operator <o2> + ^operator <o2> =)
+    (<s> ^operator <o1> + ^operator <o2> +)
     (<o1> ^name count-from ^start a ^add b)
     (<o2> ^name count-from ^start b ^add a)}
 sp {solve*apply*count-from
@@ -78,7 +78,7 @@ sp {solve*propose*hand
     (state <s> ^name solve ^problem <p>)
     (<p> ^total <t> -^hand)
 -->
-    (<s> ^operator <o1> + ^operator <o1> = ^operator <o2> + ^operator <o2> =)
+    (<s> ^operator <o1> + ^operator <o2> +)
     (<o1> ^name write ^with left)
     (<o2> ^name write ^with right)}
 sp {solve*apply*write
@@ -102,3 +102,15 @@ sp {solve*hand*bad2
     (state <s> ^wrote right ^dice >= 10 ^problem <p>)
 -->
     (<p> ^hand miss)}
+
+# (what the picks are based on: RL rules, all with the same value. A plain `=` would say that the pick does not matter.)
+sp {solve*rl*count-from
+    (state <s> ^name solve ^operator <o> +)
+    (<o> ^name count-from)
+-->
+    (<s> ^operator <o> = 0.0)}
+sp {solve*rl*write
+    (state <s> ^name solve ^operator <o> +)
+    (<o> ^name write)
+-->
+    (<s> ^operator <o> = 0.0)}

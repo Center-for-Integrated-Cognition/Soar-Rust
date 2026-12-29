@@ -58,9 +58,6 @@ impl Kernel {
     pub fn on_justification(&mut self, _inst: u32) {}
     pub fn on_goal_removed(&mut self, goal: Sym) {
         self.explain.goal_removed(goal);
-        if self.conf.filter != super::confidence::ChunkFilter::On {
-            self.pick_goal_removed(goal);
-        }
     }
     pub fn on_new_context(&mut self, _goal: Sym) {}
     pub fn on_init_context(&mut self) {}
@@ -72,7 +69,6 @@ impl Kernel {
     fn spec_impasse_text(&self, ty: u8, attr: Sym) -> &'static str {
         match ty {
             TIE_IMPASSE => "operator tie",
-            UNCERTAIN_IMPASSE if self.conf.exp.open => "operator failed-expectation",
             UNCERTAIN_IMPASSE => "operator uncertain",
             CONFLICT_IMPASSE => "operator conflict",
             CONSTRAINT_FAILURE_IMPASSE => "operator constraint-failure",

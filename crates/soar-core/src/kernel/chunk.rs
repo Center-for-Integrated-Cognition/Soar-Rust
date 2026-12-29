@@ -1637,7 +1637,7 @@ impl Kernel {
                 self.ebc.tested_deep_copy = true;
             }
         }
-        for p in if self.expect_result() { vec![] } else { self.insts.get(inst).osk_prefs.clone() } {
+        for p in self.insts.get(inst).osk_prefs.clone() {
             self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p);
             self.tr_bt_end();
@@ -2357,7 +2357,6 @@ impl Kernel {
             CONSTRAINT_FAILURE_IMPASSE => "*Failure",
             CONFLICT_IMPASSE => "*Conflict",
             TIE_IMPASSE => "*Tie",
-            UNCERTAIN_IMPASSE if self.conf.exp.open => "*Expectation",
             UNCERTAIN_IMPASSE => "*Uncertain",
             ONC_IMPASSE => "*OpNoChange",
             SNC_IMPASSE => "*StateNoChange",
@@ -2457,9 +2456,7 @@ impl Kernel {
             return;
         }
         if self.conf.filter == super::confidence::ChunkFilter::Confident {
-            self.pick_results_came(mg);
-            // (a starting value after a failed expectation is no news about an earlier rule)
-            if !self.conf.exp.open && self.pick_update_numeric(inst) {
+            if self.pick_update_numeric(inst) {
                 self.ebc_clean_up();
                 return;
             }
@@ -2533,15 +2530,15 @@ impl Kernel {
             return;
         };
         let mut chunk = self.ebc.learning_for_inst;
-        // (selections too uncertain for a rule, unless its result shows that it does no harm)
+        // (selections too uncertain for a rule, unless its result is only a numeric preference)
         let mut uncertain = if self.conf.filter != super::confidence::ChunkFilter::On { self.conf_uncertain() } else { vec![] };
         if !uncertain.is_empty() {
-            if self.conf.filter == super::confidence::ChunkFilter::Off {
+            if self.conf.filter == super::confidence::ChunkFilter::Confident && self.pick_numeric_result() {
+                uncertain.clear();
+                self.conf.picks.stats[0] += 1;
+            } else {
                 self.ebc.correctness_issue = true;
                 self.conf.refused += 1;
-            } else if self.pick_numeric_result() {
-                uncertain.clear();
-                self.conf.picks.stats[1] += 1;
             }
         }
         if (self.ebc.tested_local_negation && !self.ebc.s.allow_local_negations) || (self.ebc.tested_ltm && !self.ebc.s.allow_opaque) || self.ebc.tested_quiescence {
@@ -2619,39 +2616,6 @@ impl Kernel {
                     if self.trace_chunk_warnings() {
                         self.ebc_warn("Soar will learn a justification instead of a variablized rule.");
                     }
-                }
-            }
-        }
-        if let Some((p, o)) = built.take_if(|_| !uncertain.is_empty()) {
-            let conds: Vec<Cond> = o.iter().map(|x| x.1.clone()).collect();
-            match self.pick_judge(mg, &conds, &acts, &uncertain) {
-                Ok(()) => {
-                    uncertain.clear();
-                    self.conf.picks.stats[0] += 1;
-                    built = Some((p, o));
-                }
-                Err(None) => {
-                    self.pick_lift(mg, inst, &p, &conds, &acts, &uncertain);
-                    self.conf.refused += 1;
-                    chunk = false;
-                    reverted = true;
-                    name = self.generate_name_for_new_rule(false, inst);
-                }
-                Err(other) => {
-                    if let Some(rival) = other {
-                        let var = match rival {
-                            super::pick::Rival::Op(op) => lhs
-                                .iter()
-                                .filter(|c| c.kind == 0 && c.w != NIL && self.wmes.get(c.w).val == op)
-                                .find_map(|c| if let Rf::V(v) = &c.eq(2).r { Some(v.clone()) } else { None }),
-                            super::pick::Rival::Same => None,
-                        };
-                        self.pick_indifference(&p, o, &acts, rival, var, inst);
-                    }
-                    self.conf.refused += 1;
-                    chunk = false;
-                    reverted = true;
-                    name = self.generate_name_for_new_rule(false, inst);
                 }
             }
         }
@@ -2928,13 +2892,6 @@ impl Kernel {
             RhsV::Call(c) => RVal::Call(c.0.clone(), c.1.iter().map(|x| self.rhsv_rval(x)).collect()),
             _ => RVal::Var("v*".into()),
         }
-    }
-
-    /// A result's action in a rule.
-    pub(super) fn ebc_action(&self, a: &(u8, [Option<ERhs>; 4])) -> Option<Action> {
-        let v = |k: usize| a.1[k].as_ref().map(|x| self.erhs_rval(x));
-        let Some(RVal::Var(id)) = v(0) else { return None };
-        self.rule_action(id, v(1)?, v(2)?, v(3), a.0)
     }
 
     /// A preference of a learned rule as an action (None: a preference it cannot have).
@@ -3220,9 +3177,6 @@ impl Kernel {
     fn ebc_add_chunk_production(&mut self, p: &Production, o: Vec<(Option<usize>, Cond)>, iprod: u32) -> u32 {
         let pi = self.add_production_unlinked(p, o, ProdType::Chunk);
         self.mark_rl_rule(p, pi, ProdType::Chunk);
-        if self.conf.exp.open && self.prods[pi as usize].rl.rule {
-            self.conf.exp.learned += 1;
-        }
         if self.conf.filter == super::confidence::ChunkFilter::Confident {
             self.pick_new_rl_chunk(pi);
         }

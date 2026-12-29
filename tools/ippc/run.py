@@ -32,9 +32,7 @@ AGENTS = {
     # lesions: one mechanism out at a time
     "no uncertain impasse": (SOAR, CONF[:2]),
     "chunks as 9.6.6": (SOAR, CONF[:1] + THINK),
-    "no competing picks": (SOAR, CONF + ["decide confidence agree 1000000"]),
     "kinds not told apart": (SOAR, CONF + ["decide confidence kinds off"]),
-    "values not from records": (SOAR, CONF + ["decide confidence records off"]),
     "no chunking": (SOAR, ["chunk never"] + THINK),
     "RL rules by hand": (SOAR, ["chunk never"] + THINK),  # (no chunking, but a template in place of the chunks)
     # other ways to use the same rules

@@ -36,5 +36,4 @@ source recall.soar
 source models.soar
 source explore.soar
 
-# Not loaded: elements.soar (one element for each exact situation; models.soar takes its place) and attend.soar (for a task that
-# rewards each move and starts from general RL rules; it needs `decide confidence expectation on`).
+# Not loaded: elements.soar (one element for each exact situation; models.soar takes its place).

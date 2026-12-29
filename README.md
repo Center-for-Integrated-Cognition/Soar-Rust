@@ -50,8 +50,7 @@ still load. Justifications are built as Soar builds them with learning off.
 The Cargo features are `rl`, `wma`, `epmem`, `chunking` and `svs` in `soar-core`; `soar-rust`
 turns on all five. Soar-Lite is all of them off.
 
-Soar-Rust also has pilots that Soar does not, off by default: impasses for uncertain RL decisions and
-failed expectations, chunking that does not learn from a coin toss, and libraries that use them. See
+Soar-Rust also has pilots that Soar does not, off by default: impasses for uncertain RL decisions, chunking that does not learn from a coin toss, and libraries that use them. See
 [library/README.md](library/README.md) and [docs/confidence.md](docs/confidence.md). What is frozen as the stable version: [docs/stable.md](docs/stable.md).
 
 Another setting Soar does not have is `chunk merge-justifications` (on by default, listed in

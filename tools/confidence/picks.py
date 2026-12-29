@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Chunks that rest on an uncertain pick: always learned (Soar 9.6.6), never, or judged by the
-result (`chunk allow-uncertain-operators on|off|confident`).
+"""Chunks that rest on an uncertain pick: always learned (Soar 9.6.6), never, or only where it does
+no harm (`chunk allow-uncertain-operators on|off|confident`).
 
 Usage: SOAR_RUST=target/release/soar-lite tools/confidence/picks.py [SEEDS]
 """
@@ -31,8 +31,7 @@ def run(job):
     x = {"trials": len(tr), "decisions": int(re.search(r"(\d+) decisions", out).group(1)), "chunks": len(ch)}
     if top == "sum":
         x["totals"] = sum("^total" in c for c in ch)
-        x["hand fixed"] = sum(bool(re.search(r"\^hand (left|right|hit|miss)\)", c)) for c in ch if "^choice" not in c) if "competing" not in out or not re.search(r"[1-9]\d* \(competing", out) else 0
-        x["hands compete"] = int(re.search(r"(\d+) \(competing", out).group(1))
+        x["hand fixed"] = sum(bool(re.search(r"\^hand (left|right|hit|miss)\)", c)) for c in ch)
         x["wrong"] = sum(int(t[1]) + int(t[2]) != int(t[3]) for t in tr)
     if top == "imagine":
         x["regret"] = sum(PAY.get((t[1], t[2]), 0) for t in tr) / max(1, len(tr))
