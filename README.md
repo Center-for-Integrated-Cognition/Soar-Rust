@@ -52,7 +52,7 @@ turns on all five. Soar-Lite is all of them off.
 
 Soar-Rust also has pilots that Soar does not, off by default: impasses for uncertain RL decisions and
 failed expectations, chunking that does not learn from a coin toss, and libraries that use them. See
-[library/README.md](library/README.md) and [docs/confidence.md](docs/confidence.md).
+[library/README.md](library/README.md) and [docs/confidence.md](docs/confidence.md). What is frozen as the stable version: [docs/stable.md](docs/stable.md).
 
 Another setting Soar does not have is `chunk merge-justifications` (on by default, listed in
 `chunk ?`). It drops repeated conditions from justifications, which can make look-ahead agents

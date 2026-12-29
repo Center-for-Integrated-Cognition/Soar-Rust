@@ -36,7 +36,6 @@ AGENTS = {
     "kinds not told apart": (SOAR, CONF + ["decide confidence kinds off"]),
     "values not from records": (SOAR, CONF + ["decide confidence records off"]),
     "no chunking": (SOAR, ["chunk never"] + THINK),
-    "results count whole": (SOAR, CONF + ["decide confidence results whole"]),  # (a new rule's first value is an observation)
     "RL rules by hand": (SOAR, ["chunk never"] + THINK),  # (no chunking, but a template in place of the chunks)
     # other ways to use the same rules
     "always think": (SOAR, CONF + ["decide confidence z 1000"]),

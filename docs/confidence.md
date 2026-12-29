@@ -69,7 +69,7 @@ operator. A result may be an estimate of all that, or only a place to start, and
 tell which. To take a starting value for evidence makes the agent sure too early, while the reverse
 only costs it more thinking. So a result is evidence with a discount rate of 0, where nothing that
 follows counts, and otherwise a starting value, which has no count until the rule has outcomes.
-`decide confidence results whole|start` says which it is.
+(A setting for this, `results`, was taken out on 2026-12-29: it changed nothing in any task.)
 
 **Competing operators.** When the substate applies an operator O, and each candidate has had its
 turn at least `agree` times in the same situation with the same result each time, chunking makes:
@@ -105,7 +105,6 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
 | `decide confidence spread on\|off` | on | an imagined walk takes the least tried of the operators that are equally good so far; off: any of them |
 | `decide confidence forget on\|off\|<count>` | on (4096) | forget RL rules made by templates that were never updated, when there are so many of them; off: keep them all |
-| `decide confidence results auto\|whole\|start` | auto | what a numeric result says of its operator's value: `whole`, evidence for all of it; `start`, where it starts; `auto`, whole with a discount rate of 0 |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
 | `chunk allow-uncertain-operators on\|off\|confident` | on | which selections a chunk may rest on |
 
@@ -917,7 +916,7 @@ Actions for each goal change clearly only without the exploring rule (1.12 times
   impasse on, for the same regret.
 - **`spread`** wins the families' own eight puzzle (75% to 100%), and **`forget`** takes the fifteen puzzle's memory from 1,372 to 513 MB.
 
-**Conclusion.** All of them stay, except the setting `results`: its `auto` rule works by itself, and nobody needs to set it.
+**Conclusion.** All of them stay. The setting `results` was taken out after this test, and its `auto` rule is what the kernel does.
 
 ## Limits
 
