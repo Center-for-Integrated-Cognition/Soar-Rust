@@ -28,8 +28,14 @@ sp {look*propose*prefer
     (<d> ^worth <w>)
     (<s> ^superstate.good <w>)
 -->
-    (<s> ^operator <o> + ^operator <o> =)
+    (<s> ^operator <o> +)
     (<o> ^name prefer ^item <i>)}
+# (an RL rule: a plain `=` would say that the pick does not matter)
+sp {look*rl*prefer
+    (state <s> ^name look ^operator <o> +)
+    (<o> ^name prefer)
+-->
+    (<s> ^operator <o> = 0.0)}
 sp {look*apply*prefer
     (state <s> ^name look ^operator <o> ^superstate <ss>)
     (<o> ^name prefer ^item <i>)

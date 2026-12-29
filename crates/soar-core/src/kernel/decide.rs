@@ -575,20 +575,24 @@ impl Kernel {
                                 return (UNCERTAIN_IMPASSE, candidates);
                             }
                         }
-                    } else {
-                        // (a choice among operators nothing tells apart)
-                        self.conf.err = 1.0;
-                        self.conf.equal = true;
                     }
+                }
+                // (with `confident`: `=` without a value, `<a> = <b>` and the numbers of other rules are knowledge that the
+                // pick does not matter, or by how much; only a pick by estimates is uncertain)
+                let confident = self.conf.filter == super::confidence::ChunkFilter::Confident;
+                let estimated = some_numeric && self.conf_on() && self.conf_estimated(s);
+                if !some_numeric && self.conf_on() && self.ncand(candidates) != NIL {
+                    self.conf.err = 1.0;
                 }
                 let r = self.choose_according_to_policy(s, candidates, forced);
                 if some_numeric && r != self.conf_top(s, candidates) {
                     self.conf.err = 1.0;
                 }
+                if confident && !estimated {
+                    self.conf.err = 0.0;
+                }
                 if self.conf.err > 0.0 {
-                    if some_numeric {
-                        self.conf.equal = self.conf_among_equals(r);
-                    }
+                    self.conf.equal = !some_numeric || self.conf_among_equals(r);
                     self.pick_note(s, r, candidates);
                 }
                 self.set_ncand(r, NIL);
@@ -598,7 +602,7 @@ impl Kernel {
                         let mut p = self.sp(s, NUMERIC_INDIFFERENT);
                         while p != NIL {
                             // (a confident choice depends on the other candidates' values too)
-                            if self.pval(p) == rv || self.conf.filter == super::confidence::ChunkFilter::Confident {
+                            if self.pval(p) == rv || estimated && confident {
                                 self.add_to_osk(s, p, false);
                             }
                             p = self.pnext(p);

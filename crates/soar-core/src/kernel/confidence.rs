@@ -579,6 +579,22 @@ impl Kernel {
         best
     }
 
+    /// Some numeric preference in this slot is an RL rule's: an estimate, not a statement.
+    pub fn conf_estimated(&self, s: u32) -> bool {
+        let mut p = self.slots.get(s).prefs[NUMERIC_INDIFFERENT as usize].first;
+        while p != NIL {
+            let x = self.prefs.get(p);
+            if x.inst != NIL {
+                let pr = self.insts.get(x.inst).prod;
+                if pr != NIL && self.prods[pr as usize].rl.rule {
+                    return true;
+                }
+            }
+            p = x.tlink.next;
+        }
+        false
+    }
+
     /// An uncertain impasse may be made here: not inside another one (whose substates work
     /// with the values as they are).
     fn conf_may_impasse(&self, goal: Sym) -> bool {

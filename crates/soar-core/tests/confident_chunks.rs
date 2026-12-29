@@ -273,3 +273,57 @@ fn no_expectation_impasse_unless_turned_on() {
     let (a, rules) = boxes(&[], 1000);
     assert!(rules.is_empty() && failed(&a) == (0, 0));
 }
+
+/// What an agent learns over a random pick in a substate between `left` and `right`, whose
+/// preferences are `prefs` (and `more` rules).
+fn over_a_pick(prefs: &str, more: &[&str]) -> usize {
+    let a = Agent::new();
+    let sub = format!("sp {{q*sub (state <s> ^impasse no-change ^attribute operator ^superstate.operator.name go) --> (<s> ^name sub ^operator <a> + ^operator <b> + {prefs}) (<a> ^name left) (<b> ^name right)}}");
+    let rules = [
+        "trace 0",
+        "chunk always",
+        CONFIDENT,
+        "sp {p*go (state <s> ^superstate nil -^done) --> (<s> ^operator.name go)}",
+        &sub,
+        "sp {q*result (state <s> ^operator.name <n> ^superstate <ss>) (<ss> ^operator.name go) --> (<ss> ^done <n>)}",
+    ];
+    for c in rules.iter().chain(more) {
+        a.execute(c).unwrap();
+    }
+    a.execute("run 6").unwrap();
+    let (p, r) = a.execute("print --chunks -f").unwrap();
+    format!("{p}{r}").matches("^done ").count()
+}
+
+/// Indifference that the agent states is knowledge: such a pick is chunked as in Soar 9.6.6. A pick by the values of
+/// RL rules is not.
+#[test]
+fn only_picks_by_rl_values_are_uncertain() {
+    let rl = "sp {q*rl (state <s> ^name sub ^operator <o> +) (<o> ^name << left right >>) --> (<s> ^operator <o> = 0.0)}";
+    // (an RL rule for one of them only)
+    let rl_left = "sp {q*rl (state <s> ^name sub ^operator <o> +) (<o> ^name left) --> (<s> ^operator <o> = 0.0)}";
+    assert_eq!(over_a_pick("^operator <a> = ^operator <b> =", &[]), 1);
+    assert_eq!(over_a_pick("^operator <a> = <b>", &[]), 1);
+    assert_eq!(over_a_pick("^operator <a> = 0.5 ^operator <b> = 0.5", &[]), 1);
+    assert_eq!(over_a_pick("", &[rl]), 0);
+    assert_eq!(over_a_pick("^operator <a> = ^operator <b> =", &[rl_left]), 0);
+}
+
+/// A number that a rule draws in the substate is still not learned.
+#[test]
+fn a_random_number_is_not_learned() {
+    let a = Agent::new();
+    for c in [
+        "trace 0",
+        "chunk always",
+        CONFIDENT,
+        "sp {p*roll (state <s> ^superstate nil -^done) --> (<s> ^operator.name roll)}",
+        "sp {q*roll (state <s> ^impasse no-change ^attribute operator ^superstate.operator.name roll) --> (<s> ^die (rand-int 5))}",
+        "sp {q*result (state <s> ^die <n> ^superstate <ss>) (<ss> ^operator.name roll) --> (<ss> ^done <n>)}",
+        "run 6",
+    ] {
+        a.execute(c).unwrap();
+    }
+    let (p, r) = a.execute("print --chunks -f").unwrap();
+    assert!(!format!("{p}{r}").contains("^done"));
+}
