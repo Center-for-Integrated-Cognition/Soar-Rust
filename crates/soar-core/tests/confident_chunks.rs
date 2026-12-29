@@ -252,6 +252,9 @@ fn failed(a: &Agent) -> (u32, u32) {
 #[test]
 fn a_failed_expectation_leads_to_rules_that_test_more() {
     let (a, rules) = boxes(&["decide confidence expectation on"], 3000);
+    // (half of the chunks recognize, in the substate, what has been tried)
+    let (known, rules): (Vec<String>, Vec<String>) = rules.into_iter().partition(|r| r.contains("^tried yes"));
+    assert!(known.len() >= rules.len() && known.iter().all(|r| r.contains("(state <s1> ^name attend ")), "{known:?}");
     // (the color of the box the operator would pick, as a constant)
     for c in 0..3 {
         let test = format!("^color {c})");

@@ -23,27 +23,17 @@ use crate::sym::Sym as SSym;
 pub struct Syms {
     pub impasse: Sym,
     failed: Sym,
-    rule: Sym,
-    first: Sym,
-    test: Sym,
-    next: Sym,
-    id: Sym,
-    value: Sym,
-    kind: Sym,
-    constant: Sym,
-    identifier: Sym,
-    size: Sym,
 }
 
 impl Default for Syms {
     fn default() -> Self {
-        Syms { impasse: NIL, failed: NIL, rule: NIL, first: NIL, test: NIL, next: NIL, id: NIL, value: NIL, kind: NIL, constant: NIL, identifier: NIL, size: NIL }
+        Syms { impasse: NIL, failed: NIL }
     }
 }
 
 impl Syms {
-    pub fn all(&self) -> [Sym; 12] {
-        [self.impasse, self.failed, self.rule, self.first, self.test, self.next, self.id, self.value, self.kind, self.constant, self.identifier, self.size]
+    pub fn all(&self) -> [Sym; 2] {
+        [self.impasse, self.failed]
     }
 }
 
@@ -76,16 +66,6 @@ impl Kernel {
             self.conf.exp.syms = Syms {
                 impasse: s("failed-expectation"),
                 failed: s("failed"),
-                rule: s("rule"),
-                first: s("first"),
-                test: s("test"),
-                next: s("next"),
-                id: s("id"),
-                value: s("value"),
-                kind: s("kind"),
-                constant: s("constant"),
-                identifier: s("identifier"),
-                size: s("size"),
             };
         }
     }
@@ -182,61 +162,12 @@ impl Kernel {
         self.conf.exp.open && self.ebc.results.iter().all(|&p| self.prefs.get(p).ty == NUMERIC_INDIFFERENT)
     }
 
-    /// The impasse's own augmentations: the operators in question, and what each RL rule that
-    /// speaks for them tested, as a list. They say nothing that is not in the rules, and go with
-    /// the substate.
-    ///
-    /// (<s> ^failed <o> ^rule <r>)
-    /// (<r> ^item <o> ^size 1 ^test <t1> ^test <t2> ^first <c1>)
-    /// (<c1> ^test <t1> ^next <c2>) (<c2> ^test <t2> ^next nil)
-    /// (<t1> ^id <x> ^attribute color ^value red ^kind constant)
-    /// (<t2> ^id <y> ^attribute on ^value <z> ^kind identifier)
-    ///
-    /// `^size` counts the constants. Rules that tested the same thing share its `^test`.
-    pub fn expect_describe(&mut self, goal: Sym, s: u32) {
-        let y = self.conf.exp.syms;
-        let (item, attribute, nil, op_attr) = (self.pre.item, self.pre.attribute, self.pre.nil, self.pre.operator);
-        let level = self.level(goal);
-        let mut tests: FxMap<(Sym, Sym, Sym), Sym> = Default::default();
+    /// The impasse's own augmentations: the operators in question, `(<s> ^failed <o>)`. (Not what
+    /// the RL rules that speak for them test: what rules contain is never shown to the agent.)
+    pub fn expect_describe(&mut self, goal: Sym) {
+        let failed = self.conf.exp.syms.failed;
         for (o, _) in self.conf.exp.items.clone() {
-            self.add_module_wme(goal, y.failed, o);
-            for (_, inst) in self.expect_rules_for(s, o) {
-                let mut ws: Vec<(Sym, Sym, Sym)> = vec![];
-                for c in &self.insts.get(inst).conds {
-                    let w = (c.id, c.attr, c.val);
-                    if c.kind == 0 && !(c.acc && c.attr == op_attr) && !ws.contains(&w) {
-                        ws.push(w);
-                    }
-                }
-                let r = self.make_id(b'R', level);
-                self.add_module_wme(goal, y.rule, r);
-                self.add_module_wme(r, item, o);
-                let n = ws.iter().filter(|w| !self.is_id(w.2)).count() as i64;
-                let n = self.int_sym(n);
-                self.add_module_wme(r, y.size, n);
-                let mut next = nil;
-                for w in ws.into_iter().rev() {
-                    let t = match tests.get(&w) {
-                        Some(&t) => t,
-                        None => {
-                            let t = self.make_id(b'T', level);
-                            self.add_module_wme(t, y.id, w.0);
-                            self.add_module_wme(t, attribute, w.1);
-                            self.add_module_wme(t, y.value, w.2);
-                            let k = if self.is_id(w.2) { y.identifier } else { y.constant };
-                            self.add_module_wme(t, y.kind, k);
-                            tests.insert(w, t);
-                            t
-                        }
-                    };
-                    self.add_module_wme(r, y.test, t);
-                    let c = self.make_id(b'C', level);
-                    self.add_module_wme(c, y.test, t);
-                    self.add_module_wme(c, y.next, next);
-                    next = c;
-                }
-                self.add_module_wme(r, y.first, next);
-            }
+            self.add_module_wme(goal, failed, o);
         }
     }
 }

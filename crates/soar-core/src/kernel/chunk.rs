@@ -1642,7 +1642,7 @@ impl Kernel {
             self.ebc_backtrace_through_instantiation(p);
             self.tr_bt_end();
         }
-        for p in self.insts.get(inst).osk_proposal_prefs.clone() {
+        for p in if self.expect_result() { vec![] } else { self.insts.get(inst).osk_proposal_prefs.clone() } {
             self.tr_bt_pref(p, true);
             self.ebc_backtrace_through_instantiation(p);
             self.tr_bt_end();
