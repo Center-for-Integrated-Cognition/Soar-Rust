@@ -1,7 +1,9 @@
 """learn.py OUT SEEDS TRIES tasks|A>B,.. : general rules learned from the values of the exact ones, from general to specific (outside Soar, after each try)"""
 import sys,os,re,random,json,math,itertools,select,time,subprocess,collections as C,concurrent.futures as cf,statistics as st
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import transfer as S, tasks as T
-MINN=int(os.environ.get("MINN","3"))
+S0=int(os.environ.get('SEED0',1))
+NA=int(os.environ.get('NA',0))   # (tries at A, else as many as at B)
+KEEP=os.environ.get("KEEP")
 INIT=re.compile(r"sp \{\S*\*apply\*initialize-.*?\n\s*\}",re.S)
 def objs(text):
     o={}
@@ -30,7 +32,7 @@ def exact(out,text,O):
     sl=T.situation(text); rows=[]
     for b in re.findall(r"sp \{rl\*.*?\n\}",out,re.S):
         k=re.search(r"\^key \|k([^|]*)\|",b); v=re.search(r"= (-?[\d.e-]+)(?:, ([\d.]+))?",b); 
-        if not k or not v or 0: continue
+        if not k or not v or float(v.group(2) or 0)<=0: continue
         h={x:o for x,o in re.findall(r"\((<<\w+>>) \^object-handle (\S+)\)",b)}; ar={int(i):h.get(x) for i,x in re.findall(r"\^argument(\d) (<<\w+>>)",b)}
         vals=k.group(1).split(' ')
         if len(vals)!=len(sl): continue
@@ -39,21 +41,23 @@ def exact(out,text,O):
     by=C.defaultdict(list)
     for r in rows: by[r[0]].append(r)
     D=[]
-    for g in by.values():
-        b=max(g,key=lambda x:(x[1],x[2]))   # the operator found best here against the others that were possible
-        if len(g)>1 and b[1]>1e-6 and b[2]>=MINN: D+=[((x is b)-1/len(g),x[3]) for x in g]
+    for g in by.values():   # how much worse each move is than the best known one in the same situation, in steps to the goal
+        g=[x for x in g if x[1]>1e-6]
+        if len(g)<2: continue
+        top=max(x[1] for x in g); y=[math.exp(-math.log(x[1]/top)/math.log(.9)) for x in g]; m=st.mean(y); D+=[(q-m,x[3]) for q,x in zip(y,g)]
     return D
 def tree(D,path=(),depth=0):
     """from general to specific: a condition is added where it tells outcomes apart"""
     y=[d[0] for d in D]; best=None
-    if depth<4 and len(D)>=10:
+    if depth<3 and len(D)>=10:
         keys={k for d in D for k in d[1]}
         for k in keys:
             a=[d[0] for d in D if d[1].get(k)]; b=[d[0] for d in D if not d[1].get(k)]
             if min(len(a),len(b))<5: continue
             va,vb=st.pvariance(a),st.pvariance(b); se=math.sqrt((va+1e-6)/len(a)+(vb+1e-6)/len(b)); t=abs(st.mean(a)-st.mean(b))/se
             gain=st.pvariance(y)*len(y)-va*len(a)-vb*len(b)
-            if t>4 and (best is None or (gain,str(k))>best[:2]): best=(gain,str(k),k)
+            need=2 if k[0]!='val' else 3.5   # (a relation is more general than a constant, and needs less)
+            if t>need and (best is None or (gain,str(k))>best[:2]): best=(gain,str(k),k)
     if not best: return [(path,st.mean(y) if y else 0,len(y))]
     k=best[2]
     return tree([d for d in D if d[1].get(k)],path+((k,True),),depth+1)+tree([d for d in D if not d[1].get(k)],path+((k,False),),depth+1)
@@ -77,7 +81,9 @@ def soar(leaves,name):
 class Agent:
     def __init__(s,f,env): s.o=open(f,'w'); s.p=subprocess.Popen([T.SOAR],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env,bufsize=0); s.n=0
     def do(s,c,end):
-        s.n+=1; m=f'MARK{s.n}'; s.p.stdin.write((c+f'\necho {m}\n').encode()); b=b''
+        s.n+=1; m=f'MARK{s.n}'; b=b''
+        try: s.p.stdin.write((c+f'\necho {m}\n').encode())
+        except BrokenPipeError: s.p.wait(); s.o.close(); return None   # (it died, out of memory)
         while m.encode()+b'\n' not in b:
             left=end-time.time()
             if left<=0 or not select.select([s.p.stdout],[],[],left)[0]: s.p.kill(); s.p.wait(); s.o.close(); return None
@@ -100,13 +106,15 @@ def run(j):
         if prev: a.do(''.join(f'excise {x}\n' for x in sorted(prev-nm)),end); a.o.write('\nSWAPPED\n'); old=D
         else: old=[]
         prev=nm; a.do(f'source {f}.{w}.rules.soar\nsource {f}.{w}.shim.soar',end)
-        for i in range(n):
-            if mode=='D' : 
+        for i in range(NA if NA and B and w==0 else n):
+            if mode=='D': 
                 open(f'{f}.{w}.{i}.soar','w').write(INIT.search(S.slots_text(S.rules_text(task),START[task,seed,i])).group(0).replace(os.path.basename(task),'the-puzzle' if B else os.path.basename(task))+'\n'); a.do(f'source {f}.{w}.{i}.soar',end)
             if a.do('run\ninit-soar',end) is None: break
-            if learn!='0':
+            if learn!='0' or KEEP:
                 r=a.do('print --rl --full',end)
                 if r is None: break
+                if KEEP: open(f'{f}.{w}.{i}.rl','w').write(r)
+            if learn!='0':
                 D=old+exact(r,text,O); L=tree(D); info.append([w,i,len(D),[(str(p),round(v,3),k) for p,v,k in L]])
                 new=soar(L,name)
                 open(f'{f}.g.soar','w').write('\n'.join(new)+'\n'); a.do(''.join(f'excise general*{q}\n' for q in range(len(gen)))+(f'source {f}.g.soar' if new else ''),end); gen=new
@@ -125,12 +133,12 @@ def start(task,text,seed,i):
         if c: return r.choice(c)
 if __name__=='__main__':
     d,seeds,n,ts=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),sys.argv[4].split(','); modes=os.environ.get('MODES','R,D').split(','); hs=os.environ.get('HS','0,0.5').split(',')
-    os.makedirs(d,exist_ok=True); START={(t,s,i):start(t,S.rules_text(t),s,i) for p in ts for t in p.split('>') for s in range(1,seeds+1) for i in range(n) if 'D' in modes}
-    jobs=[(t,m,h,s,n,d) for t in ts for m in modes for h in hs for s in range(1,seeds+1)]
+    os.makedirs(d,exist_ok=True); START={(t,s,i):start(t,S.rules_text(t),s,i) for p in ts for t in p.split('>') for s in range(S0,S0+seeds) for i in range(max(n,NA)) if 'D' in modes}
+    jobs=[(t,m,h,s,n,d) for t in ts for m in modes for h in hs for s in range(S0,S0+seeds)]
     with cf.ThreadPoolExecutor(int(os.environ.get('JOBS',4))) as ex: res=dict(ex.map(run,jobs))
     for t in ts:
         for m in modes:
             for h in hs:
-                r=[res[t,m,h,s] for s in range(1,seeds+1)]; al=[e for x in r for e in x]
+                r=[res[t,m,h,s] for s in range(S0,S0+seeds)]; al=[e for x in r for e in x]
                 if al: print('%-34s %s learned %-3s tries %4.1f goals %3.0f%% actions %6.1f dec/try %7.0f | try 1: %6.1f %7.0f goals %3.0f%%'%('>'.join(os.path.basename(x) for x in t.split('>')),m,h,len(al)/len(r),100*sum(e[1]>0 for e in al)/(n*len(r)),st.mean(e[0] for e in al),st.mean(e[2] for e in al),st.mean(x[0][0] for x in r if x),st.mean(x[0][2] for x in r if x),100*st.mean(x[0][1]>0 for x in r if x)),flush=True)
                 else: print(t,m,h,'nothing')
