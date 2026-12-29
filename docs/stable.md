@@ -27,6 +27,7 @@ anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessio
    1. `decide confidence expectation` and `library/attend.soar`
    2. `library/search.soar` (needs a right model and a changed soar-library)
    3. `library/elements.soar` (`models.soar` takes its place)
+   4. `library/progress.soar`
 
 ## Checks
 

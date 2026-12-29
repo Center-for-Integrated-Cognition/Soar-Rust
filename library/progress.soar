@@ -1,0 +1,87 @@
+# progress.soar: a reward for each part of the goal reached, taken back when it is lost.
+#
+# Optional, not in all.soar (docs/confidence.md, "In puzzles"). For agents that learn by RL from their own actions, without
+# lookahead: it works in the top state only, so imagined steps get no such reward.
+#
+# The reward is the change of a potential, discount * (parts reached after) - (parts reached before), which leaves the best way
+# to act as it is. So a part that stays reached costs (1 - discount) a step, and going round in circles pays nothing.
+#
+# What a task supplies: ^desireds.achieved <d> on the state, for each part of the goal that holds now (World-Conventions).
+# What it may add, on the state:
+#   - ^part-value, what a part is worth (1.0 if absent)
+#   - ^part-discount, which has to be the discount-rate of RL (0.9 if absent, as in RL)
+
+sp {progress*elaborate*progress
+   (state <s> ^superstate nil ^desireds <ds>)
+-->
+   (<s> ^progress <p>)}
+
+sp {progress*elaborate*value
+   (state <s> ^superstate nil ^progress <p>)
+  -(<s> ^part-value)
+-->
+   (<p> ^value 1.0)}
+
+sp {progress*elaborate*value*task
+   (state <s> ^superstate nil ^progress <p> ^part-value <v>)
+-->
+   (<p> ^value <v>)}
+
+sp {progress*elaborate*discount
+   (state <s> ^superstate nil ^progress <p>)
+  -(<s> ^part-discount)
+-->
+   (<p> ^discount 0.9)}
+
+sp {progress*elaborate*discount*task
+   (state <s> ^superstate nil ^progress <p> ^part-discount <g>)
+-->
+   (<p> ^discount <g>)}
+
+### What held before the operator: noted in its first wave, before it changes anything.
+
+sp {progress*apply*note*reached
+   (state <s> ^superstate nil ^operator <o> ^progress <p> ^desireds.achieved <d>)
+  -(<p> ^seen <o>)
+-->
+   (<p> ^before <d>)}
+
+sp {progress*apply*note*lost
+   (state <s> ^superstate nil ^operator <o> ^progress <p> ^desireds <ds>)
+   (<p> ^before <d> -^seen <o>)
+  -(<ds> ^achieved <d>)
+-->
+   (<p> ^before <d> -)}
+
+sp {progress*apply*seen
+   (state <s> ^superstate nil ^operator <o> ^progress <p>)
+  -(<p> ^seen <o>)
+-->
+   (<p> ^seen <o>)}
+
+sp {progress*apply*seen*old
+   (state <s> ^superstate nil ^operator <o> ^progress <p>)
+   (<p> ^seen { <x> <> <o> })
+-->
+   (<p> ^seen <x> -)}
+
+### The rewards
+
+sp {progress*reward*reached
+   (state <s> ^superstate nil ^progress <p> ^desireds.achieved <d> ^reward-link <r>)
+   (<p> ^seen <o> -^before <d> ^value <v> ^discount <g>)
+-->
+   (<r> ^reward.value (* <v> <g>))}
+
+sp {progress*reward*held
+   (state <s> ^superstate nil ^progress <p> ^desireds.achieved <d> ^reward-link <r>)
+   (<p> ^seen <o> ^before <d> ^value <v> ^discount <g>)
+-->
+   (<r> ^reward.value (* <v> (- <g> 1)))}
+
+sp {progress*reward*lost
+   (state <s> ^superstate nil ^progress <p> ^desireds <ds> ^reward-link <r>)
+   (<p> ^seen <o> ^before <d> ^value <v>)
+  -(<ds> ^achieved <d>)
+-->
+   (<r> ^reward.value (- 0 <v>))}

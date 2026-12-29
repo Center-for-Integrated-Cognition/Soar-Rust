@@ -276,3 +276,15 @@ fn no_expectation_impasse_unless_turned_on() {
     let (a, rules) = boxes(&[], 1000);
     assert!(rules.is_empty() && failed(&a) == (0, 0));
 }
+
+/// A try that ends right after the failure: RL rules stay over init-soar, and so does what failed.
+#[test]
+fn a_failure_at_the_end_of_a_try_is_kept_over_init_soar() {
+    let (a, _) = boxes(&["decide confidence expectation on"], 0);
+    for _ in 0..40 {
+        // (new, pick, and the decision in which RL sees the reward)
+        a.execute("run 3").unwrap();
+        a.execute("init-soar").unwrap();
+    }
+    assert!(failed(&a).0 > 0, "{:?}", failed(&a));
+}

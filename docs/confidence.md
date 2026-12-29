@@ -358,7 +358,24 @@ each time, at most 200 actions a try, one property a rule.
    The very first try is won in 16 of 16 runs, for 8 of 16 with a rule for each situation. Without relations as properties, the last four tries take 36 actions (14; 8 seeds) for 5.3.
 3. **Not in the five puzzle** (8 seeds). General and more specific rules reach the goal in 28% of the last four tries, and rules for each situation in 84%; together 38%, so
    there the general rules do harm. Parts of the goal must be undone on the way there, which one property of a move does not say.
-4. Two properties together do not finish: a puzzle has about a hundred properties, so thousands of pairs.
+4. **More puzzles, after a fix.** `library/progress.soar` holds this reward now, and the noted failure stays over init-soar as the RL rules do
+   (before, a failure at the last step of a try was lost, so puzzles with dead ends never had an impasse). See the next section.
+5. Two properties together do not finish: a puzzle has about a hundred properties, so thousands of pairs.
+
+**A reward for parts of the goal** (`library/progress.soar`, optional; John, 2026-12-29; results/progress-2026-12-29.txt). It reads `^desireds.achieved`, and does
+nothing useful where the goal is one part, as in most of the puzzles (Hanoi, blocks world, mazes, crossings). It works in the top state only, so not in lookahead. RL alone in the 15 puzzles
+with several parts that were tried, 20 tries:
+
+1. **By itself, with a rule for each situation, it helps some** (8 seeds): goals 32% for 21% in the first four tries (difference 11, standard error over puzzles 4), 65% for 58% in the
+   last four (6, 5). Most in sorting, sujiko and suko; the fox, goose and bean are worse at the end (56% for 81%).
+2. **General to specific with it gains in sorting only.** With new seeds (31-38) sorting takes 49 actions (16) in the first four tries and 27 (19) in the last, for 93 (13) and 16 (3)
+   with a rule for each situation: one run of 8 lost most of its tries. Added to the rules for each situation: 27 (6) and 4.8 (0.4), and no try lost.
+3. **Elsewhere it does not help or does harm.** Added to the rules for each situation, goals in the last four tries: knights 34% for 100%, five puzzle 38% for 62%, sujiko 34% for 72%,
+   suko 6% for 50% (8 seeds each). In the first 4 seeds sujiko and suko looked better with it, which did not hold. Some runs of n-queens, n-kings, n-knights and
+   the jealous husbands do not finish: boards have too many properties.
+
+So one property for each rule is enough where a move is good or bad by itself. Where that depends on what else is the case, the general rules average over it, and their values, which add
+to those of the exact rules, mislead.
 
 **Together with the uncertain impasse** (`tools/confidence/both.py`; 1,000 trials, 6 seeds, two properties
 matter, 20% of payoffs flipped). The two answer different questions: the uncertain impasse asks which operator is better,

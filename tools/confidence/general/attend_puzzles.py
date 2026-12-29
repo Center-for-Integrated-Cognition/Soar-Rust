@@ -7,7 +7,7 @@ Agents: exact (an RL rule for each whole situation), general (one for each opera
 specific ones after failed expectations), both (exact and attend).
 Environment: ROSIE and SOAR_RUST as for tasks.py, LIMIT (seconds a run), AGENTS, SEED0 (first seed),
 MODES R (the same start each try) or D (another one), MARGIN (0.1), PROPS (properties put together, 1),
-PART (size of a reward for each part of the goal: the change of a potential, discount 0.9),
+PART (load library/progress.soar, a part of the goal being worth this much),
 EXTRA (a command after the library, as `excise attend*elaborate*property*relation`).
 A>B for a task: first A, then B; NA tries at A.
 """
@@ -21,21 +21,14 @@ def sh(text,ag):
     if ag!='exact': s+=''.join(f"\nsp {{general*{o} (state <s> ^name {name} ^operator <o> +) (<o> ^name {o} ^action-handle) --> (<s> ^operator <o> = 0.0)}}" for o in t)
     if ag in('attend','both'): s+=f"\nsp {{shim*limit (state <s> ^name {name}) --> (<s> ^attend-limit {LIMITP})}}"
     c=os.environ.get('PART')
-    if c: s+=f'''
-sp {{part*known (state <s> ^name {name} ^superstate nil ^operator <o> ^desireds.achieved <d>) (<o> ^action-handle) -(<s> ^seen <o>) --> (<s> ^known <d>)}}
-sp {{part*unknown (state <s> ^name {name} ^superstate nil ^operator <o> ^known <d> ^desireds <ds>) (<o> ^action-handle) -(<s> ^seen <o>) -(<ds> ^achieved <d>) --> (<s> ^known <d> -)}}
-sp {{part*seen (state <s> ^name {name} ^superstate nil ^operator <o>) (<o> ^action-handle) -(<s> ^seen <o>) --> (<s> ^seen <o>)}}
-sp {{part*seen*old (state <s> ^name {name} ^superstate nil ^operator <o> ^seen {{ <x> <> <o> }}) (<o> ^action-handle) --> (<s> ^seen <x> -)}}
-sp {{part*reached (state <s> ^name {name} ^superstate nil ^seen ^desireds.achieved <d> ^reward-link <r>) -(<s> ^known <d>) --> (<r> ^reward <x>) (<x> ^value {0.9*float(c)})}}
-sp {{part*held (state <s> ^name {name} ^superstate nil ^seen ^known <d> ^desireds.achieved <d> ^reward-link <r>) --> (<r> ^reward <x>) (<x> ^value -{0.1*float(c)})}}
-sp {{part*lost (state <s> ^name {name} ^superstate nil ^seen ^known <d> ^desireds <ds> ^reward-link <r>) -(<ds> ^achieved <d>) --> (<r> ^reward <x>) (<x> ^value -{c})}}
-'''
+    if c: s+=f"\nsp {{shim*part (state <s> ^name {name} ^superstate nil) --> (<s> ^part-value {float(c)})}}"
     return s
 def run(j):
     pair,m,ag,seed,n,d=j; ab=pair.split('>'); f=f"{d}/{'_'.join(map(os.path.basename,ab))}.{m}.{ag}.{seed}"
     lib='\n'.join(l for l in open(T.LIB+'/all.soar').read().splitlines() if not re.search(r"^epmem|impasse on|^source (?!rewards)",l)); lib=re.sub(r"^source ",f"source {T.LIB}/",lib,flags=re.M)
     c=f"decide srand {seed}\ntrace 0\n{lib}\n"
     if ag in('attend','both'): c+=f"decide confidence expectation on\ndecide confidence margin {MARGIN}\nsource {T.LIB}/attend.soar\n{os.environ.get('EXTRA','')}\n"
+    if os.environ.get('PART'): c+=f'source {T.LIB}/progress.soar\n'
     prev=set()
     for w,t in enumerate(ab):
         x=S.rules_text(t); bn=os.path.basename(t)
@@ -43,7 +36,7 @@ def run(j):
         s=sh(x,ag); open(f'{f}.{w}.r.soar','w').write(x); open(f'{f}.{w}.s.soar','w').write(s); nm={a for a,_ in T.rules(x)}|{a for a,_ in T.rules(s)}
         keep={a for a in nm if a.startswith('general*')}&prev   # (what they learned stays)
         if prev: s=''.join(l+'\n' for l in s.splitlines() if not any(l.startswith('sp {'+k+' ') for k in keep)); open(f'{f}.{w}.s.soar','w').write(s)
-        c+=''.join(f'excise {a}\n' for a in sorted(prev-nm))+('echo SWAPPED\n' if prev else '')+f"source {f}.{w}.r.soar\nsource {f}.{w}.s.soar\n"; prev=nm
+        c+=''.join(f'excise {a}\n' for a in sorted(prev-nm))+('echo SWAPPED\n' if prev else '')+f"source {f}.{w}.r.soar\nsource {f}.{w}.s.soar\n"+('chunk only\n' if ag in('attend','both') else ''); prev=nm
         for i in range(NA if NA and w<len(ab)-1 else n):
             if m=='D':
                 open(f'{f}.{w}.{i}.soar','w').write(L.INIT.search(S.slots_text(S.rules_text(t),START[t,seed,i])).group(0).replace(bn,'the-puzzle' if len(ab)>1 else bn)+'\n'); c+=f"source {f}.{w}.{i}.soar\n"
