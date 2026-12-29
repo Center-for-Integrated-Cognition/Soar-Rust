@@ -1,0 +1,40 @@
+learn.py: general rules learned from general to specific, after each try. learned 0: none; learned 0.5: strength 0.5. Learned model.
+
+1. Same kind of puzzle, 4 seeds, 10 tries, LIMIT 100 (400 for eight-puzzle). Compare 'hint 0' in general-2026-12-29.txt (same seeds and starts)
+tower-of-hanoi-4                   R learned 0.5 tries 10.0 goals 100% actions   19.4 dec/try     503 | try 1:   24.0    4574 goals 100%
+tower-of-hanoi-4                   D learned 0.5 tries 10.0 goals 100% actions   13.0 dec/try     590 | try 1:   16.5    3029 goals 100%
+tower-of-hanoi-5                   R learned 0.5 tries 10.0 goals  62% actions  111.2 dec/try    1989 | try 1:  171.2   12842 goals  25%
+tower-of-hanoi-5                   D learned 0.5 tries 10.0 goals  90% actions   67.9 dec/try    2266 | try 1:  167.8   18046 goals  50%
+five-puzzle                        R learned 0.5 tries 10.0 goals 100% actions    3.1 dec/try      89 | try 1:    4.0     732 goals 100%
+five-puzzle                        D learned 0.5 tries 10.0 goals 100% actions   10.4 dec/try     903 | try 1:   26.0    5551 goals 100%
+sorting                            R learned 0.5 tries 10.0 goals 100% actions    4.2 dec/try     922 | try 1:   11.2    5014 goals 100%
+sorting                            D learned 0.5 tries 10.0 goals 100% actions    5.7 dec/try    2215 | try 1:   12.2    5583 goals 100%
+4-corner-knights                   R learned 0.5 tries 10.0 goals 100% actions    4.4 dec/try     390 | try 1:    8.0    3251 goals 100%
+4-corner-knights                   D learned 0.5 tries 10.0 goals 100% actions    6.5 dec/try    1021 | try 1:    6.5    2275 goals 100%
+eight-puzzle D, goals of 10 for seeds 1-4: none 2 0 9 0; learned 1 0 5 0 (one run died, probably out of memory; the first try is the same with and without)
+gsum.py against none: 
+R 5 tasks goals +1.0 (1.0) actions 0.95 (x/ 1.03) decisions 1.06 (x/ 1.03)
+D 6 tasks goals -2.1 (2.1) actions 0.93 (x/ 1.03) decisions 0.99 (x/ 1.02)
+
+2. From a smaller to a bigger puzzle, 8 tries at each, the task's own start
+five-puzzle>eight-puzzle           R learned 0   tries  8.0 goals 100% actions    3.0 dec/try      85 | try 1:    3.0     628 goals 100%
+five-puzzle>eight-puzzle           R learned 0.5 tries  8.0 goals 100% actions    3.0 dec/try      86 | try 1:    3.0     629 goals 100%
+tower-of-hanoi>tower-of-hanoi-4    R learned 0   tries  8.0 goals 100% actions   20.9 dec/try     312 | try 1:   44.5    2301 goals 100%
+tower-of-hanoi>tower-of-hanoi-4    R learned 0.5 tries  8.0 goals 100% actions   21.2 dec/try     301 | try 1:   43.2    2231 goals 100%
+tower-of-hanoi-4>tower-of-hanoi-5  R learned 0   tries  8.0 goals  62% actions  114.9 dec/try    1060 | try 1:  187.0    4412 goals  25%
+tower-of-hanoi-4>tower-of-hanoi-5  R learned 0.5 tries  8.0 goals  50% actions  133.5 dec/try    1216 | try 1:  187.0    4571 goals  25%
+
+3. The same with another start each try, seeds 1-4
+five-puzzle>eight-puzzle           D learned 0   tries  6.5 goals  59% actions   84.6 dec/try   34101 | try 1:  200.0   96232 goals   0%
+five-puzzle>eight-puzzle           D learned 0.5 tries  8.0 goals 100% actions   34.8 dec/try    8883 | try 1:   27.8    7336 goals 100%
+seeds 5-8; Hanoi seeds 1-4
+five-puzzle>eight-puzzle           D learned 0   tries  5.5 goals  47% actions   91.0 dec/try   37884 | try 1:  200.0   96748 goals   0%
+five-puzzle>eight-puzzle           D learned 0.5 tries  4.8 goals  44% actions   83.4 dec/try   34095 | try 1:  165.0   78650 goals  25%
+tower-of-hanoi-4>tower-of-hanoi-5  D learned 0   tries  8.0 goals  41% actions  158.8 dec/try    1704 | try 1:  200.0    5868 goals   0%
+tower-of-hanoi-4>tower-of-hanoi-5  D learned 0.5 tries  8.0 goals  19% actions  175.0 dec/try    2032 | try 1:  200.0    6606 goals   0%
+Rule learned before the eight puzzle: seeds 1 2 3 5 'same colour as the place', 4 'not on its own colour', 6 7 8 none. First try won: 1 2 3 4 5; without general rules none of 1-8
+
+4. 20 tries at the five puzzle, 4 at the eight puzzle, LIMIT 300; learned seeds 5-12, none seeds 9-12
+five-puzzle>eight-puzzle           D learned 0.5 tries  2.6 goals  44% actions   98.6 dec/try   42641 | try 1:  135.5   64947 goals  50%
+five-puzzle>eight-puzzle           D learned 0   tries  2.8 goals  25% actions  130.1 dec/try   60532 | try 1:  152.2   74910 goals  25%
+Rule learned: seeds 7 9 12 (won the first try: 7 at the last move but one, 9, 12); none: 5 6 8 10 11 (won: 10). Without general rules the first try is won in seed 10 of 9-12

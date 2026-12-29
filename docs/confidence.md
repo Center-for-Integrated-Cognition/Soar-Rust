@@ -966,6 +966,31 @@ agent without general rules (geometric means over the puzzles, standard errors a
    wrong for a move or two in sliding puzzles.
 3. The rules were written by a person who knows the puzzles. The trial says what such rules could be worth, not that they can be learned.
 
+### General rules learned, from general to specific
+
+A trial (`tools/confidence/general/learn.py`, `results/general-learned-2026-12-29.txt`). The rules are learned outside Soar, by a script that reads
+the RL rules after each try; in the agent they work as the ones by hand (strength 0.5), and the exact rule still decides in the world.
+
+1. **Start general.** One rule covers all operators and says nothing. After each try, every operator tried in a situation is compared with
+   the best one known there: how many steps longer its way to the goal is.
+2. **Get specific where outcomes disagree.** The rule is split by the property that best tells good from bad operators there: a relation between
+   the operator's objects (same colour, next size), or a constant, which needs more evidence. At most three conditions.
+3. **What did not work as a signal.** The values themselves: most rest on one imagined walk, and no property stood out.
+
+What came out:
+
+1. **It finds the relation written by hand** in 22 of 24 runs of the colour puzzles in the first test ("the block goes to a place of its own colour", or its
+   mirror, "it leaves one"), and part of the Hanoi rule ("onto the next bigger one") in 8 of 16.
+2. **No gain within one kind of puzzle.** Actions 0.93 (1.03) and decisions 0.99 (1.02) with another start each try, 0.95 (1.03) and 1.06 (1.03) with
+   the same. The thinking is done in the first try, and the rules come after it.
+3. **From the five to the eight puzzle, another start each try, it depends on whether the rule was found.** Where one was, the first try at the
+   eight puzzle was won in 8 of 8 runs; where none was, in 1 of 8; without general rules, in 1 of 12. A rule was found in half of the runs (5 of 8 after 8
+   tries, 3 of 8 after 20), so more tries at the small puzzle do not help. The runs are not a random split, and 4 of the seeds are in both tests.
+4. **Not from Hanoi with 4 to 5 blocks** (goals 41% to 19%, 4 seeds, own spread large). The rule found is only part of the one by hand, which
+   also says which blocks are in place already.
+
+The properties to choose from were given to the script, and seeds 1 and 2 of these puzzles were used to pick the signal.
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
