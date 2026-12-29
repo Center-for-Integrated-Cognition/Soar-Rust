@@ -60,7 +60,7 @@ impl Kernel {
     /// Has the rule more to say than when it was made?
     fn forget_learned(&self, prod: u32) -> bool {
         let r = &self.prods[prod as usize].rl;
-        r.update_count != 0.0 || r.conf.n() != 0.0 || r.outcomes.is_some() || r.value.is_some() || r.conf.said[0] != 0.0
+        r.update_count != 0.0 || r.conf.n() != 0.0 || r.value.is_some()
     }
 
     /// Does it match, or is its operator one that an update is still to come for?

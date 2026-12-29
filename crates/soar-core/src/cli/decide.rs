@@ -245,12 +245,12 @@ impl Agent {
 
     /// `decide confidence` (Soar-Rust pilot): the uncertain impasse and its settings.
     fn decide_confidence(&mut self, a: &[&str]) -> Result<String, String> {
-        const USE: &str = "Syntax: decide confidence [impasse|expectation on|off | evidence|kinds|records|judge|spread|forget on|off | forget <count> | margin|z|variance|calm|budget|max-error|agree <value> | rules]";
+        const USE: &str = "Syntax: decide confidence [impasse on|off | evidence|kinds|spread|forget on|off | forget <count> | margin|z|variance|calm|budget|max-error <value> | rules]";
         if a == ["rules"] {
             let mut o = String::new();
             for (i, p) in self.k.prods.iter().enumerate().filter(|(_, p)| p.rl.rule && p.rl.conf.n() > 0.0) {
                 let r = &p.rl;
-                o.push_str(&format!("{}  value {}  error {}  updates {}  simulated {}\n", p.name, g6(r.ecr + r.efr), g6(self.k.conf_se2(i as u32).0.sqrt()), g6(r.conf.n()), g6(r.conf.sim.n)));
+                o.push_str(&format!("{}  value {}  error {}  updates {}  simulated {}\n", p.name, g6(r.ecr + r.efr), g6(self.k.conf_se2(i as u32).sqrt()), g6(r.conf.n()), g6(r.conf.sim.n)));
             }
             return Ok(o);
         }
@@ -263,12 +263,9 @@ impl Agent {
                     k.conf.impasse = true;
                 }
                 ("impasse", "off", _) => k.conf.impasse = false,
-                ("expectation", "on" | "off", _) => k.expect_turn(*v == "on"),
                 ("evidence", "on", _) => k.conf.plain = false,
                 ("evidence", "off", _) => k.conf.plain = true,
                 ("kinds", "on" | "off", _) => k.conf.kinds = *v == "on",
-                ("records", "on" | "off", _) => k.conf.records = *v == "on",
-                ("judge", "on" | "off", _) => k.conf.judge = *v == "on",
                 ("spread", "on" | "off", _) => k.conf.spread = *v == "on",
                 ("forget", "on", _) => k.conf.forget = crate::kernel::forget::MANY,
                 ("forget", "off", _) => k.conf.forget = 0,
@@ -279,7 +276,6 @@ impl Agent {
                 ("calm", _, Some(x)) => k.conf.calm = x.max(0.0),
                 ("budget", _, Some(x)) => k.conf.budget = x as u32,
                 ("max-error", _, Some(x)) => k.conf.max_error = x,
-                ("agree", _, Some(x)) => k.conf.agree = x as usize,
                 _ => return Err(USE.into()),
             }
             return Ok(format!("confidence {} is now {}\n", name, v));
@@ -288,11 +284,10 @@ impl Agent {
             return Err(USE.into());
         }
         let c = &self.k.conf;
-        let [made, better, equal, out, stuck] = c.stats;
+        let [made, better, equal, out] = c.stats;
         Ok(format!(
-            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  expectation  {} (an impasse when a reward falls short)\n  margin     {}\n  z          {}\n  variance   {}\n  calm       {} ({} outcomes since the last surprise)\n  budget     {}\n  max-error  {}\n  agree      {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  records    {} (values from the one-step records)\n  judge      {} (the model, by its one-step outcomes)\n  spread     {} (imagined walks take the least tried of equally good operators)\n  forget     {} (RL rules from templates that were never updated, {} at least at a time: {} forgotten, {} made again)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {}, model no help {})\nFailed expectations: {} impasses, {} of them with nothing new to test\nRewards in substates: {} real, {} simulated; error of the model {}\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (same result either way), {} (numeric preference), {} (indifference), {} (competing operators), {} (a value)\nNumeric results that updated a chunk: {}\n",
+            "Decision confidence (Soar-Rust, not in Soar 9.6.6)\n  impasse    {}\n  margin     {}\n  z          {}\n  variance   {}\n  calm       {} ({} outcomes since the last surprise)\n  budget     {}\n  max-error  {}\n  evidence   {} (in printed and saved rules)\n  kinds      {} (real and simulated evidence apart)\n  spread     {} (imagined walks take the least tried of equally good operators)\n  forget     {} (RL rules from templates that were never updated, {} at least at a time: {} forgotten, {} made again)\n  chunk allow-uncertain-operators  {}\nUncertain impasses: {} (ended better {}, equivalent {}, undecided {})\nRewards in substates: {} real, {} simulated\nRules refused for uncertain selections: {}\nLearned over an uncertain selection: {} (numeric preference)\nNumeric results that updated a chunk: {}\n",
             if c.impasse { "on" } else { "off" },
-            if c.expect { "on" } else { "off" },
             g6(c.margin),
             g6(c.z),
             g6(c.variance),
@@ -300,11 +295,8 @@ impl Agent {
             g6(c.unsurprised),
             c.budget,
             g6(c.max_error),
-            c.agree,
             if c.plain { "off" } else { "on" },
             if c.kinds { "on" } else { "off" },
-            if c.records { "on" } else { "off" },
-            if c.judge { "on" } else { "off" },
             if c.spread { "on" } else { "off" },
             if c.forget > 0 { "on" } else { "off" },
             c.forget,
@@ -315,19 +307,11 @@ impl Agent {
             better,
             equal,
             out,
-            stuck,
-            c.exp.stats[0],
-            c.exp.stats[1],
             c.traced[0],
             c.traced[1],
-            g6(self.k.conf_bias2().sqrt()),
             c.refused,
             c.picks.stats[0],
-            c.picks.stats[1],
-            c.picks.stats[3],
-            c.picks.lifts[0],
-            c.picks.lifts[1],
-            c.picks.stats[2]
+            c.picks.stats[1]
         ))
     }
 
