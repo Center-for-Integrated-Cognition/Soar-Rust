@@ -1,0 +1,100 @@
+transfer.py starts, 4 seeds, 10 tries before and 10 after, LIMIT 180; dec1: decisions of the first try
+4-corner-knights     right    ep 10.0 goals 100% act/ep    3.6 first    5.0 dec1    1476 dec/ep     168
+4-corner-knights     none     ep 10.0 goals 100% act/ep    3.1 first    4.0 dec1    1466 dec/ep     242
+4-corner-knights     all      ep 10.0 goals 100% act/ep    3.0 first    3.5 dec1     340 dec/ep      46
+4-corner-knights     model    ep 10.0 goals 100% act/ep    3.0 first    3.0 dec1     648 dec/ep      75
+4-corner-knights     rules    ep 10.0 goals 100% act/ep    3.5 first    3.5 dec1     414 dec/ep      46
+4-corner-knights     rlfresh  ep 10.0 goals  90% act/ep   31.8 first  169.2 dec1     171 dec/ep      34
+4-corner-knights     rlonly   ep 10.0 goals 100% act/ep   14.0 first   11.5 dec1      14 dec/ep      16
+blocks-world         right    ep 10.0 goals 100% act/ep    3.5 first    3.5 dec1     924 dec/ep      97
+blocks-world         none     ep 10.0 goals 100% act/ep    3.4 first    5.0 dec1    1490 dec/ep     164
+blocks-world         all      ep 10.0 goals 100% act/ep    3.5 first    3.5 dec1     258 dec/ep      32
+blocks-world         model    ep 10.0 goals 100% act/ep    4.0 first    4.0 dec1     738 dec/ep      79
+blocks-world         rules    ep 10.0 goals 100% act/ep    3.5 first    3.5 dec1     304 dec/ep      36
+blocks-world         rlfresh  ep 10.0 goals 100% act/ep   12.5 first   36.5 dec1      38 dec/ep      14
+blocks-world         rlonly   ep 10.0 goals 100% act/ep   10.7 first    9.8 dec1      12 dec/ep      13
+five-puzzle          right    ep 10.0 goals 100% act/ep    4.5 first    5.0 dec1     589 dec/ep      65
+five-puzzle          none     ep 10.0 goals 100% act/ep    4.8 first    7.0 dec1    1438 dec/ep     154
+five-puzzle          all      ep 10.0 goals 100% act/ep    4.5 first    5.0 dec1     560 dec/ep      62
+five-puzzle          model    ep 10.0 goals 100% act/ep    4.5 first    5.0 dec1     756 dec/ep      82
+five-puzzle          rules    ep 10.0 goals 100% act/ep    6.0 first    6.5 dec1     634 dec/ep      71
+five-puzzle          rlfresh  ep 10.0 goals  65% act/ep   73.9 first  151.0 dec1     153 dec/ep      76
+five-puzzle          rlonly   ep 10.0 goals  85% act/ep   42.0 first   98.0 dec1     100 dec/ep      44
+pushing-maze         right    ep 10.0 goals  50% act/ep  102.3 first  102.8 dec1    1348 dec/ep     229
+pushing-maze         none     ep 10.0 goals  50% act/ep  102.4 first  103.2 dec1    1796 dec/ep     301
+pushing-maze         all      ep 10.0 goals  50% act/ep  102.2 first  102.2 dec1     443 dec/ep     140
+pushing-maze         model    ep 10.0 goals  50% act/ep  102.2 first  102.2 dec1     674 dec/ep     164
+pushing-maze         rules    ep 10.0 goals  50% act/ep  102.2 first  102.2 dec1     431 dec/ep     138
+pushing-maze         rlfresh  ep 10.0 goals  38% act/ep  127.8 first  152.8 dec1     155 dec/ep     130
+pushing-maze         rlonly   ep 10.0 goals  45% act/ep  114.8 first  152.8 dec1     155 dec/ep     117
+simple-maze          right    ep 10.0 goals 100% act/ep    2.2 first    2.2 dec1     333 dec/ep      37
+simple-maze          none     ep 10.0 goals 100% act/ep    2.3 first    2.8 dec1     462 dec/ep      66
+simple-maze          all      ep 10.0 goals 100% act/ep    2.2 first    2.2 dec1      60 dec/ep      10
+simple-maze          model    ep 10.0 goals 100% act/ep    2.2 first    2.2 dec1     319 dec/ep      37
+simple-maze          rules    ep 10.0 goals 100% act/ep    2.2 first    2.2 dec1      50 dec/ep       9
+simple-maze          rlfresh  ep 10.0 goals 100% act/ep    4.2 first   18.2 dec1      20 dec/ep       6
+simple-maze          rlonly   ep 10.0 goals 100% act/ep    2.5 first    2.2 dec1       4 dec/ep       5
+sokoban              right    ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1    5154 dec/ep    1345
+sokoban              none     ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1    3774 dec/ep    1513
+sokoban              all      ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1    1155 dec/ep     362
+sokoban              model    ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1    1798 dec/ep     393
+sokoban              rules    ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1    1736 dec/ep     400
+sokoban              rlfresh  ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1     202 dec/ep     202
+sokoban              rlonly   ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1     202 dec/ep     202
+sorting              right    ep 10.0 goals 100% act/ep    5.0 first    8.2 dec1    4066 dec/ep     823
+sorting              none     ep 10.0 goals 100% act/ep    4.8 first   11.8 dec1    5338 dec/ep     784
+sorting              all      ep 10.0 goals 100% act/ep    4.2 first    4.5 dec1    1538 dec/ep     510
+sorting              model    ep 10.0 goals 100% act/ep    5.1 first    7.8 dec1    3560 dec/ep     586
+sorting              rules    ep 10.0 goals 100% act/ep    4.4 first    4.5 dec1    1044 dec/ep     371
+sorting              rlfresh  ep 10.0 goals  45% act/ep  136.3 first  173.2 dec1     175 dec/ep     138
+sorting              rlonly   ep 10.0 goals  95% act/ep   44.3 first  101.2 dec1     103 dec/ep      46
+tower-of-hanoi       right    ep 10.0 goals 100% act/ep    5.2 first    5.2 dec1     813 dec/ep      88
+tower-of-hanoi       none     ep 10.0 goals 100% act/ep    5.8 first    6.5 dec1    1537 dec/ep     186
+tower-of-hanoi       all      ep 10.0 goals 100% act/ep    5.2 first    5.2 dec1      46 dec/ep      11
+tower-of-hanoi       model    ep 10.0 goals 100% act/ep    6.8 first    6.8 dec1     633 dec/ep      71
+tower-of-hanoi       rules    ep 10.0 goals 100% act/ep    5.2 first    5.2 dec1      61 dec/ep      13
+tower-of-hanoi       rlfresh  ep 10.0 goals 100% act/ep   16.1 first   98.0 dec1     100 dec/ep      18
+tower-of-hanoi       rlonly   ep 10.0 goals 100% act/ep   10.7 first    7.2 dec1       9 dec/ep      13
+eight-puzzle         right    ep  7.8 goals  97% act/ep   18.6 first   62.5 dec1   28860 dec/ep    3760
+eight-puzzle         none     ep  3.2 goals  77% act/ep   47.8 first  151.0 dec1   75116 dec/ep   23115
+eight-puzzle         all      ep 10.0 goals 100% act/ep   24.2 first   41.5 dec1   12285 dec/ep    1311
+eight-puzzle         model    ep  5.8 goals  83% act/ep   45.5 first  150.5 dec1   53356 dec/ep   11025
+eight-puzzle         rules    ep  7.8 goals  94% act/ep   31.0 first  104.5 dec1   43731 dec/ep    6669
+eight-puzzle         rlfresh  ep 10.0 goals  32% act/ep  138.4 first  151.0 dec1     153 dec/ep     140
+eight-puzzle         rlonly   ep 10.0 goals  25% act/ep  150.6 first  151.0 dec1     153 dec/ep     153
+tower-of-hanoi-4     right    ep 10.0 goals 100% act/ep   15.6 first   17.8 dec1    2607 dec/ep     288
+tower-of-hanoi-4     none     ep 10.0 goals 100% act/ep   15.8 first   20.0 dec1    4220 dec/ep     462
+tower-of-hanoi-4     all      ep 10.0 goals 100% act/ep   20.6 first   21.0 dec1     574 dec/ep      96
+tower-of-hanoi-4     model    ep 10.0 goals 100% act/ep   16.2 first   18.8 dec1    1652 dec/ep     199
+tower-of-hanoi-4     rules    ep 10.0 goals 100% act/ep   19.4 first   19.8 dec1     688 dec/ep      91
+tower-of-hanoi-4     rlfresh  ep 10.0 goals  58% act/ep  117.5 first  183.8 dec1     186 dec/ep     120
+tower-of-hanoi-4     rlonly   ep 10.0 goals 100% act/ep   26.9 first   56.5 dec1      58 dec/ep      29
+tower-of-hanoi-5     right    ep 10.0 goals  88% act/ep   57.1 first  158.5 dec1   12716 dec/ep    1511
+tower-of-hanoi-5     none     ep 10.0 goals  62% act/ep  110.8 first  182.5 dec1   13804 dec/ep    1837
+tower-of-hanoi-5     all      ep 10.0 goals  98% act/ep   44.1 first   78.0 dec1     117 dec/ep      63
+tower-of-hanoi-5     model    ep 10.0 goals  52% act/ep  122.3 first  166.8 dec1    4222 dec/ep     800
+tower-of-hanoi-5     rules    ep 10.0 goals  98% act/ep   44.1 first   78.0 dec1     148 dec/ep      66
+tower-of-hanoi-5     rlfresh  ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1     202 dec/ep     202
+tower-of-hanoi-5     rlonly   ep 10.0 goals   0% act/ep  200.0 first  200.0 dec1     202 dec/ep     202
+done
+
+over 9 tasks (without sokoban and pushing-maze), against the same agent with nothing kept: geometric means, standard errors as factors; actions + 1
+right vs none first try actions 0.79 (x/ 1.10) decisions 0.63 (x/ 1.12) all tries actions 0.84 (x/ 1.13) goals +5.0 (3.3) first goals 89
+all vs none first try actions 0.65 (x/ 1.16) decisions 0.11 (x/ 1.50) all tries actions 0.84 (x/ 1.13) goals +6.5 (4.4) first goals 97
+model vs none first try actions 0.86 (x/ 1.05) decisions 0.50 (x/ 1.10) all tries actions 1.03 (x/ 1.02) goals -0.5 (1.3) first goals 83
+rules vs none first try actions 0.73 (x/ 1.11) decisions 0.14 (x/ 1.51) all tries actions 0.89 (x/ 1.12) goals +5.7 (4.1) first goals 92
+rlonly vs rlfresh first try actions 0.32 (x/ 1.39) decisions 0.34 (x/ 1.37) all tries actions 0.59 (x/ 1.19) goals +12.8 (6.9) first goals 75
+none first goals 83.33333333333333
+rlfresh first goals 47.22222222222222
+
+bigger, 4 seeds, LIMIT 240
+eight-puzzle       right  ep 10.0 goals 100% act/ep    3.0 first    3.0 dec1     583 dec/ep      67
+eight-puzzle       none   ep 10.0 goals 100% act/ep    3.2 first    5.0 dec1    1141 dec/ep     127
+eight-puzzle       all    ep 10.0 goals 100% act/ep    3.1 first    4.0 dec1     959 dec/ep     108
+tower-of-hanoi-4   right  ep 10.0 goals 100% act/ep   17.7 first   20.2 dec1    3025 dec/ep     330
+tower-of-hanoi-4   none   ep 10.0 goals 100% act/ep   19.4 first   24.0 dec1    4574 dec/ep     503
+tower-of-hanoi-4   all    ep 10.0 goals 100% act/ep   19.3 first   26.0 dec1    2016 dec/ep     230
+tower-of-hanoi-5   right  ep 10.0 goals  88% act/ep   73.8 first  162.5 dec1   11032 dec/ep    1560
+tower-of-hanoi-5   none   ep 10.0 goals  58% act/ep  120.4 first  171.2 dec1   12842 dec/ep    1712
+tower-of-hanoi-5   all    ep 10.0 goals  35% act/ep  158.9 first  200.0 dec1    5079 dec/ep    1060
+done

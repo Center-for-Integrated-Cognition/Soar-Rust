@@ -209,6 +209,10 @@ impl Agent {
     }
 
     pub fn cmd_smem(&mut self, argv: &[String]) -> Result<String, String> {
+        // (what rules store or look up connects the database too)
+        if !self.k.smem().ltis.is_empty() {
+            self.smem_params.connected = true;
+        }
         let a: Vec<&str> = argv.iter().map(|s| s.as_str()).collect();
         let opt = |o: &str| -> Option<char> {
             Some(match o {
