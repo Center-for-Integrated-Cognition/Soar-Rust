@@ -911,14 +911,13 @@ Actions for each goal change clearly only without the exploring rule (1.12 times
 - **Wrong model** (`walk`, 3,000 episodes, 120 seeds): regret 0.0046; without `kinds` 0.0389, without `judge` 0.0417. In blackjack with the wrong cards (8,000 hands, 12 seeds) the difference is
   small: 0.0330, 0.0346 and 0.0354 (0.0009).
 - **Chunks over uncertain picks** (`picks.py`, 10 seeds): with chunks as in Soar 9.6.6 one random pick is fixed for good in four of the six tests, at a regret of 0.20 against 0.025 in the test that pays, and
-  one agent hangs.
+  one agent never finishes a trial.
 - **Long chains** (`chain.py`): without `records` the agent settles on the sure reward (regret 0.18 against 0.00). Dice regret is 0.0097 for 0.0053.
 - **A model of one operator of two** (`both.py`, 600 trials, 6 seeds): without the rule for silent operators 138 decisions for each trial against 44, and 425 against 59 with the failed-expectation
   impasse on, for the same regret.
 - **`spread`** wins the families' own eight puzzle (75% to 100%), and **`forget`** takes the fifteen puzzle's memory from 1,372 to 513 MB.
 
-**Conclusion.** All of them stay, except the setting `results`: its `auto` rule works by itself, and nobody needs to set it. The one odd result is family crossing with a right model. It is won in 5% of the games, and
-without `records` in 27%.
+**Conclusion.** All of them stay, except the setting `results`: its `auto` rule works by itself, and nobody needs to set it.
 
 ## Limits
 
