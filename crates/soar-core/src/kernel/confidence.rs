@@ -24,16 +24,6 @@ pub enum ChunkFilter {
     Confident,
 }
 
-/// What a substate's numeric result says of its operator's value (`decide confidence results`).
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Results {
-    /// All of it with a discount rate of 0, and otherwise where it starts.
-    #[default]
-    Auto,
-    Whole,
-    Start,
-}
-
 /// The least step of the carried error.
 const CARRY: f64 = 0.1;
 
@@ -237,7 +227,6 @@ pub struct Confidence {
     pub records: bool,
     /// The model is judged by its one-step outcomes (off: it is taken to be right).
     pub judge: bool,
-    pub results: Results,
     /// Make an impasse after a failed expectation (`kernel/expect.rs`).
     pub expect: bool,
     pub exp: super::expect::Expectation,
@@ -298,7 +287,6 @@ impl Default for Confidence {
             kinds: true,
             records: true,
             judge: true,
-            results: Results::Auto,
             expect: false,
             exp: Default::default(),
             silent: Default::default(),
@@ -614,12 +602,8 @@ impl Kernel {
     /// value. Otherwise it is only what the value starts from.
     pub fn conf_whole(&self) -> bool {
         // (after a failed expectation the substate says what to test, not what to expect)
-        !self.conf.exp.open && match self.conf.results {
-            Results::Whole => true,
-            Results::Start => false,
-            // (with a discount rate of 0 nothing that follows counts)
-            Results::Auto => self.rl.p.discount_rate == 0.0,
-        }
+        // (and with a discount rate above 0 the value has more to it than the substate has said)
+        !self.conf.exp.open && self.rl.p.discount_rate == 0.0
     }
 
     /// The numeric decision in this slot. `None`: make (or keep) an uncertain impasse;

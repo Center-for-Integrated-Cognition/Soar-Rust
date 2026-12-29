@@ -146,7 +146,7 @@ With `confident`, a new RL rule started from one observation: the value the subs
 that value is only the immediate reward, a place to start and not an estimate of the whole. The kernel
 counted it as an outcome after which nothing follows, so the agent was sure too soon. In crossing traffic it
 settled on running into the traffic in all three seeds. Now a result is a starting value when the
-discount rate is above 0 (`decide confidence results`), and an operator cut off when an uncertain impasse
+discount rate is above 0, and an operator cut off when an uncertain impasse
 ends no longer counts as the end of an episode. On the first problems the unified agent went from 0.50
 to 0.61. **On the fresh problems the first change makes no clear difference** (-0.05, +0.05, +0.09 for the three seeds).
 
