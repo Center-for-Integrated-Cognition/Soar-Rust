@@ -918,6 +918,34 @@ Actions for each goal change clearly only without the exploring rule (1.12 times
 
 **Conclusion.** All of them stay. The setting `results` was taken out after this test, and its `auto` rule is what the kernel does.
 
+### What carries over
+
+An agent learns one problem (10 tries), and then gets another one of the same kind (`tools/confidence/transfer.py`,
+`results/transfer-2026-12-29.txt`; 4 seeds; geometric means over the tasks, standard errors as factors).
+
+**Another start**, made by random moves, in 9 puzzles with moves that can be taken back. The first try at the second problem, against
+the same agent without the first problem:
+
+| Kept | goals, first try | actions | decisions |
+|---|---|---|---|
+| nothing | 83% | 1 | 1 |
+| model and RL rules | 97% | 0.65 (1.16) | 0.11 (1.50) |
+| only the model | 83% | 0.86 (1.05) | 0.50 (1.10) |
+| only the RL rules | 92% | 0.73 (1.11) | 0.14 (1.51) |
+| (RL alone, nothing kept) | 47% | 1 | 1 |
+| (RL alone, its RL rules kept) | 75% | 0.32 (1.39) | 0.34 (1.37) |
+
+This is memory and not generalization: in 31 of the 36 problems the agent had an RL rule with evidence for the new start already,
+mostly from imagined walks. Sokoban and the pushing maze are left out, as the goal cannot be reached from many of the starts.
+
+**A bigger problem.** No RL rule applies, since each tests the whole situation. Only the model carries over:
+
+| From, to | goals, nothing kept | goals, all kept | decisions of the first try |
+|---|---|---|---|
+| five to eight puzzle (3 moves) | 100% | 100% | 1,141 to 959 |
+| Hanoi, 3 to 4 blocks | 100% | 100% | 4,574 to 2,016 |
+| Hanoi, 4 to 5 blocks | 58% | 35% (not a clear difference: 8, 1, 4, 10 against 0, 2, 4, 8 of 10) | 12,842 to 5,079 |
+
 ## Limits
 
 - **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
