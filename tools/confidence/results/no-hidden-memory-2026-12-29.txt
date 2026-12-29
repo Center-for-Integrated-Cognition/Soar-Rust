@@ -172,3 +172,43 @@ tower-of-hanoi-5             all      1.5    300    0     nan    95.7    - | 200
 traveling-salesman           all      6.0     64   67    15.9    14.4   11 | 11 10 10 10.6 67
 tri-peaks-solitaire          all     20.0     69   12    27.6    12.2    9 | 6 6 6 3.5 12
 
+== walk,maze
+now walk right regret 0.0000 (0.0000) last20% 0.0000 (0.0000) dec/ep 3.5711 (0.0485)
+now walk wrong regret 0.0089 (0.0055) last20% 0.0094 (0.0056) dec/ep 6.1196 (0.6913)
+now maze right regret 0.0423 (0.0239) last20% 0.0428 (0.0259) dec/ep 95.2067 (5.6726)
+
+== dice
+now dice right regret 0.0073 (0.0021) last20% 0.0058 (0.0018) dec/ep 87.7803 (6.4240)
+
+== blackjack
+now blackjack right regret 0.0066 (0.0005) last20% 0.0048 (0.0009) dec/ep 178.9898 (4.3011)
+now blackjack wrong regret 0.0325 (0.0013) last20% 0.0318 (0.0030) dec/ep 105.5862 (1.5390)
+
+== chain
+steps  walks  right at the end  regret  simulations  decisions
+    3   100%              100%   0.000          183       2524
+    6     0%                0%   0.180          231       2565
+   12     0%                0%   0.180          333       4221
+   25     0%                0%   0.179          698      11871
+   50     1%                0%   0.178         1482      40819
+
+== picks
+sum      on         trials 1000  decisions 3025  chunks 6.7  totals 5.7  hand fixed 1  wrong 0  commonest pick 1
+sum      off        trials 1000  decisions 8007  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5136
+sum      confident  trials 1000  decisions 8007  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5136
+pay      on         trials 1000  decisions 3024  chunks 6.6  totals 5.6  hand fixed 1  wrong 0  regret 0.22  regret, last half 0.22  commonest pick 1
+pay      off        trials 1000  decisions 7991  chunks 0  totals 0  hand fixed 0  wrong 0  regret 0.1998  regret, last half 0.1996  commonest pick 0.5121
+pay      confident  trials 1000  decisions 7991  chunks 0  totals 0  hand fixed 0  wrong 0  regret 0.1998  regret, last half 0.1996  commonest pick 0.5121
+chance   on         trials 1000  decisions 3023  chunks 6.4  totals 5.4  hand fixed 1  wrong 0  commonest pick 1
+chance   off        trials 1000  decisions 7989  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5102
+chance   confident  trials 1000  decisions 7989  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5102
+nested   on         trials 1000  decisions 3027  chunks 7.7  totals 5.7  hand fixed 1  wrong 0  commonest pick 1
+nested   off        trials 1000  decisions 1.001e+04  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5136
+nested   confident  trials 1000  decisions 1.001e+04  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5136
+imagine  on         trials 1000  decisions 2013  chunks 5  regret 0.01273
+imagine  off        trials 1000  decisions 7981  chunks 0  regret 0.06704
+imagine  confident  trials 1000  decisions 2283  chunks 5  regret 0
+doors    on         trials 0  decisions 103  chunks 1
+doors    off        trials 1000  decisions 3000  chunks 0  commonest pick 0.5108
+doors    confident  trials 1000  decisions 3000  chunks 0  commonest pick 0.5108
+
