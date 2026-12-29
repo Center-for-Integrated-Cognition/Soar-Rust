@@ -1004,6 +1004,11 @@ With more kinds the relation is found every time, and what holds for one kind on
 sorting and knights alone such conditions stay in the rules, and the agent has no model of sliding yet: the first try is mostly lost, but 6 of 8 runs win the
 second (1 of 8 without general rules).
 
+**What a version inside Soar needs.** Two checks with the script: (1) one relation in a rule is enough, without constants and without a second condition: again
+6 of 8 first tries won after the mix of four puzzles. (2) The situations met in the world are enough to learn from: they hold about a third of the moves,
+and set the relation apart as clearly as all situations with the imagined ones do (color relation in the mix, seed 1: 5.7 against 5.0 standard errors). So the comparison could be made in the
+uncertain impasse, where the candidates are together already, with nothing added to the other decisions.
+
 The properties to choose from were given to the script, and seeds 1 and 2 of these puzzles were used to pick the signal.
 
 ## Limits

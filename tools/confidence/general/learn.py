@@ -2,6 +2,7 @@
 import sys,os,re,random,json,math,itertools,select,time,subprocess,collections as C,concurrent.futures as cf,statistics as st
 sys.path.insert(0,os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); import transfer as S, tasks as T
 S0=int(os.environ.get('SEED0',1))
+DEPTH=int(os.environ.get('DEPTH',3)); CONST=os.environ.get('CONST','1')!='0'   # (conditions in a rule; whether constants may be tested)
 NA=int(os.environ.get('NA',0))   # (tries at A, else as many as at B)
 KEEP=os.environ.get("KEEP")
 INIT=re.compile(r"sp \{\S*\*apply\*initialize-.*?\n\s*\}",re.S)
@@ -50,8 +51,8 @@ def exact(out,text,O,done=()):   # (done: the RL rules of the puzzles before)
 def tree(D,path=(),depth=0):
     """from general to specific: a condition is added where it tells outcomes apart"""
     y=[d[0] for d in D]; best=None
-    if depth<3 and len(D)>=10:
-        keys={k for d in D for k in d[1]}
+    if depth<DEPTH and len(D)>=10:
+        keys={k for d in D for k in d[1] if CONST or k[0]!='val'}
         for k in keys:
             a=[d[0] for d in D if d[1].get(k)]; b=[d[0] for d in D if not d[1].get(k)]
             if min(len(a),len(b))<5: continue
