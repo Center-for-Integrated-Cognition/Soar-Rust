@@ -1,5 +1,8 @@
 # Decision confidence (pilot)
 
+**Numbers from before 2026-12-29 were measured with mechanisms that are no longer in the kernel** ("What was taken out"), unless a
+section says otherwise.
+
 Soar-Rust only, off by default; not part of the Soar 9.6.6 comparison. Asked for by John Laird,
 2026-12-22. Background and terms: the proposal "Uncertainty impasses and confident chunking for
 RL decisions".
@@ -18,28 +21,12 @@ rewards its own copy of the state from simulated experience. A step without a re
 of the last one with a reward in that state (simulated if there was none). A numeric preference
 returned from a substate is simulated.
 
-A rule's value is the mean of its two averages, weighted by precision. The simulated one also bears
-the *model's error*. The model is judged by its one-step predictions (`kernel/onestep.rs`): for each
-kind of experience a rule keeps the rewards that followed its operator, and how often each next
-situation did (a situation is the set of RL rules for the operators to choose from there). Both
-kinds are valued with the present values, and the difference of their means is compared with what
-chance would give. So in a world of chance a single miss says nothing; the frequencies do. The
-averaged long-run values do not serve for this: most simulation is done early, while the values of
-what follows are still poor, so its average trails behind the real one under a perfect model too.
+A rule's value is the mean of its two averages, weighted by precision. Nothing says that the model is wrong, so many
+simulated outcomes of a wrong model can outweigh a few real ones.
 
-The model's error is estimated from all RL rules that have both kinds, less 2 standard deviations
-of what a right model would give, and is 0 until the evidence is against that. Where one rule's two
-means are more than 4 standard errors apart, that difference is used for that rule. Once 80% of an unresolved comparison's error is the
-model's, more simulation cannot settle it: no uncertain impasse is made, and the exploration policy
-picks, so that real experience can.
-
-**Values from the one-step records.** RL's usual update averages in the next value as it was at the
-time. Along a chain of operators a value then takes many repetitions to arrive, and its standard
-error does not show that it is still on its way. So a rule's value is worked out again at each update
-from its records, by the present values of what follows, and at the end of an episode (or after 100
-operators) this is repeated backwards along the operators that led there. This is done with
-Q-learning, `decay-mode exp`, and one RL rule per operator; otherwise the usual update stays. Soar's
-default policy is Sarsa, so `rl --set learning-policy q-learning` is needed.
+**Where it is kept.** The evidence is in the RL rules, and is printed and saved with them. Beyond that the kernel keeps
+one number for the agent (`calm`, below) and nothing about the structure of a task (John Laird, 2026-12-29: the
+architecture should not hold a memory of the task that the agent cannot get at). See "What was taken out".
 
 **Three outcomes.** When a decision comes down to numeric preferences, the best operator is
 compared with each other one. It is *better* (the interval around the difference excludes 0),
@@ -48,21 +35,21 @@ compared with each other one. It is *better* (the interval around the difference
 **Impasse.** An unresolved decision makes a substate with `^impasse uncertain`, `^attribute
 operator`, `^choices multiple` and the `^item`s. It ends when the comparison is settled, when the
 substate has nothing left to do (a state no-change), or when the budget runs out; the exploration
-policy then picks. An operator that is cut off when it ends leaves no record of its outcome. A better operator is taken without exploring, and with the impasse on the policy never picks an operator that is
+policy then picks. An operator that is cut off when it ends brings no update. A better operator is taken without exploring, and with the impasse on the policy never picks an operator that is
 clearly worse than the best one. There is no uncertain impasse
 inside another.
 
-**Chunking.** With `chunk allow-uncertain-operators confident`, a chunk that rests on an
-uncertain or random selection is judged by its result (`kernel/pick.rs`), be it a preference or
-part of an operator's application:
+**Chunking.** With `chunk allow-uncertain-operators confident`, a chunk may not rest on an uncertain selection
+(`kernel/pick.rs`). A selection is uncertain if RL has not settled it, or if it explored:
 
-| The result | What is learned |
+| The selection, or the result | What is learned |
 |---|---|
-| comes about whichever operator is picked | The chunk, after the same result has come about six times (`agree`) without the pick in question, and never failed to. Until then it is held, and the substate supports its result as usual |
-| is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance), or only from a starting value (below). A later result of the same rule for the same operator, or a later chunk with the same conditions, goes into its value and evidence. (By default 9.6.6 drops the second of two such chunks with the same conditions) |
-| is the pick, among equivalent operators: `A >` one time, `B >` another | One chunk that prefers both and makes them indifferent |
-| is what the pick does, such as an element that names it | The alternatives, as operators that compete (below) |
-| comes from the agent's own `rand-int` or `rand-float` in the substate | Nothing, unless it is a numeric preference |
+| at least one candidate has a value from an RL rule, and the best is not clearly better | No chunk; a justification. The substate's work is done again next time |
+| the same, but the result is a numeric preference | The chunk. It is an RL rule that starts from one observation (count 1, assumed variance), or only from a starting value (below). A later result of the same rule for the same operator, or a later chunk with the same conditions, goes into its value and evidence. (By default 9.6.6 drops the second of two such chunks with the same conditions) |
+| only `=`, `<a> = <b>`, or numbers from rules that are not RL rules | The chunk, as in 9.6.6: such preferences say that the choice does not matter (John Laird, 2026-12-29) |
+| the result comes from `rand-int` or `rand-float` in a rule of the substate | No chunk, unless it is a numeric preference |
+
+`off` refuses every chunk over a random selection, whatever its preferences.
 
 **Starting values.** With a discount rate above 0, the value of an RL rule includes what follows its
 operator. A result may be an estimate of all that, or only a place to start, and the kernel cannot
@@ -70,20 +57,6 @@ tell which. To take a starting value for evidence makes the agent sure too early
 only costs it more thinking. So a result is evidence with a discount rate of 0, where nothing that
 follows counts, and otherwise a starting value, which has no count until the rule has outcomes.
 (A setting for this, `results`, was taken out on 2026-12-29: it changed nothing in any task.)
-
-**Competing operators.** When the substate applies an operator O, and each candidate has had its
-turn at least `agree` times in the same situation with the same result each time, chunking makes:
-
-- one rule that proposes a copy of O for each candidate, marked `^choice <what sets it apart>`,
-  and rejects O in that situation;
-- for each copy, an RL rule with the value and evidence of the candidate in the substate;
-- for each copy, a rule that applies the candidate's result.
-
-The agent then chooses in the state above without a substate, and reward there corrects the values.
-This is done when the candidates are equivalent as far as the agent knows, or when the state above
-has had reward. Otherwise RL in the substate is still settling which one is better, and the agent
-waits for that. A `^operator <o> >` result for an uncertain pick becomes a numeric preference in
-the same way, if the state above has had reward.
 
 A chunk that depends on a substate's refused result is refused as well. A chunk over a selection
 that was confidently better also tests what the losing operators' values depended on.
@@ -98,11 +71,8 @@ that was confidently better also tests what the losing operators' values depende
 | `decide confidence calm <n>` | 30 | so many outcomes in a row without a surprise halve that variance; a surprise brings it back. Counted from the first outcome that is worth something. 0: it stays |
 | `decide confidence budget <n>` | 500 | decision cycles one impasse may last |
 | `decide confidence max-error <p>` | 0.001 | error probability a confident chunk may carry |
-| `decide confidence agree <n>` | 6 | how often a result must come about without a pick before the pick is taken not to matter |
 | `decide confidence evidence on\|off` | on | write the evidence into printed and saved rules |
 | `decide confidence kinds on\|off` | on | real and simulated evidence apart; off: all counts as real |
-| `decide confidence records on\|off` | on | values from the one-step records; off: RL's usual update |
-| `decide confidence judge on\|off` | on | judge the model by its one-step outcomes; off: it is taken to be right |
 | `decide confidence spread on\|off` | on | an imagined walk takes the least tried of the operators that are equally good so far; off: any of them |
 | `decide confidence forget on\|off\|<count>` | on (4096) | forget RL rules made by templates that were never updated, when there are so many of them; off: keep them all |
 | `decide confidence rules` | | value, standard error and updates of each RL rule |
@@ -189,40 +159,69 @@ situation", a rule per task that says what a situation is.
 | chunking never | 0.0300 | 0.0211 | | | |
 | confident | 0.0150 | 0.0029 | 3.90 | 0.00 | 0.05 |
 
-**Judging by the result** (`tools/confidence/picks.py`: 1,000 trials, 20 seeds). `sum` applies
-one operator in a substate, with two results: a total counted up from either number, and the hand
-that writes it.
+**Uncertain picks** (`tools/confidence/picks.py`: 1,000 trials, 10 seeds, 2026-12-29, after the kernel's memory of picks was
+taken out). `sum` applies one operator in a substate, where RL rules (all 0) leave open which hand writes the total:
 
-| Task | Setting | Chunks for the total | The hand | Decisions |
-|---|---|---|---|---|
-| sum | on (as 9.6.6) | 5.7 | always the first one picked | 3,025 |
-| | off | 0 | reasoned each time | 8,007 |
-| | confident | 5.35 | two competing operators | 4,207 |
-| chance: hit or miss by `rand-int` | on | 5.4 | always the first outcome | 3,023 |
-| | confident | 5.7 | reasoned each time | 5,157 |
-| nested: the hand is picked two levels down | on | 5.7 | always the first one picked | 3,027 |
-| | confident | 5.35 | competing operators at both levels | 4,237 |
-
-`pay` is `sum` with a surprise: the agent takes the hands to be equal, but the right one pays 0.7
-and the left one 0.3 on average.
-
-| Setting | Regret per trial | last half | Decisions |
+| Task | on (as 9.6.6) | off | confident |
 |---|---|---|---|
-| on | 0.220 | 0.220 | 3,024 |
-| off | 0.200 | 0.200 | 7,991 |
-| confident | 0.025 | 0.020 | 4,196 |
+| sum: decisions | 3,024, always the first hand picked | 8,003 | 8,003, both hands |
+| chance (hit or miss by `rand-int`) | 3,023, always the first outcome | 7,992 | 7,992 |
+| nested (the hand is picked two levels down) | 3,026, always the first one | 10,000 | 10,000 |
+| pay (the right hand pays 0.4 more): regret per trial | 0.200 | 0.202 | 0.202 |
+| imagine (a noisy model gives numeric preferences; the uncertain impasse only with confident): regret; decisions | 0.013; 2,012 | 0.069; 8,004 | 0; 2,273 |
+| doors (two of three are equal) | stops in an endless stack of substates | 3,000 | 3,000 |
 
-With on, the first pick is fixed for good, right or wrong. With off, the agent has no RL rule for
-the hand, so it goes on picking at random. The 0.020 left with confident is its exploration (5% of
-picks at 0.4).
+So `confident` learns nothing wrong and compiles confident choices (cues) and numeric preferences (imagine), and it reasons again each
+time where a pick by RL values stays open. In `pay` nothing gives the hands their values, so it goes on picking at random.
 
-- `doors` (the pick is the result, two of three are equal): on learns "prefer any good door",
-  which ties again with nothing left to do, and the agent stops in an endless stack of substates.
-  Confident learns that the good doors are best and indifferent: 1,005 decisions for 1,000 trials
-  (off: 3,000), with both doors still in use.
-- `imagine` (a noisy model gives numeric preferences; the uncertain impasse is on for confident
-  only): regret per trial 0.0127 with on, 0.0670 with off, 0 with confident, in 2,013, 7,981 and
-  2,287 decisions. Most of the regret with on is its exploration, not its chunks.
+## What was taken out
+
+2026-12-29. John Laird: "What disturbs me is that the architecture is maintaining memory of task structures that the task cannot
+directly access. [...] I would be much more comfortable if this knowledge was localized in RL rules". What remains is in the RL
+rules, but for one number for the agent (`calm`) and the list of rules that may be forgotten. Taken out:
+
+1. **Held-back chunks.** A chunk over an uncertain pick was held, with coded descriptions of the operators picked, until its result
+   had come about often enough without the pick; and picks among equivalent operators became indifferent, or competing operators
+   (`^choice`) with RL values in the state above. In `picks.py`, sum then took 4,209 decisions (8,003 now) and pay had a regret of 0.030
+   (0.202 now).
+2. **One-step records.** Each RL rule kept the rewards and the next situations that followed its operator, as the numbers of the
+   RL rules there. Values were worked out again from them, and carried back along the episode.
+3. **The judging of the model**, which used the records. By the evidence alone it did not help: `walk` with a wrong model, 3,000
+   episodes, 24 seeds, regret 0.011 (0.005) with it and 0.006 (0.004) without.
+4. **Silent operators.** An operator that thinking brought nothing on did not cause an uncertain impasse for the next 1, 2, 4, ...
+   decisions.
+5. **The failed-expectation impasse**, with `library/attend.soar`.
+
+What it costs (new kernel against main at 63d4e3c, standard errors in brackets; results/no-hidden-memory-2026-12-29.txt):
+
+| | before | now |
+|---|---|---|
+| 40 tasks, right model, 4 seeds, 60 s a run: goals | 93.5% | 89.3%, -4.1 (2.4) |
+| actions for each goal | 1 | 1.02 (9%) |
+| decisions | 1 | 5.0 (13%) |
+| 40 tasks, learned model, 2 seeds, 60 s a run: goals | 89.2% | 76.7%, -12.5 (4.1) |
+| actions for each goal (37 tasks where both reached some) | 1 | 1.13 (9%) |
+| decisions | 1 | 3.6 (15%) |
+| chain of 3 steps against a sure reward (`chain.py`, 12 seeds): takes the chain | 100% | 100% |
+| chain of 6, 12, 25, 50 steps | 100% | 0 to 1% |
+| dice, regret | 0.0053 (0.0006) | 0.0073 (0.0021) |
+| blackjack, regret | 0.0074 (0.0010) | 0.0066 (0.0005) |
+| maze, regret | 0.007 (0.005) | 0.042 (0.024) |
+| walk, right model, regret | 0.0004 (0.0003) | 0.0000 |
+| model of one operator of two, 20% noise (`partial.py`, 400 trials, 4 seeds), decisions per trial | 119 | 98 to 186 |
+| no model, the same task | 2.0 | 3.1 |
+
+The largest losses among the 40 with a right model are Hanoi with 5 disks (-64 points) and n-knights (-50); family crossing gains 44.
+With a learned model they are the jealous wives (-92) and husbands (-79), tri-peaks solitaire (-76) and Hanoi with 5 disks (-72).
+Nearly all of it comes from the one-step records: with them alone taken out, goals were 4.2 and 9.1 points lower for 4.8 and 3.5 times the
+decisions ("Each mechanism taken out"). Without them a value comes back one step for each visit.
+
+**Tried instead of the records, and left out:** a step of (H + 1) / (H + n) in place of 1 / n, so that later outcomes count for more.
+With H = 3 the agent takes chains of up to 12 steps (none of 25), and the 40 tasks take 3.5 times the decisions rather than 5 (one
+seed), but walk with a right model goes wrong in some runs (regret 0.013 to 0.026). Soar's own eligibility traces do not help the chains.
+
+**An agent without a model** now has an uncertain impasse at each decision that its RL values leave open, one that brings
+nothing. Turn the impasse on only for an agent that can simulate or predict its operators.
 
 ## What would set it apart
 
@@ -284,97 +283,14 @@ column "before", the usual update):
 | 25 | 0% | 99% | 726 | 174 |
 | 50 | 2% | 100% | 1,893 | 329 |
 
+(With the values worked out from the one-step records, which are gone since 2026-12-29: it is as in the column "before" again.)
+
 Eligibility traces (0.95) do not help the usual update: 0% from 6 steps on. The few runs that still
 stay settle by chance: the interval is 2 standard errors wide.
 
-## After a failed expectation
-
-Which properties should an RL rule test? General rules average over situations that differ, and the
-average can look certain. Asked for by John Laird, 2026-12-23: something on a need basis, driven by
-impasses or failed expectations, that adds no decisions when all goes well and keeps no records in
-working memory. It works without an internal action model.
-
-**The impasse** (`decide confidence expectation on`, `kernel/expect.rs`). RL already works out how far
-a real reward, with what follows it, is from the value its operator had. When it falls short by more
-than the margin in the top state, the RL rules behind that value are noted. The next time one of them speaks for
-a candidate there is a substate with `^impasse failed-expectation`, the operators in question
-(`^failed`), and what their RL rules tested (`^rule`; the form is at `expect_describe`). It ends when an
-RL rule has been learned, when the substate has nothing left to do, or with the budget. It does not
-need `decide confidence impasse on`, and by itself leaves exploration as it is.
-
-**When it stops.** If the substate finds nothing new to test, its RL rules are marked with how many of
-them there were for the operator. A failure leads to another impasse only if one of the operator's
-rules is unmarked, or if fewer rules speak for it than were marked. This is a small table outside
-working memory, which starts again when a rule is excised and is not saved.
-
-**The library** (`library/attend.soar`). A problem space with one operator, attend. It takes the most
-general of the RL rules with something left to try and one more property: a symbol or an integer on the
-operator, on the state, on what these point to, or on the input link and what that points to. It
-goes through what the rule tested and the property, and returns a numeric preference of 0. The chunk is
-an RL rule with the conditions of the first one plus the property, as constants. This is close to the
-way Miller's SCA learns concepts from general to specific, but a step is taken only after a failure. No rule in it
-names an operator or a property of a task. A task can add preferences among the attend operators
-(they do not get into the chunk), and set `^attend-limit`: how many properties may be put
-together, 2 if absent.
-
-**Test** (`tools/confidence/attend.py`; results/attend-2026-12-24.txt). A thing with 6 properties of 3
-values each, two operators, and a payoff that depends on one property (or on two together), a
-different one for each operator. 2,000 trials, 20 seeds, 20% of the payoffs flipped. Regret is over the last 400
-trials, and includes about 0.015 to 0.025 for epsilon-greedy exploration.
-
-| RL rules | one property matters | two matter together | impasses | in the last 400 trials |
-|---|---|---|---|---|
-| general only | 0.092 | 0.128 | | |
-| the library, one at a time | 0.019 | 0.060 | 50 | 0 |
-| the library, up to two | 0.014 | 0.030 | 362 | 1 to 2 |
-| templates for all, by hand | 0.016 | 0.032 | | |
-| templates for what matters, by hand | 0.014 | 0.015 | | |
-
-An impasse takes about 2 decisions. In a second task (tests/confident_chunks.rs) the property
-that matters is on an object the operator points to. It showed that the library did not look there,
-which it now does for any task. It has been tried on these two small tasks only.
-
-**Together with the uncertain impasse** (`tools/confidence/both.py`; 1,000 trials, 6 seeds, two properties
-matter, 20% of payoffs flipped). The two answer different questions: the uncertain impasse asks which operator is better,
-the other one what its rules should test. Only one is there at a time, and neither arises inside the
-other. With both on, an unresolved decision goes to an uncertain impasse first, once after a failure. The
-other one follows at a later decision if the operator's rules got no simulated evidence, or if
-the model's error is above the margin. So where a model is right it has the say, about chance
-too, and its chunks already test what it depends on.
-
-| Model | Impasses on | regret, last 200 trials | decisions per trial |
-|---|---|---|---|
-| none | uncertain | 0.118 | 2.0 |
-| none | failed expectation | 0.036 | 2.7 |
-| none | both | 0.038 | 2.7 |
-| of both operators | uncertain | 0.000 | 217 |
-| of both operators | both | 0.002 | 305 |
-| of one operator | uncertain | 0.021 | 23 |
-| of one operator | both | 0.017 | 64 |
-
-**Operators that simulation says nothing about** (`kernel/silent.rs`; John agreed 2026-12-24). An operator is
-silent if its RL rules got no evidence in an uncertain impasse although the substate had its chance: its time was up
-and no other candidate got any either, or the candidates together had seven pieces of evidence for each of them. The error of a silent operator
-is counted with the model's error, as something that thinking cannot reduce, so an uncertain impasse
-arises only where the rest of the error can still be reduced. It is tried again after 1, 2, 4, ... decisions of the agent, in
-this situation or others (since 2026-12-25; before, only those in the same situation counted), because a
-model may cover some situations only, or be learned later. Before this, a model of one operator took 427
-decisions per trial with both impasses on, and no model 4.0. In the case of one operator with only the uncertain
-impasse, regret rises from 0.008 to 0.021 for a quarter of the thinking (6 seeds). Blackjack, dice and maze (8 seeds) are
-about as before: regret 0.0072, 0.0031 and 0.0077, from 0.0063, 0.0036 and 0.0077.
-
-Open:
-- **Many properties.** With 20, one at a time, the regret after 4,000 trials is 0.071, against 0.044 for
-  templates for all of them and 0.108 for the general rules. Up to two together would need thousands of rules.
-- **Properties that never repeat**, such as a counter on the state. There is always a new value, so it
-  does not stop: with a counter in view nearly every impasse learned a rule for one of its values.
-- Which property to try is random. Episodic and semantic memory are not used yet.
-- Limit 2 tries every pair after enough failures, also where one property is enough: noise
-  looks like a failure.
-
 ## Past episodes in place of an action model
 
-Asked for by John Laird, 2026-12-24, as the step after the failed-expectation impasse. `library/recall.soar`
+Asked for by John Laird, 2026-12-24. `library/recall.soar`
 lets lookahead go on where the agent has no rules that apply an operator in the copy of the
 situation. In the operator no-change impasse that follows, it asks episodic memory for the last time the operator was used in
 the same situation (`^require`), steps to the next episode (`^next` with `^changes only`), and makes those
@@ -388,7 +304,7 @@ changes in the copy. The two commands are from John's action-model library of De
 - **An operator never used in that situation gives no prediction**, and lookahead gives the simulation up.
 - At most 5 moves of a simulation are answered this way (`^walk-limit`).
 
-**A change in the kernel** (`silent.rs`). Simulations now run into operators that nothing can
+**A change in the kernel** (`silent.rs`, taken out again on 2026-12-29). Simulations now run into operators that nothing can
 predict. The values before them inherit that uncertainty, and the impasse used to think on to the end of its budget. Such an
 operator's error now counts as one that thinking cannot reduce, wherever it comes up in a simulation. In the maze below
 with six goals this cut the decisions of an agent without a model from 153,076 to 10,878, for about the same number of moves.
@@ -839,7 +755,7 @@ Before and after, 4 seeds, 20 episodes, 90 s a run (`results/walks-2026-12-28.tx
 ### Imagined walks that spread
 
 John Laird, 2026-12-28: "yes" to imagined walks that prefer what was not tried yet. Before, a walk among operators of equal value (all of them, until something is known) chose by chance.
-Now it takes the one with the least evidence (`decide confidence spread on`, the default; kernel/silent.rs). The evidence is what each RL rule already has, so there is nothing new in working
+Now it takes the one with the least evidence (`decide confidence spread on`, the default; kernel/confidence.rs). The evidence is what each RL rule already has, so there is nothing new in working
 memory and no decision more. It holds only inside an uncertain impasse, and only between operators of the same value: once one is better, the walk follows it. The agent's own moves are as before.
 
 Forms tried (right model, 3 runs or fewer of 45 s; `results/spread-2026-12-28.txt`): taking untried operators first whatever their value was no better. Walks of any length with it do not win the
@@ -869,8 +785,7 @@ John Laird, 2026-12-28: "yes" to forgetting the RL rules that were never updated
 puzzle 84% of the rules after 40,000 decisions were never updated, as their operator was never tried. Now such a rule is taken out when it no longer matches (`decide confidence forget on`, the default,
 only with the uncertain impasse on; kernel/forget.rs). A rule that was updated even once stays. If the situation comes back, the template makes the rule again, with its old name and starting value.
 
-- **What stays**: the rule's number, its name and its starting value. The one-step records of other rules name what there was to choose from next by these numbers, also operators that were never
-  tried. Without them the value of a next situation would change (one operator tried at -1 and one untried at 0: the best is 0).
+- **What stays**: the rule's number, its name and its starting value. So the rule comes back as it was, and nothing the agent does or prints depends on whether it was forgotten.
 - **When**: once 4,096 such rules have gathered, and at least a quarter of all rules. Forgetting them sooner (256) saved little more memory, and in n-knights nearly half were soon made again.
 - **What the agent does**: the same decisions, up to the order in which numeric preferences are added. A rule made again fires one wave later, which can change the last digit of a sum (0.1853020188851844
   for 0.18530201888518436). Among operators that are otherwise equal this decides, and from there the random choices differ.
@@ -889,6 +804,8 @@ The family's fifteen puzzle, walks of at most 15 moves, one run each way, side b
   (0.9 GB). Memory still grows with the situations visited, at about 0.4 times the rate: the rules that were updated, mostly once and to a value of 0, are what is left.
 
 ### Each mechanism taken out
+
+(Before "What was taken out": `records`, `judge`, silent operators and the held-back chunks were in the kernel then.)
 
 John Laird, 2026-12-28: test the settings by removing them, for "a somewhat stable version". Each row takes one mechanism out and leaves the rest. 40 tasks, 20 episodes, 90 s a run, 4 seeds (one seed where
 marked); changes against the full agent, standard errors over the tasks in brackets (`results/lesions-2026-12-29.txt`).
@@ -993,7 +910,8 @@ The properties to choose from were given to the script, and seeds 1 and 2 of the
 
 ## Limits
 
-- **A wrong model is corrected, but slowly.** With simulated cards dealt in the wrong proportions,
+- **A wrong model is corrected, but slowly.** (This item and the next were measured with the one-step records and the judging of the
+  model, before 2026-12-29.) With simulated cards dealt in the wrong proportions,
   regret in blackjack over 30,000 hands is 0.0256 (last fifth 0.0209; 12 seeds, the others 5). With both kinds of experience
   counted the same it stays at 0.0356 (0.0351); 10 simulations at every decision give 0.0320 and 200
   once 0.0418. Over the first 5,000 hands there is little difference.
@@ -1001,12 +919,8 @@ The properties to choose from were given to the script, and seeds 1 and 2 of the
   0.04 in the model, so it succeeds 53 times in 100 and not 78. Regret per episode over 100 seeds:
   0.0075, for 0.0167 when the model was judged by long-run values and 0.0399 with both kinds counted
   the same. Some runs still end on the wrong choice.
-- **Chains, without the values worked out again** (Sarsa, a constant rate, or several RL rules per
-  operator): the agent can settle on a sure reward before the values of a longer way have come back.
-- The outcomes behind the judgement are not saved with a rule. After loading, its two values stand in
-  for them. A rule keeps at most 64 next situations of each kind apart.
-- The model's error is one number for the whole agent. After a wrong model in one task the agent
-  also trusts a good one less in another (`life`, phase "again").
+- **Chains.** The agent can settle on a sure reward before the values of a longer way have come back.
+- A wrong model is not noticed: many simulated outcomes can outweigh a few real ones.
 - A world that changes after much experience is not noticed: averages with step 1/n hardly move
   (`life`, phase "changed").
 - What counts as real is where the reward is, not where it comes from. An agent that observes the
@@ -1017,19 +931,6 @@ The properties to choose from were given to the script, and seeds 1 and 2 of the
 - The threshold is not corrected for repeated testing: 1 of 20 seeds chunked the equal cue.
 - The tasks are small and tabular, and each task still needs an RL template. The copy is one
   level deep, so a task with structured states needs a deeper one.
-- Agreement is evidence, not proof. Before results by `rand-int` were excluded, 4 of 200 runs of
-  `chance` learned a wrong chunk with `agree` 3, and none of 200 with 6.
-- Competing operators need: one uncertain pick behind the result, one kind of result for that pick,
-  the same conditions for every candidate, and a substate that applies an operator. Otherwise
-  nothing is learned.
-- Their values change only with reward in the state above. An agent that rewards only the substate
-  gets no correction from them.
-- Two picks are told apart by the constants on the operators and on what they refer to, three
-  levels deep. Operators that differ only in structure are never cleared.
-- A held rule is compared by matching it against working memory (at most 200 for each kind of
-  result). One with nested negations is never confirmed.
-- An operator application may end up partly chunked: the chunks make their part at once and the
-  substate does the rest.
 - Soar 9.6.6 counts a numeric result twice while its substate lasts (the result and the new
   chunk's copy). With confidence on it counts once.
 - Not done: numeric evidence with a strength of its own, values and errors on the impasse's items,

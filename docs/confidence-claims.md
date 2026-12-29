@@ -6,6 +6,11 @@ its one-step predictions. The survey is one night's search, not a systematic rev
 no more than that. Some papers were read only in part. Results on nine kinds of planning-competition
 problems, with lesions, are in [ippc.md](ippc.md).
 
+**Since 2026-12-29** the kernel no longer keeps one-step records, judges the model, or holds back chunks to see whether a pick
+mattered ([confidence.md](confidence.md), "What was taken out"). The numbers below are from before and were not repeated. Claim 5 has lost
+its mechanism, and claim 6 is weaker: a chunk over an uncertain pick is never learned, so nothing wrong is locked in, but the reasoning
+is not compiled either.
+
 ## The overall claim
 
 One agent, with one setting and an approximate model, does well over a whole life of varied

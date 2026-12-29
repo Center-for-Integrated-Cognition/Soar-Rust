@@ -822,10 +822,6 @@ impl Kernel {
         self.prods[prod as usize].excised = true;
         if self.prods[prod as usize].rl.rule {
             self.rl_remove_refs_for_prod(prod);
-            self.conf_note_bias(prod, true);
-            self.conf.exp.tried.remove(&prod);
-            self.conf.silent.forget(prod);
-            self.conf.exp.failed.retain(|&p| p != prod);
         }
         self.excise_from_rete(prod);
     }

@@ -575,21 +575,21 @@ impl Kernel {
                                 return (UNCERTAIN_IMPASSE, candidates);
                             }
                         }
-                    } else {
-                        // (a choice among operators nothing tells apart)
-                        self.conf.err = 1.0;
-                        self.conf.equal = true;
                     }
+                }
+                // (with `confident`: `=` without a value, `<a> = <b>` and the numbers of other rules are knowledge that the
+                // pick does not matter, or by how much; only a pick by estimates is uncertain)
+                let confident = self.conf.filter == super::confidence::ChunkFilter::Confident;
+                let estimated = some_numeric && self.conf_on() && self.conf_estimated(s);
+                if !some_numeric && self.conf_on() && self.ncand(candidates) != NIL {
+                    self.conf.err = 1.0;
                 }
                 let r = self.choose_according_to_policy(s, candidates, forced);
                 if some_numeric && r != self.conf_top(s, candidates) {
                     self.conf.err = 1.0;
                 }
-                if self.conf.err > 0.0 {
-                    if some_numeric {
-                        self.conf.equal = self.conf_among_equals(r);
-                    }
-                    self.pick_note(s, r, candidates);
+                if confident && !estimated {
+                    self.conf.err = 0.0;
                 }
                 self.set_ncand(r, NIL);
                 if add {
@@ -598,7 +598,7 @@ impl Kernel {
                         let mut p = self.sp(s, NUMERIC_INDIFFERENT);
                         while p != NIL {
                             // (a confident choice depends on the other candidates' values too)
-                            if self.pval(p) == rv || self.conf.filter == super::confidence::ChunkFilter::Confident {
+                            if self.pval(p) == rv || estimated && confident {
                                 self.add_to_osk(s, p, false);
                             }
                             p = self.pnext(p);
@@ -801,8 +801,7 @@ impl Kernel {
                 let (v, c) = (self.prefs.get(r).numeric_value, self.prefs.get(r).rl_contribution);
                 self.rl_perform_update(v, c, goal, true);
             }
-            self.conf.next_se2 = (0.0, 0.0);
-            self.conf.next.clear();
+            self.conf.next_se2 = 0.0;
         }
         r
     }
@@ -918,7 +917,7 @@ impl Kernel {
             CONFLICT_IMPASSE => (self.pre.conflict, self.pre.multiple),
             TIE_IMPASSE => (self.pre.tie, self.pre.multiple),
             NO_CHANGE_IMPASSE => (self.pre.no_change, self.pre.none),
-            UNCERTAIN_IMPASSE => (if self.conf.exp.open { self.conf.exp.syms.impasse } else { self.conf.sym }, self.pre.multiple),
+            UNCERTAIN_IMPASSE => (self.conf.sym, self.pre.multiple),
             _ => (NIL, NIL),
         };
         if v1 != NIL {
@@ -1199,7 +1198,6 @@ impl Kernel {
     pub fn remove_existing_context_and_descendents(&mut self, goal: Sym) {
         let was_top = self.idd(goal).higher_goal == NIL;
         let lg = self.idd(goal).lower_goal;
-        let unanswered = self.silent_unanswered(goal);
         if lg != NIL {
             self.remove_existing_context_and_descendents(lg);
         }
@@ -1207,12 +1205,7 @@ impl Kernel {
         if goal != self.top_goal && self.rl_on() {
             self.rl_tabulate_reward_value_for_goal(goal);
             // (an operator cut off when an uncertain impasse ended did not end its episode)
-            if self.conf_cut_off(goal) {
-                if unanswered {
-                    self.silent_mark_last(goal);
-                }
-                self.carry_back(goal);
-            } else {
+            if !self.conf_cut_off(goal) {
                 self.rl_perform_update(0.0, true, goal, false);
             }
             self.rl_clear_refs(goal);
@@ -1243,9 +1236,6 @@ impl Kernel {
         self.update_impasse_items(goal, NIL);
         self.ep_reset(goal);
         self.smem_reset_goal(goal);
-        if self.idd(goal).impasse_type == UNCERTAIN_IMPASSE {
-            self.conf.exp.open = false;
-        }
         let h = self.idd(goal).impasse_wmes;
         self.remove_wme_list_from_wm(h);
         self.idm(goal).impasse_wmes = Head::default();
@@ -1342,7 +1332,7 @@ impl Kernel {
                 if v == self.pre.conflict {
                     return CONFLICT_IMPASSE;
                 }
-                if v != NIL && (v == self.conf.sym || v == self.conf.exp.syms.impasse) {
+                if v != NIL && v == self.conf.sym {
                     return UNCERTAIN_IMPASSE;
                 }
                 if v == self.pre.none {
@@ -1392,7 +1382,7 @@ impl Kernel {
                     CONSTRAINT_FAILURE_IMPASSE => "constraint".into(),
                     CONFLICT_IMPASSE => "conflict".into(),
                     TIE_IMPASSE => "tie".into(),
-                    UNCERTAIN_IMPASSE => if self.conf.exp.open { "failed-expectation" } else { "uncertain" }.into(),
+                    UNCERTAIN_IMPASSE => "uncertain".into(),
                     NO_CHANGE_IMPASSE => "none".into(),
                     _ => {
                         let v = if c == NIL { NIL } else { self.pval(c) };
@@ -1487,9 +1477,6 @@ impl Kernel {
             self.create_new_context(attribute_of_impasse, impasse_type, attribute_of_impasse == op);
             let lg = self.idd(goal).lower_goal;
             self.update_impasse_items(lg, candidates);
-            if impasse_type == UNCERTAIN_IMPASSE && self.conf.exp.open {
-                self.expect_describe(lg, s);
-            }
             self.on_new_impasse(goal, impasse_type, attribute_of_impasse);
         } else {
             self.on_wait_snc(goal);
@@ -1505,7 +1492,7 @@ impl Kernel {
 
     /// `decide_context_slots`.
     pub fn decide_context_slots(&mut self) {
-        if self.conf_impasses() {
+        if self.conf.impasse {
             self.conf_reopen();
         }
         let mut goal = if self.highest_goal_whose_context_changed != NIL {

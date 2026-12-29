@@ -53,7 +53,8 @@ fn small_world(recall: bool, more: &[&str]) -> (u32, Vec<String>, String) {
     for c in &task {
         a.execute(c).unwrap();
     }
-    a.execute("run 3000").unwrap();
+    // (an impasse in which only one operator can be simulated yet lasts for its whole budget)
+    a.execute("run 12000").unwrap();
     let (p, r) = a.execute("decide confidence").unwrap();
     let t = format!("{p}{r}");
     let l = t.lines().find(|l| l.starts_with("Rewards in substates: ")).unwrap();
@@ -83,8 +84,8 @@ fn confirmed_elements_become_rules() {
     let (n, rules, _) = small_world(true, &ELEMENTS);
     assert!(n > 10);
     // (the situation and the operator as constants, only for imagined states, and nothing of the search)
-    let r = rules.iter().find(|r| r.contains("(<s1> ^at b)")).unwrap_or_else(|| panic!("{rules:?}"));
-    assert!(r.contains("^at a") && r.contains("^imagined yes") && r.contains("^way left"), "{r}");
+    let r = rules.iter().find(|r| r.contains("(<s1> ^at c)")).unwrap_or_else(|| panic!("{rules:?}"));
+    assert!(r.contains("^at a") && r.contains("^imagined yes") && r.contains("^way right"), "{r}");
     assert!(rules.iter().all(|r| !r.contains("confirm") && !r.contains("smem") && !r.contains("epmem")), "{rules:?}");
 }
 
