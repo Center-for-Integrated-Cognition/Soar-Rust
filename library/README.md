@@ -34,7 +34,7 @@ to load it alone:
 ## What a task looks like
 
 - The state has a `^name` and the situation in objects and relations on `^world`, or in constants on the state. Operators are proposed (what is legal) in every state of that name.
-- The goal is on `^desired`. `^reward`, and `^done yes` at the end, are worked out from the state.
+- The goal is on `^desireds` (World-Conventions). `^reward`, and `^done yes` at the end, are worked out from the state.
 - What the task keeps for itself goes under `^stats`: no library looks there.
 - Its operators apply only where a world rule says so. Without rules for imagined states (`^imagined yes`), the learned model predicts.
 - One RL rule for each operator tests the whole situation and the goal.
