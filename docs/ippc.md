@@ -4,6 +4,12 @@
 domains would be a win, and for lesions of each mechanism. The code is in `tools/ippc/`; the mechanisms
 are in [confidence.md](confidence.md) and the claims in [confidence-claims.md](confidence-claims.md).
 
+**Since 2026-12-29** the kernel no longer keeps one-step records ([confidence.md](confidence.md), "What was taken out"). Over the 18 problems the
+unified agent then scores 0.33 (0.53 before; `tools/ippc/results/no-hidden-memory-2026-12-29.jsonl`), with 1.1 times the decisions. That is a little above UCT 10 (0.28) and
+below UCT 100 (0.49). By domain, before and after: navigation 0.60 and 0.23, crossing traffic 0.46 and 0.34, skill teaching 0.84 and 0.71,
+elevators 0.39 and 0.13, system administration 0.44 and 0.39, game of life 0.49 and 0.49, tireworld 0.56 and 0.43, academic advising 0.46 and -0.01, wildfire
+0.58 and 0.17. What follows is about the kernel before.
+
 ## The benchmark
 
 The International Probabilistic Planning Competitions of 2011 and 2014 (discrete track) gave one

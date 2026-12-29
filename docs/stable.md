@@ -49,7 +49,7 @@ The 9.6.6 here was built from the source at e6d0e9068, the last commit of the da
 | SVS | 126 of 131; the others are ties broken by memory address, and give what release 0.0.6 gave |
 | Commands, `explain`, XML trace | 834/836 (the size of the SQLite memory twice); 120 of 134 the same, 3 known differences, and 11 where 9.6.6 crashes; 3,194/3,194 |
 | Task families (kernel before "What was taken out") | learning off 128/128, chunking 126/126 the same; kernel time 0.80 and 0.87 times 9.6.6's, peak memory 0.90 and 0.95 times (other work ran at the same time) |
-| Planning benchmark, 18 problems, 3 seeds | being rerun; 0.53 before "What was taken out" |
+| Planning benchmark, 18 problems, 3 seeds | 0.33, and 0.53 before "What was taken out" (-0.20, standard error 0.04 over the problems); lowest domain -0.01 (0.39 before) |
 | 40 tasks, 60 s a run | goals 89.3% with a right model (4 seeds; 93.5% before), 76.7% with a learned one (2 seeds; 89.2% before) |
 
 Not rerun: the agents in the 9.6.6 release folder (the zip was not at hand), THOR-Soar and knight swapping.
