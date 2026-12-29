@@ -11,3 +11,6 @@ Not part of the stable version, and nothing here is used by the libraries. Resul
 4. `learn.py OUT SEEDS TRIES TASKS`: general rules learned from general to specific, outside Soar, after each try (docs/confidence.md, "General rules
    learned"; `../results/general-learned-2026-12-29.txt`). `A>B` for a task: first A, then B with all that was learned. Environment as for gen.py, and
    SEED0 (first seed), NA (tries at A), KEEP (keep the RL rules of each try). HS 0 is the agent without general rules.
+5. `real.py OUT`: whether the situations met in the world are enough to find the relations.
+6. `attend_puzzles.py OUT SEEDS TRIES TASKS`: RL alone in puzzles, also with `library/progress.soar` (docs/confidence.md, "A reward for parts of the goal"). The agents `attend` and `both` need the kernel and library of commit 65f885b.
+7. `color.soar`: a small task for the same (needs 65f885b): put the block on the place of its own color.

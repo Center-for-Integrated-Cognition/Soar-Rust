@@ -1,0 +1,52 @@
+attend_puzzles.py, 20 tries, MODES=D, RL alone, at most 200 actions a try. Actions (standard error) and goals.
+
+Reward only at the goal, seeds 1-4
+sorting      general  first fifth 154.6 (26.9)  31% | last fifth 173.2 (14.8)  31%
+sorting      exact    first fifth 154.4 (26.3)  44% | last fifth  42.1 (12.5) 100%
+five-puzzle  general  first fifth 183.8 (11.7)  12% | last fifth 152.1 (27.7)  25%
+five-puzzle  exact    first fifth 183.8 (11.7)  12% | last fifth  43.2 (20.0) 100%
+ attend, by margin (impasses a run)
+sorting      0.1      first fifth 154.6 (26.9)  31% | last fifth 173.2 (14.8)  31% |   0
+sorting      0.03     first fifth 168.8 (18.9)  19% | last fifth 180.9 (16.1)  25% |  22
+sorting      0.01     first fifth 168.8 (18.9)  19% | last fifth 180.9 (16.1)  25% |  24
+sorting      0.001    first fifth 147.6 (37.9)  31% | last fifth 107.1 (37.1)  62% |  74
+five-puzzle  0.1-0.01 first fifth 183.8 (11.7)  12% | last fifth 152.1 (27.7)  25% |   0
+five-puzzle  0.001    first fifth 183.8 (11.7)  12% | last fifth 129.2 (16.4)  38% | 127
+
+Reward only at the goal, seeds 5-12
+sorting      general  first fifth 150.0 (11.9)  38% | last fifth 169.4 (10.5)  25%
+sorting      exact    first fifth 133.0 (16.6)  50% | last fifth  39.5 ( 4.7) 100%
+sorting      attend   first fifth 167.0 ( 6.0)  25% | last fifth 174.6 (24.6)  16% |  80 (margin 0.001)
+sorting      both     first fifth 154.2 (13.0)  34% | last fifth 105.5 (14.2)  75% |   0 (margin 0.001)
+five-puzzle  general  first fifth 165.4 (14.3)  28% | last fifth 153.5 (14.0)  31%
+five-puzzle  exact    first fifth 148.8 (17.8)  44% | last fifth  47.6 (11.1)  91%
+five-puzzle  attend   first fifth 178.3 ( 6.8)  19% | last fifth 172.8 (14.1)  16% | 116 (margin 0.001)
+five-puzzle  both     first fifth 178.8 ( 6.7)  16% | last fifth 108.2 (19.4)  56% |  21 (margin 0.001)
+
+A first form of the reward for parts (+1 reached, -1 lost, which pays for going round in circles), seeds 1-6
+sorting      general  first fifth 156.3 (20.0)  29% | last fifth 168.5 (13.3)  33%
+sorting      exact    first fifth  76.0 (10.2)  88% | last fifth  23.7 ( 4.0) 100%
+sorting      attend   first fifth  55.3 (17.9)  92% | last fifth  25.2 ( 8.7) 100% |  72
+sorting      both     first fifth  36.6 (11.1)  96% | last fifth   5.7 ( 0.7) 100% |  57
+five-puzzle  general  first fifth 161.1 (18.7)  25% | last fifth 149.5 (20.5)  29%
+five-puzzle  exact    first fifth 144.8 (22.2)  29% | last fifth 110.8 (25.7)  46%
+five-puzzle  attend   first fifth 175.2 (16.9)  12% | last fifth 126.0 (16.8)  38% | 134
+five-puzzle  both     first fifth 149.4 (18.7)  33% | last fifth 126.1 (16.8)  38% | 147
+
+PART=1 (the change of a potential), margin 0.1, seeds 7-14
+sorting      general  first fifth 158.5 (11.9)  34% | last fifth 169.4 ( 8.2)  25%
+sorting      exact    first fifth  90.2 (11.7)  81% | last fifth  15.8 ( 1.2) 100%
+sorting      attend   first fifth  29.6 ( 5.2) 100% | last fifth   5.3 ( 0.4) 100% |  71
+sorting      both     first fifth  18.1 ( 3.0) 100% | last fifth   5.7 ( 0.7) 100% |  55
+sorting      attend without relations: 65.6 (13.2)  88% | 36.4 (13.8)  97% |  64
+five-puzzle  general  first fifth 176.0 ( 7.5)  22% | last fifth 164.8 (12.9)  25%
+five-puzzle  exact    first fifth 139.5 (13.7)  41% | last fifth  62.4 (20.8)  84%
+five-puzzle  attend   first fifth 179.4 (11.3)  12% | last fifth 147.5 (21.2)  28% | 136
+five-puzzle  both     first fifth 163.2 (14.7)  22% | last fifth 135.1 (17.9)  38% | 159
+PROPS=2: not one try finished in 60 s in most runs
+
+PART=1, seeds 21-28
+sorting      general  first fifth 161.7 (10.0)  31% | last fifth 175.3 ( 8.6)  25%
+sorting      exact    first fifth  94.5 ( 9.7)  84% | last fifth  16.9 ( 3.3) 100%
+sorting      attend   first fifth  22.9 ( 5.8) 100% | last fifth   6.1 ( 0.8) 100% |  59
+sorting      both     first fifth  13.0 ( 2.4) 100% | last fifth   4.5 ( 0.3) 100% |  36

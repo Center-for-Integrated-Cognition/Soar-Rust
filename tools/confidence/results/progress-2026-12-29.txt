@@ -1,0 +1,113 @@
+attend_puzzles.py, 20 tries, RL alone, at most 200 actions. R: the same start each try, D: another one. Rows that average over fewer than 20 tries hold only the runs that finished.
+
+exact, general with progress.soar (kernel before the init-soar fix, which these two do not use; attend and both rows are superseded below), seeds 1-4, 40 s
+king-stacking-             R exact    tries  20.0 | first fifth: actions   18.9 (11.4)  44% | last fifth:   16.3 (12.2)  88% | impasses     0
+king-stacking-             R general  tries  20.0 | first fifth: actions   41.9 (23.4)   6% | last fifth:   67.1 (22.9)  19% | impasses     0
+fox-goose-bean             R exact    tries  20.0 | first fifth: actions    8.8 ( 5.2)   0% | last fifth:    5.3 ( 1.4)  69% | impasses     0
+fox-goose-bean             R general  tries  20.0 | first fifth: actions    3.4 ( 1.4)   0% | last fifth:    3.9 ( 1.3)   0% | impasses     0
+frogs-and-toad             R exact    tries  20.0 | first fifth: actions    5.2 ( 0.4)  25% | last fifth:    7.6 ( 0.2)  88% | impasses     0
+frogs-and-toad             R general  tries  20.0 | first fifth: actions    3.9 ( 0.7)  19% | last fifth:    4.1 ( 0.4)  12% | impasses     0
+8-men-on-a-raf             R exact    tries  20.0 | first fifth: actions    3.2 ( 0.3)   0% | last fifth:    8.4 ( 0.3)   0% | impasses     0
+8-men-on-a-raf             R general  tries  20.0 | first fifth: actions    2.8 ( 0.1)   0% | last fifth:    3.9 ( 0.5)   0% | impasses     0
+n-kings                    R exact    tries  20.0 | first fifth: actions    2.9 ( 0.3)  38% | last fifth:    3.6 ( 0.2)  69% | impasses     0
+n-kings                    R general  tries  20.0 | first fifth: actions    2.7 ( 0.1)  12% | last fifth:    2.9 ( 0.3)  25% | impasses     0
+n-queens                   R exact    tries  20.0 | first fifth: actions    2.5 ( 0.2)   0% | last fifth:    3.9 ( 0.1)  88% | impasses     0
+n-queens                   R general  tries  20.0 | first fifth: actions    2.6 ( 0.2)  12% | last fifth:    2.2 ( 0.1)   0% | impasses     0
+n-rooks                    R exact    tries  20.0 | first fifth: actions    3.2 ( 0.2)  25% | last fifth:    3.9 ( 0.1)  94% | impasses     0
+n-rooks                    R general  tries  20.0 | first fifth: actions    2.8 ( 0.2)   0% | last fifth:    2.9 ( 0.1)  19% | impasses     0
+n-knights                  R exact    tries  20.0 | first fifth: actions    4.2 ( 0.3)   0% | last fifth:    6.0 ( 0.6)  31% | impasses     0
+n-knights                  R general  tries  20.0 | first fifth: actions    3.0 ( 0.3)   0% | last fifth:    3.7 ( 0.2)   0% | impasses     0
+four-map-color             R exact    tries  20.0 | first fifth: actions    1.9 ( 0.4)  38% | last fifth:    2.7 ( 0.2)  81% | impasses     0
+four-map-color             R general  tries  20.0 | first fifth: actions    1.5 ( 0.4)  19% | last fifth:    1.4 ( 0.2)  12% | impasses     0
+jealous-husban             R exact    tries  20.0 | first fifth: actions    2.2 ( 0.7)   0% | last fifth:    3.9 ( 1.1)   0% | impasses     0
+jealous-husban             R general  tries  20.0 | first fifth: actions    1.9 ( 0.4)   0% | last fifth:    2.8 ( 0.5)   0% | impasses     0
+sujiko                     R exact    tries  20.0 | first fifth: actions    1.2 ( 0.1)   0% | last fifth:    3.4 ( 0.2)  50% | impasses     0
+sujiko                     R general  tries  20.0 | first fifth: actions    1.3 ( 0.1)   0% | last fifth:    1.4 ( 0.1)   0% | impasses     0
+suko                       R exact    tries  20.0 | first fifth: actions    1.2 ( 0.1)   0% | last fifth:    3.2 ( 0.2)  38% | impasses     0
+suko                       R general  tries  20.0 | first fifth: actions    1.3 ( 0.1)   0% | last fifth:    1.4 ( 0.1)   0% | impasses     0
+eight-puzzle               R exact    tries  20.0 | first fifth: actions    9.4 ( 1.7) 100% | last fifth:   15.4 (12.3)  94% | impasses     0
+eight-puzzle               R general  tries  20.0 | first fifth: actions  163.8 (12.1)  19% | last fifth:  163.4 (12.2)  19% | impasses     0
+
+attend, both with progress.soar after the fix, seeds 1-4, 20 s
+n-queens                   R attend   tries  10.5 | first fifth: actions    2.4 ( 0.2)   6% | last fifth: cut | impasses    -1
+n-queens                   R both     tries  10.8 | first fifth: actions    2.3 ( 0.2)   0% | last fifth: cut | impasses    -1
+n-rooks                    R attend   tries  20.0 | first fifth: actions    2.7 ( 0.1)   6% | last fifth:    2.2 ( 0.1)   0% | impasses    17
+n-rooks                    R both     tries  20.0 | first fifth: actions    3.3 ( 0.4)  50% | last fifth:    3.7 ( 0.1)  75% | impasses     9
+n-kings                    R attend   tries   9.5 | first fifth: actions    3.1 ( 0.3)  44% | last fifth:    3.5 ( 0.0)  75% | impasses     0
+n-kings                    R both     tries   6.2 | first fifth: actions    3.0 ( 0.2)  31% | last fifth: cut | impasses    -1
+fox-goose-bean             R attend   tries  20.0 | first fifth: actions    2.9 ( 1.1)   0% | last fifth:    2.6 ( 0.3)   0% | impasses    20
+fox-goose-bean             R both     tries  20.0 | first fifth: actions    8.4 ( 4.5)   0% | last fifth:   19.5 (10.6)   0% | impasses    47
+frogs-and-toad             R attend   tries  20.0 | first fifth: actions    4.2 ( 0.5)  12% | last fifth:    4.4 ( 0.4)   0% | impasses    20
+frogs-and-toad             R both     tries  20.0 | first fifth: actions    4.6 ( 0.2)   6% | last fifth:    5.0 ( 0.0)   0% | impasses    20
+four-map-color             R attend   tries  20.0 | first fifth: actions    1.6 ( 0.3)  25% | last fifth:    1.3 ( 0.2)   0% | impasses    10
+four-map-color             R both     tries  20.0 | first fifth: actions    1.6 ( 0.4)  25% | last fifth:    2.2 ( 0.4)  56% | impasses    10
+
+The same at 30 s; then D, seeds 31-38, 60 s
+king-stacking-             R attend   tries  20.0 | first fifth: actions   46.6 (14.5)  44% | last fifth:  101.5 (56.9)   0% | impasses   133
+king-stacking-             R both     tries  17.5 | first fifth: actions   77.5 (42.6)  19% | last fifth:  104.0 (49.1)  25% | impasses   113
+8-men-on-a-raf             R attend   tries  20.0 | first fifth: actions    3.6 ( 0.7)   0% | last fifth:    4.7 ( 1.5)   0% | impasses    24
+8-men-on-a-raf             R both     tries  20.0 | first fifth: actions    3.1 ( 0.4)   0% | last fifth:    4.9 ( 1.4)   0% | impasses    22
+n-knights                  R attend   tries  17.5 | first fifth: actions    3.1 ( 0.2)   0% | last fifth: cut | impasses    -1
+n-knights                  R both     tries  15.2 | first fifth: actions    3.8 ( 0.6)   0% | last fifth: cut | impasses    -1
+jealous-husban             R attend   tries   5.2 | first fifth: actions    2.2 ( 0.7)   0% | last fifth: cut | impasses    -1
+jealous-husban             R both     tries  11.5 | first fifth: actions    2.4 ( 0.8)   0% | last fifth:    1.0 ( 0.0)   0% | impasses    -1
+sujiko                     R attend   tries  18.8 | first fifth: actions    1.2 ( 0.2)   0% | last fifth:    1.9 ( 0.2)   0% | impasses     8
+sujiko                     R both     tries  18.5 | first fifth: actions    1.5 ( 0.2)   0% | last fifth:    3.6 ( 0.3)  75% | impasses     7
+suko                       R attend   tries  14.5 | first fifth: actions    1.2 ( 0.2)   0% | last fifth: cut | impasses    -1
+suko                       R both     tries  11.8 | first fifth: actions    1.4 ( 0.2)   0% | last fifth:    3.5 ( 0.0)  75% | impasses     1
+sorting                    D exact    tries  20.0 | first fifth: actions   93.4 (12.6)  75% | last fifth:   16.0 ( 2.9) 100% | impasses     0
+sorting                    D general  tries  20.0 | first fifth: actions  183.5 ( 6.6)  16% | last fifth:  167.2 (12.9)  25% | impasses     0
+sorting                    D attend   tries  20.0 | first fifth: actions   49.1 (15.5)  91% | last fifth:   26.6 (18.8)  91% | impasses    73
+sorting                    D both     tries  20.0 | first fifth: actions   27.1 ( 5.5) 100% | last fifth:    4.8 ( 0.4) 100% | impasses    65
+4-corner-knigh             D exact    tries  20.0 | first fifth: actions   59.7 ( 7.8)  94% | last fifth:   18.6 ( 2.4) 100% | impasses     0
+4-corner-knigh             D general  tries  20.0 | first fifth: actions  133.3 (13.2)  53% | last fifth:  132.4 (14.0)  62% | impasses     0
+4-corner-knigh             D attend   tries  20.0 | first fifth: actions  140.4 (10.9)  41% | last fifth:  123.8 (16.8)  44% | impasses   118
+4-corner-knigh             D both     tries  20.0 | first fifth: actions  135.8 (17.3)  38% | last fifth:  132.2 (18.5)  34% | impasses   144
+five-puzzle                D exact    tries  20.0 | first fifth: actions  112.2 (13.3)  50% | last fifth:   91.7 (15.8)  62% | impasses     0
+five-puzzle                D general  tries  20.0 | first fifth: actions  162.3 (11.9)  22% | last fifth:  143.1 (11.0)  38% | impasses     0
+five-puzzle                D attend   tries  20.0 | first fifth: actions  144.1 (14.4)  31% | last fifth:  129.8 (14.7)  38% | impasses   136
+five-puzzle                D both     tries  20.0 | first fifth: actions  150.3 (14.0)  28% | last fifth:  127.4 (12.9)  38% | impasses   159
+
+sujiko and suko, new seeds 11-18, 100 s; first with progress.soar, then without
+sujiko                     R exact    tries  20.0 | first fifth: actions    2.0 ( 0.2)   6% | last fifth:    3.6 ( 0.1)  72% | impasses     0
+sujiko                     R both     tries  20.0 | first fifth: actions    1.9 ( 0.2)   3% | last fifth:    3.1 ( 0.1)  34% | impasses    15
+suko                       R exact    tries  20.0 | first fifth: actions    1.9 ( 0.2)   0% | last fifth:    3.3 ( 0.2)  50% | impasses     0
+suko                       R both     tries  20.0 | first fifth: actions    1.7 ( 0.2)   0% | last fifth:    2.7 ( 0.1)   6% | impasses    18
+sujiko                     R exact    tries  20.0 | first fifth: actions    1.6 ( 0.1)   0% | last fifth:    1.9 ( 0.2)   6% | impasses     0
+sujiko                     R both     tries  20.0 | first fifth: actions    1.9 ( 0.2)   3% | last fifth:    2.8 ( 0.2)  22% | impasses    16
+suko                       R exact    tries  20.0 | first fifth: actions    1.5 ( 0.1)   0% | last fifth:    1.9 ( 0.2)   9% | impasses     0
+suko                       R both     tries  20.0 | first fifth: actions    1.5 ( 0.1)   0% | last fifth:    2.6 ( 0.2)   0% | impasses    15
+
+exact with (PART=1) and without (PART=) progress.soar, seeds 41-48
+PART=1
+king-stacking-             R exact    tries  20.0 | first fifth: actions   29.2 (13.1)  62% | last fifth:    4.2 ( 0.4)  84% | impasses     0
+fox-goose-bean             R exact    tries  20.0 | first fifth: actions   12.4 ( 4.8)   6% | last fifth:    4.9 ( 1.2)  56% | impasses     0
+frogs-and-toad             R exact    tries  20.0 | first fifth: actions    5.8 ( 0.6)  41% | last fifth:    7.3 ( 0.3)  78% | impasses     0
+8-men-on-a-raf             R exact    tries  20.0 | first fifth: actions    4.2 ( 0.6)   0% | last fifth:    7.1 ( 0.3)   0% | impasses     0
+n-kings                    R exact    tries  20.0 | first fifth: actions    3.7 ( 0.1)  75% | last fifth:    3.8 ( 0.1)  88% | impasses     0
+n-queens                   R exact    tries  20.0 | first fifth: actions    2.7 ( 0.2)   9% | last fifth:    3.5 ( 0.1)  62% | impasses     0
+n-rooks                    R exact    tries  20.0 | first fifth: actions    2.9 ( 0.1)  22% | last fifth:    3.8 ( 0.1)  88% | impasses     0
+n-knights                  R exact    tries  20.0 | first fifth: actions    5.2 ( 0.3)   6% | last fifth:    5.9 ( 0.5)  34% | impasses     0
+four-map-color             R exact    tries  20.0 | first fifth: actions    1.8 ( 0.2)  25% | last fifth:    2.8 ( 0.1)  84% | impasses     0
+jealous-husban             R exact    tries  20.0 | first fifth: actions    4.6 ( 2.5)   0% | last fifth:    2.7 ( 0.8)   0% | impasses     0
+sujiko                     R exact    tries  20.0 | first fifth: actions    2.2 ( 0.3)   9% | last fifth:    3.4 ( 0.3)  72% | impasses     0
+suko                       R exact    tries  20.0 | first fifth: actions    2.1 ( 0.2)   0% | last fifth:    3.0 ( 0.2)  25% | impasses     0
+sorting                    D exact    tries  20.0 | first fifth: actions  103.8 ( 5.5)  75% | last fifth:   18.5 ( 3.9) 100% | impasses     0
+4-corner-knigh             D exact    tries  20.0 | first fifth: actions   49.1 ( 9.0)  91% | last fifth:   20.1 ( 3.2) 100% | impasses     0
+five-puzzle                D exact    tries  20.0 | first fifth: actions   97.1 (15.3)  59% | last fifth:   39.9 ( 7.9)  97% | impasses     0
+PART=
+king-stacking-             R exact    tries  20.0 | first fifth: actions   51.3 (18.5)  25% | last fifth:   10.4 ( 6.0)  84% | impasses     0
+fox-goose-bean             R exact    tries  20.0 | first fifth: actions    4.6 ( 0.7)   0% | last fifth:   10.8 ( 2.4)  81% | impasses     0
+frogs-and-toad             R exact    tries  20.0 | first fifth: actions    5.2 ( 0.5)  28% | last fifth:    7.3 ( 0.3)  78% | impasses     0
+8-men-on-a-raf             R exact    tries  20.0 | first fifth: actions    3.4 ( 0.2)   0% | last fifth:    5.4 ( 0.4)   0% | impasses     0
+n-kings                    R exact    tries  20.0 | first fifth: actions    3.6 ( 0.2)  72% | last fifth:    3.8 ( 0.1)  88% | impasses     0
+n-queens                   R exact    tries  20.0 | first fifth: actions    2.8 ( 0.2)  16% | last fifth:    3.0 ( 0.3)  41% | impasses     0
+n-rooks                    R exact    tries  20.0 | first fifth: actions    2.9 ( 0.2)  25% | last fifth:    3.9 ( 0.1)  94% | impasses     0
+n-knights                  R exact    tries  20.0 | first fifth: actions    4.3 ( 0.3)   3% | last fifth:    4.1 ( 0.6)  12% | impasses     0
+four-map-color             R exact    tries  20.0 | first fifth: actions    1.6 ( 0.2)  12% | last fifth:    2.8 ( 0.1)  88% | impasses     0
+jealous-husban             R exact    tries  20.0 | first fifth: actions    2.6 ( 0.3)   0% | last fifth:    4.5 ( 0.5)   0% | impasses     0
+sujiko                     R exact    tries  20.0 | first fifth: actions    1.5 ( 0.1)   0% | last fifth:    2.2 ( 0.4)  19% | impasses     0
+suko                       R exact    tries  20.0 | first fifth: actions    1.5 ( 0.1)   0% | last fifth:    1.9 ( 0.2)   6% | impasses     0
+sorting                    D exact    tries  20.0 | first fifth: actions  175.4 (16.2)  22% | last fifth:   36.6 ( 4.1) 100% | impasses     0
+4-corner-knigh             D exact    tries  20.0 | first fifth: actions   97.0 (11.7)  69% | last fifth:   22.3 ( 3.3) 100% | impasses     0
+five-puzzle                D exact    tries  20.0 | first fifth: actions  134.6 (17.0)  44% | last fifth:   56.7 (22.4)  84% | impasses     0

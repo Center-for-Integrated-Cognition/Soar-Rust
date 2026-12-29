@@ -13,6 +13,7 @@ for them otherwise. The design, results and limits are in [docs/confidence.md](.
 | [explore.soar](explore.soar) | `^impasse uncertain`, when no simulation came to a reward | prefers the operator that leads to what the model cannot predict | load it after `models.soar` |
 | [search.soar](search.soar) | an operator tie; not in `all.soar` | gives a tie to the selection space of soar-library for 1,000 decisions, and then to the lookahead | soar-library (with a small change), a right model, RL rules that test `^by lookahead` (`tools/confidence/select.py`) |
 | [elements.soar](elements.soar) | the same, before `recall.soar`; not in `all.soar` | as models, with one element for each exact situation | as `recall.soar`; load it after that, without `models.soar` |
+| [progress.soar](progress.soar) | nothing; not in `all.soar` | a reward for each part of the goal reached, taken back when it is lost (the change of a potential) | `^desireds.achieved` on the state; a goal with several parts; RL without lookahead |
 
 ## Loading
 

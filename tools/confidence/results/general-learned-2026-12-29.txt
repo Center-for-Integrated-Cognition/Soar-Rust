@@ -38,3 +38,87 @@ Rule learned before the eight puzzle: seeds 1 2 3 5 'same colour as the place', 
 five-puzzle>eight-puzzle           D learned 0.5 tries  2.6 goals  44% actions   98.6 dec/try   42641 | try 1:  135.5   64947 goals  50%
 five-puzzle>eight-puzzle           D learned 0   tries  2.8 goals  25% actions  130.1 dec/try   60532 | try 1:  152.2   74910 goals  25%
 Rule learned: seeds 7 9 12 (won the first try: 7 at the last move but one, 9, 12); none: 5 6 8 10 11 (won: 10). Without general rules the first try is won in seed 10 of 9-12
+
+5. Several kinds of puzzles one after another, 5 tries at each, then 2 at the eight puzzle, another start each try, LIMIT 300, seeds 13-20 (evidence together; RL rules of earlier puzzles are not read again)
+sorting>4-corner-knights>eight-puzzle D learned 0.5 tries  1.9 goals  44% actions  148.7 dec/try   61748 | try 1:  189.8   86436 goals  12%
+sorting>4-corner-knights>eight-puzzle D learned 0   tries  1.1 goals   6% actions  179.2 dec/try   82844 | try 1:  200.0   93065 goals   0%
+sorting>tower-of-hanoi-4>4-corner-knights>five-puzzle>eight-puzzle D learned 0.5 tries  2.0 goals  88% actions   82.9 dec/try   31491 | try 1:  112.4   47473 goals  75%
+five-puzzle>eight-puzzle           D learned 0.5 tries  1.6 goals  50% actions  116.6 dec/try   51442 | try 1:  147.5   69903 goals  38%
+sorting>tower-of-hanoi-4>4-corner-knights>five-puzzle>eight-puzzle D learned 0   tries  1.0 goals   0% actions  200.0 dec/try   97592 | try 1:  200.0   97592 goals   0%
+
+Per run: (actions, won, decisions) of the tries at the eight puzzle; the general rules before it
+five-puzzle_ei 0.5.13 [(26, 1, 5432), (24, 1, 6646)] last at puzzle [0, 4, 68] eq.1.2.color: 0.309; not eq.1.2.color: -0.08
+five-puzzle_ei 0.5.14 [(200, 0, 100402)] last at puzzle [0, 4, 153] all: 0.0
+five-puzzle_ei 0.5.15 [(95, 1, 41704), (174, 1, 75726)] last at puzzle [0, 4, 73] eq.1.2.color: 0.21; not eq.1.2.color: -0.069
+five-puzzle_ei 0.5.16 [(200, 0, 95392)] last at puzzle [0, 4, 244] all: 0.0
+five-puzzle_ei 0.5.17 [(200, 0, 95779), (85, 1, 23712)] last at puzzle [0, 4, 154] eq.1.on.color: -0.172; not eq.1.on.color: 0.053
+five-puzzle_ei 0.5.18 [(200, 0, 100402), (11, 1, 521)] last at puzzle [0, 4, 191] eq.1.2.color: 0.25; not eq.1.2.color & eq.1.on.color: -0.21; not eq.1.2.color & not eq.1.on.color: -0.011
+five-puzzle_ei 0.5.19 [(200, 0, 98588)] last at puzzle [0, 4, 155] all: 0.0
+five-puzzle_ei 0.5.20 [(59, 1, 21523), (42, 1, 2922)] last at puzzle [0, 4, 123] eq.1.2.color: 0.186; not eq.1.2.color: -0.047
+sorting_4-corn 0.13 [(200, 0, 95391)] last at puzzle  
+sorting_4-corn 0.14 [(200, 0, 96908)] last at puzzle  
+sorting_4-corn 0.15 [(200, 0, 99425)] last at puzzle  
+sorting_4-corn 0.16 [(200, 0, 94272)] last at puzzle  
+sorting_4-corn 0.17 [(200, 0, 85115)] last at puzzle  
+sorting_4-corn 0.18 [(200, 0, 91506), (13, 1, 1081)] last at puzzle  
+sorting_4-corn 0.19 [(200, 0, 95918)] last at puzzle  
+sorting_4-corn 0.20 [(200, 0, 85983)] last at puzzle  
+sorting_4-corn 0.5.13 [(200, 0, 99914), (28, 1, 5376)] last at puzzle [1, 4, 1509] eq.1.2.color & val.on.row.2: 0.386; eq.1.2.color & not val.on.row.2: 0.11; not eq.1.2.color & val.on.row.2: -0.349; not eq.1.2.color & not val.on.row.2: -0.056
+sorting_4-corn 0.5.14 [(200, 0, 83979), (20, 1, 2511)] last at puzzle [1, 4, 1360] eq.1.2.color & val.on.row.2: 0.38; eq.1.2.color & not val.on.row.2: 0.14; not eq.1.2.color & eq.1.on.color & val.2.row.2: -0.252; not eq.1.2.color & eq.1.on.color & not v
+sorting_4-corn 0.5.15 [(200, 0, 93376), (200, 0, 58292)] last at puzzle [1, 4, 1446] eq.1.2.color: 0.11; not eq.1.2.color & val.on.row.2: -0.25; not eq.1.2.color & not val.on.row.2 & eq.1.on.color: -0.064; not eq.1.2.color & not val.on.row.2 & not eq.1.on
+sorting_4-corn 0.5.16 [(200, 0, 89043), (88, 1, 23343)] last at puzzle [1, 4, 1203] eq.1.2.color & val.on.row.2: 0.33; eq.1.2.color & not val.on.row.2 & val.2.column.1: -0.091; eq.1.2.color & not val.on.row.2 & not val.2.column.1: 0.139; not eq.1.2.color
+sorting_4-corn 0.5.17 [(200, 0, 99075)] last at puzzle [1, 4, 1428] eq.1.2.color: 0.102; not eq.1.2.color & val.on.column.2: 0.314; not eq.1.2.color & not val.on.column.2: -0.052
+sorting_4-corn 0.5.18 [(118, 1, 48399), (59, 1, 18340)] last at puzzle [1, 4, 1077] eq.1.2.color & val.2.column.1: -0.138; eq.1.2.color & not val.2.column.1 & val.on.row.3: -0.182; eq.1.2.color & not val.2.column.1 & not val.on.row.3: 0.19; not eq.1.2.co
+sorting_4-corn 0.5.19 [(200, 0, 91547), (151, 1, 54683)] last at puzzle [1, 4, 954] eq.1.2.color: 0.233; not eq.1.2.color & val.on.row.2: -0.36; not eq.1.2.color & not val.on.row.2 & eq.1.on.color: -0.128; not eq.1.2.color & not val.on.row.2 & not eq.1.o
+sorting_4-corn 0.5.20 [(200, 0, 86158), (166, 1, 72181)] last at puzzle [1, 4, 1294] eq.1.2.color: 0.221; not eq.1.2.color & eq.1.on.color: -0.142; not eq.1.2.color & not eq.1.on.color & val.on.row.2: -0.262; not eq.1.2.color & not eq.1.on.color & not val
+sorting_tower- 0.13 [(200, 0, 97952)] last at puzzle  
+sorting_tower- 0.14 [(200, 0, 98398)] last at puzzle  
+sorting_tower- 0.15 [(200, 0, 97613)] last at puzzle  
+sorting_tower- 0.16 [(200, 0, 100402)] last at puzzle  
+sorting_tower- 0.17 [(200, 0, 97883)] last at puzzle  
+sorting_tower- 0.18 [(200, 0, 100402)] last at puzzle  
+sorting_tower- 0.19 [(200, 0, 92210)] last at puzzle  
+sorting_tower- 0.20 [(200, 0, 95880)] last at puzzle  
+sorting_tower- 0.5.13 [(60, 1, 17914), (138, 1, 54816)] last at puzzle [3, 4, 1631] eq.1.2.color: 0.114; not eq.1.2.color: -0.048
+sorting_tower- 0.5.14 [(51, 1, 20789), (16, 1, 2226)] last at puzzle [3, 4, 1657] eq.1.2.color & val.on.color.orange: 0.474; eq.1.2.color & not val.on.color.orange: 0.143; not eq.1.2.color & eq.1.on.color & val.2.color.orange: -0.282; not eq.1.2.color 
+sorting_tower- 0.5.15 [(85, 1, 35328), (36, 1, 8156)] last at puzzle [3, 4, 1580] eq.1.2.color: 0.119; not eq.1.2.color & eq.1.on.color & val.2.row.2: -0.213; not eq.1.2.color & eq.1.on.color & not val.2.row.2: -0.047; not eq.1.2.color & not eq.1.on.co
+sorting_tower- 0.5.16 [(87, 1, 36700), (48, 1, 10344)] last at puzzle [3, 4, 1558] eq.1.2.color: 0.132; not eq.1.2.color & eq.1.on.color: -0.088; not eq.1.2.color & not eq.1.on.color: -0.01
+sorting_tower- 0.5.17 [(83, 1, 33239), (55, 1, 11626)] last at puzzle [3, 4, 1650] eq.1.2.color: 0.103; not eq.1.2.color & next.1.2.volume: 0.091; not eq.1.2.color & not next.1.2.volume & val.2.volume.3: -0.225; not eq.1.2.color & not next.1.2.volume & 
+sorting_tower- 0.5.18 [(200, 0, 99563), (11, 1, 926)] last at puzzle [3, 4, 1437] eq.1.2.color: 0.142; not eq.1.2.color & eq.1.on.color: -0.098; not eq.1.2.color & not eq.1.on.color: -0.004
+sorting_tower- 0.5.19 [(200, 0, 87724), (101, 1, 32712)] last at puzzle [3, 4, 1108] eq.1.2.color & eq.2.on.column: -0.066; eq.1.2.color & not eq.2.on.column & val.2.row.2: 0.495; eq.1.2.color & not eq.2.on.column & not val.2.row.2: 0.204; not eq.1.2.colo
+sorting_tower- 0.5.20 [(133, 1, 48530), (22, 1, 3269)] last at puzzle [3, 4, 1633] eq.1.2.color: 0.198; not eq.1.2.color & eq.1.on.color & val.2.row.2: -0.23; not eq.1.2.color & eq.1.on.color & not val.2.row.2: -0.116; not eq.1.2.color & not eq.1.on.col
+
+6. The mix of four puzzles again, one relation per rule and no constants (DEPTH=1 CONST=0)
+sorting>tower-of-hanoi-4>4-corner-knights>five-puzzle>eight-puzzle D learned 0.5 tries  1.9 goals  81% actions   97.7 dec/try   39202 | try 1:  100.9   41669 goals  75%
+sorting_tower- 0.5.13 [(60, 1, 17914), (80, 1, 31266)] last at puzzle [3, 4, 1631] eq.1.2.color: 0.114; not eq.1.2.color: -0.048
+sorting_tower- 0.5.14 [(49, 1, 19134), (20, 1, 3042)] last at puzzle [3, 4, 1627] eq.1.2.color: 0.155; not eq.1.2.color: -0.063
+sorting_tower- 0.5.15 [(97, 1, 29619), (160, 1, 62785)] last at puzzle [3, 4, 1507] eq.1.2.color: 0.134; not eq.1.2.color: -0.05
+sorting_tower- 0.5.16 [(200, 0, 100402)] last at puzzle [3, 4, 1455] eq.1.2.color: 0.126; not eq.1.2.color: -0.041
+sorting_tower- 0.5.17 [(17, 1, 1942), (135, 1, 53994)] last at puzzle [3, 4, 1663] eq.1.2.color: 0.129; not eq.1.2.color: -0.047
+sorting_tower- 0.5.18 [(200, 0, 93199), (11, 1, 1695)] last at puzzle [3, 4, 1418] eq.1.2.color: 0.16; not eq.1.2.color: -0.056
+sorting_tower- 0.5.19 [(163, 1, 65676), (61, 1, 18043)] last at puzzle [3, 4, 1250] eq.1.2.color: 0.199; not eq.1.2.color: -0.074
+sorting_tower- 0.5.20 [(21, 1, 5463), (192, 1, 83852)] last at puzzle [3, 4, 1526] eq.1.2.color: 0.221; not eq.1.2.color: -0.068
+
+7. real.py: all situations, and only those met in the world (t of the color or next-size relation; 6 tries)
+sorting 1 all situations  moves 934 t 3.9
+sorting 1 real situations 27 moves 280 t 5.0
+sorting 2 all situations  moves 1073 t 4.1
+sorting 2 real situations 28 moves 291 t 4.1
+tower-of-hanoi-4 1 all situations  moves 162 t 1.3
+tower-of-hanoi-4 1 real situations 26 moves 78 t 1.3
+tower-of-hanoi-4 2 all situations  moves 166 t 1.1
+tower-of-hanoi-4 2 real situations 34 moves 102 t 2.1
+tower-of-hanoi-5 1 all situations  moves 201 t 1.7
+tower-of-hanoi-5 1 real situations 75 moves 163 t 1.7
+tower-of-hanoi-5 2 all situations  moves 347 t 2.2
+tower-of-hanoi-5 2 real situations 115 moves 253 t 2.3
+five-puzzle 1 all situations  moves 226 t 3.4
+five-puzzle 1 real situations 61 moves 145 t 2.6
+five-puzzle 2 all situations  moves 183 t 0.7
+five-puzzle 2 real situations 49 moves 115 t 1.1
+4-corner-knights 1 all situations  moves 252 t 1.9
+4-corner-knights 1 real situations 18 moves 96 t 2.6
+4-corner-knights 2 all situations  moves 173 t 3.9
+4-corner-knights 2 real situations 14 moves 77 t 3.8
+mix, seed 1 all 1574 color 5.0 next 1.1
+mix, seed 1 real 599 color 5.7 next 1.0

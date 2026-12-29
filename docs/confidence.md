@@ -906,7 +906,43 @@ What came out:
 4. **Not from Hanoi with 4 to 5 blocks** (goals 41% to 19%, 4 seeds, own spread large). The rule found is only part of the one by hand, which
    also says which blocks are in place already.
 
+**Several kinds of puzzles together.** Five tries at each puzzle, with all evidence in one set, then the eight puzzle with another start each try (8 new
+seeds, 13 to 20; the same seeds in each row):
+
+| Before the eight puzzle | general rules | color relation found | first try won |
+|---|---|---|---|
+| sorting, Hanoi with 4 blocks, knights, five puzzle | learned | 8 of 8 | 6 of 8 |
+| the same four | none | | 0 of 8 |
+| only the five puzzle | learned | 5 of 8 | 3 of 8 |
+| sorting, knights | learned | 8 of 8 | 1 of 8 |
+| the same two | none | | 0 of 8 |
+
+With more kinds the relation is found every time, and what holds for one kind only, as a row or a column of the knights' board, is more often left out. After
+sorting and knights alone such conditions stay in the rules, and the agent has no model of sliding yet: the first try is mostly lost, but 6 of 8 runs win the
+second (1 of 8 without general rules).
+
+**What a version inside Soar needs.** Two checks with the script: (1) one relation in a rule is enough, without constants and without a second condition: again
+6 of 8 first tries won after the mix of four puzzles. (2) The situations met in the world are enough to learn from: they hold about a third of the moves,
+and set the relation apart as clearly as all situations with the imagined ones do (color relation in the mix, seed 1: 5.7 against 5.0 standard errors). So the comparison could be made in the
+uncertain impasse, where the candidates are together already, with nothing added to the other decisions.
+
 The properties to choose from were given to the script, and seeds 1 and 2 of these puzzles were used to pick the signal.
+
+### A reward for parts of the goal
+
+`library/progress.soar`, optional, not in `all.soar` (John Laird, 2026-12-29; results/progress-2026-12-29.txt). It rewards each part of the goal that is
+reached and takes that back when the part is lost: the change of a potential, which leaves the best way to act as it is. It reads `^desireds.achieved`, and does
+nothing useful where the goal is one part, as in most of the puzzles (Hanoi, blocks world, mazes, crossings). It works in the top state only, so not in
+lookahead.
+
+RL alone in the 15 puzzles with several parts that were tried, one RL rule for each whole situation, 20 tries, 8 seeds: goals 32% for 21% in the first four
+tries (difference 11, standard error over puzzles 4), and 65% for 58% in the last four (6, 5). Most in sorting, sujiko and suko; the fox, goose and bean are
+worse at the end (56% for 81%).
+
+**From general to specific inside Soar** was tried with it: a failed expectation (`library/attend.soar`) adds RL rules that test one more property. It
+gained in sorting only (new seeds: 49 actions (16) in the first four tries for 93 (13)), and did harm in knights, the five puzzle, sujiko and suko, where one
+property does not decide whether a move is good. John ended the experiment on 2026-12-29, and the impasse and the library go. The numbers are in
+results/attend-puzzles-2026-12-29.txt and progress-2026-12-29.txt; the code is in the history of this branch (65f885b).
 
 ## Limits
 
