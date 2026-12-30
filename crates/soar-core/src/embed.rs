@@ -267,7 +267,8 @@ impl Cli {
     }
 
     /// Before an input phase: the host's run event (`smlEVENT_BEFORE_INPUT_PHASE`). A stop
-    /// the host asks for here (`StopSelf`) stops the run after this input phase.
+    /// the host asks for here (`StopSelf`) stops the run once this decision ends (a counted
+    /// run by decisions: once the next one does).
     pub(crate) fn before_input_phase(&mut self) {
         if let Some(mut h) = self.input_hook.take() {
             h();
@@ -275,7 +276,9 @@ impl Cli {
         }
         if let Some(io) = self.io.clone() {
             let stop = std::mem::take(&mut io.borrow_mut().stop_requested);
-            if stop {
+            if stop && self.counted_run {
+                self.stop_next = true;
+            } else if stop {
                 self.stop_pending = true;
             }
         }

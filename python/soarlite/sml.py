@@ -381,12 +381,15 @@ class Agent(object):
         return self._kernel
 
     def ExecuteCommandLine(self, line, echoResults=False, noFilter=False):
-        # (from another thread while the agent runs, a stop stops it; other commands wait)
-        if self._a.running_elsewhere() and line.strip().split()[:1] in (["stop-soar"], ["stop"], ["ss"]) or \
-                (self._a.running_elsewhere() and line.split()[:2] == ["soar", "stop"]):
-            self._a.stop()
-            self._last_ok = True
-            return ""
+        # (while the agent runs, a stop from one of its handlers or from another thread stops
+        # it; other commands from another thread wait)
+        if self._a.running() or self._kernel._multi:
+            everyone = _stop_line(line)
+            if everyone is not None:
+                self._kernel._interrupt(None if everyone else self)
+                self._last_result = ""
+                self._last_ok = True
+                return ""
         if _is_run_line(line):
             if len(self._kernel._agents) > 1:
                 return self._kernel._run_line(self, line)
@@ -632,6 +635,17 @@ def _is_run_line(line):
     return bool(t) and (t[0] in ("run", "r", "step", "s", "d") or t[0].startswith("run"))
 
 
+def _stop_line(line):
+    """Whether a `soar stop` line stops every agent (True) or, with --self, its own only
+    (False); None for any other line."""
+    t = line.split()
+    if t[:1] in (["stop"], ["ss"], ["stop-soar"]):
+        t[:1] = ["soar", "stop"]
+    if t[:2] != ["soar", "stop"]:
+        return None
+    return {(): True, ("-s",): False, ("--self",): False}.get(tuple(t[2:]))
+
+
 class Kernel(object):
     """The embedded kernel: agents run in the caller's thread."""
 
@@ -864,6 +878,7 @@ class Kernel(object):
                 init_run[i] = ags[i]._a.sched_counter(unit)
         local = [0] * n
         flag_dc = [False] * n
+        self._run_agents, self._run_stops = ags, flag_dc
         self._multi = True
         try:
             self._fire_system(smlEVENT_SYSTEM_START)
@@ -1004,6 +1019,18 @@ class Kernel(object):
             for a in ags:
                 a._generated_output = False
                 a._init_out = a._a.sched_state()[2]
+
+    def _interrupt(self, agent):
+        """`Interrupt(sml_STOP_AFTER_DECISION_CYCLE)` during a run, for one agent or for all
+        (None)."""
+        if self._multi:
+            for i, a in enumerate(self._run_agents):
+                if agent is None or a is agent:
+                    self._run_stops[i] = True
+        else:
+            for a in self._agents if agent is None else [agent]:
+                if a._a.running():
+                    a._a.stop()
 
     def StopAllAgents(self):
         for a in self._agents:

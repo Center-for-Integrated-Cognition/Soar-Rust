@@ -101,11 +101,7 @@ pub fn build_with(src: &str, pre: &[String], db: &DbDir, prods: Option<Vec<Produ
     st.wait_snc = ac.wait_snc;
     st.keep_top_oprefs = ac.keep_top_oprefs;
     st.multi = config::multi_attributes(src);
-    st.sym_ix = sym_ord.iter().enumerate().fold(crate::kernel::fx::FxMap::default(), |mut m, (k, y)| {
-        m.insert(y.clone(), k as u64);
-        m
-    });
-    st.sym_rank = sym_ord;
+    st.set_sym_order(sym_ord);
     let (xc, seed) = config::explore_config(&format!("{}\n{}", pre.join("\n"), src));
     st.explore = xc;
     st.rng = Mt::seed(seed.unwrap_or(0));
