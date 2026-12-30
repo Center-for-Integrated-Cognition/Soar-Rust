@@ -173,6 +173,30 @@ try. The first version of this agent did that by returning the value of a whole 
 tested only what happened to matter on that one path through chance, and so were too general and
 wrong.
 
+## Where the loss since 2026-12-29 comes from
+
+2026-12-30, after eligibility traces came in (all 18 problems: 0.40; 0.53 before the removals). Nine problems that lose most, 3 seeds; standard errors over the
+problems are 0.05 to 0.08 for a difference, so only the first two lines are sure. Raw: `results/diagnosis-2026-12-30.txt`; the test build is main with the `.patch` beside it.
+
+| Kernel | Score | Last third |
+|---|---|---|
+| before the removals | 0.60 | 0.68 |
+| the same, only the one-step records off | 0.28 | 0.35 |
+| main (traces 0.8) | 0.35 | 0.41 |
+| main, recent outcomes count more: step 4 / (3 + n) for 1 / n | 0.40 | 0.47 |
+| the same, 11 / (10 + n) | 0.45 | 0.53 |
+| main, losses passed back whole (no third correction) | 0.35 | 0.41 |
+| losses passed back whole, and 4 / (3 + n) | 0.47 | 0.55 |
+
+1. The whole loss comes from the one-step records.
+2. The added regret is at decisions that the agent thought about (0.30 before, 0.59 without the records), not at new situations or ones it was sure of.
+3. A likely cause is that a value is the average of all outcomes, also those from when the agent did not yet know how to go on. The records worked the values
+   out again from what the next situations are worth now.
+4. The third correction of the traces cuts both ways: without it wildfire gains (0.31 to 0.54, -0.15 to 0.15) and navigation 2 loses (0.73 to 0.23).
+5. Not explained: academic advising (0.46 before, 0 to 0.12 in all others), where the reward is many moves away and each costs something.
+
+`table.py` is a small table version of the agent for trying such changes in seconds. It is only a guide: it does not get academic advising with the records either.
+
 ## Limits
 
 - Three seeds, and only problems small enough to solve exactly, out of the competition's ten instances per domain.

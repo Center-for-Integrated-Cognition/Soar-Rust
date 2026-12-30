@@ -1,0 +1,42 @@
+diff --git a/crates/soar-core/src/kernel/rl.rs b/crates/soar-core/src/kernel/rl.rs
+index 5fe84cf..c91d535 100644
+--- a/crates/soar-core/src/kernel/rl.rs
++++ b/crates/soar-core/src/kernel/rl.rs
+@@ -556,7 +556,7 @@ impl Kernel {
+                 d.visits.retain(|p, _| ts.binary_search(p).is_ok());
+             }
+             // (what went worse than expected reaches the operators before only as far as no other operator would have done better)
+-            let floor = if visits && pr.learning_policy == Q_LEARNING { (d.second - (sum_old_ecr + sum_old_efr)).min(0.0) } else { f64::NEG_INFINITY };
++            let floor = if visits && pr.learning_policy == Q_LEARNING && std::env::var("NOCLIP").is_err() { (d.second - (sum_old_ecr + sum_old_efr)).min(0.0) } else { f64::NEG_INFINITY };
+             let back = delta_t.max(floor);
+             for &(p, e) in &d.traces {
+                 // (an operator used before: its return goes on, and it is not a new outcome)
+@@ -591,7 +591,7 @@ impl Kernel {
+                 let r = &mut self.prods[p as usize].rl;
+                 let (old_ecr, old_efr, old_gql) = (r.ecr, r.efr, r.gql);
+                 let adjusted_alpha = match pr.decay_mode {
+-                    DECAY_EXP => 1.0 / (r.update_count + 1.0),
++                    DECAY_EXP => recent(r.update_count + 1.0),
+                     DECAY_LOG => 1.0 / ((r.update_count + 1.0).ln() + 1.0),
+                     DECAY_DBD => {
+                         r.dbd_beta = r.dbd_beta + theta * delta_t * 1.0 * r.dbd_h;
+@@ -621,7 +621,7 @@ impl Kernel {
+                 if let Some(next) = conf.or((r.conf.n() > 0.0).then_some(0.0)) {
+                     // (each kind of evidence is averaged by its own count)
+                     let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
+-                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
++                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { recent(k + 1.0) } else { adjusted_alpha };
+                     if visits {
+                         d.visits.insert(p, Visit { a: adjusted_alpha, b: a, real, ev: r.conf.visit(real, delta_t, old_ecr + old_efr, next) });
+                     }
+@@ -737,3 +737,10 @@ pub fn rl_get_template_id(name: &str) -> Option<i64> {
+     // (`from_string` into an int)
+     id.parse::<i64>().ok().map(|x| x as i32 as i64)
+ }
++
++/// (scratch, for a diagnosis) the step (H + 1) / (H + n); H = 0: 1 / n.
++fn recent(n: f64) -> f64 {
++    static H: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
++    let h = *H.get_or_init(|| std::env::var("HH").ok().and_then(|x| x.parse().ok()).unwrap_or(0.0));
++    (h + 1.0) / (h + n)
++}
