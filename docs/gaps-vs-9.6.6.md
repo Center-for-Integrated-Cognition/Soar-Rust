@@ -33,6 +33,10 @@ On purpose, where 9.6.6 has a slip:
 - `visualize`: 9.6.6 writes some files GraphViz can't draw (`<FONT COLOR` without `=`, unescaped
   text, arrows to ports that don't exist, a preference mark outside its cell); here all of them draw
 - `load percepts --close` closes the stream; in 9.6.6 it stays open and warns in each input phase
+- the order of conditions when no condition gives a root but the state's own, as in
+  `(state <s> ^top-state <s>)`: 9.6.6 puts a negated condition that needs only `<s>` before the state
+  condition, where it is tested against every state, and the rule can miss matches; here the state
+  comes first (John, 2026-12-30)
 - `save chunks` to a file that can't be written is an error; 9.6.6 says it was written
 
 Files: episodic and semantic memory files (so also `epmem --backup` and `smem --backup`) are in
