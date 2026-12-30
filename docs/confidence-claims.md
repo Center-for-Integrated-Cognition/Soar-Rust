@@ -7,8 +7,8 @@ no more than that. Some papers were read only in part. Results on nine kinds of 
 problems, with lesions, are in [ippc.md](ippc.md).
 
 **Since 2026-12-29** the kernel no longer keeps one-step records, judges the model, or holds back chunks to see whether a pick
-mattered ([confidence.md](confidence.md), "What was taken out"). The numbers below are from before and were not repeated. Claim 5 has lost
-its mechanism, and claim 6 is weaker: a chunk over an uncertain pick is never learned, so nothing wrong is locked in, but the reasoning
+mattered ([confidence.md](confidence.md), "What was taken out"). The numbers below are from before and were not repeated. In the planning competitions the score is now
+0.33 for 0.53, and the lowest domain is at 0, so claim 1 no longer holds there as written. Claim 5 has lost its mechanism, and claim 6 is weaker: a chunk over an uncertain pick is never learned, so nothing wrong is locked in, but the reasoning
 is not compiled either.
 
 ## The overall claim

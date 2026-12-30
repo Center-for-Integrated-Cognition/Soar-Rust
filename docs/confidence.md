@@ -202,6 +202,7 @@ What it costs (new kernel against main at 63d4e3c, standard errors in brackets; 
 | 40 tasks, learned model, 2 seeds, 60 s a run: goals | 89.2% | 76.7%, -12.5 (4.1) |
 | actions for each goal (37 tasks where both reached some) | 1 | 1.13 (9%) |
 | decisions | 1 | 3.6 (15%) |
+| planning benchmark ([ippc.md](ippc.md)), 18 problems, 3 seeds: score | 0.53 | 0.33, -0.20 (0.04) |
 | chain of 3 steps against a sure reward (`chain.py`, 12 seeds): takes the chain | 100% | 100% |
 | chain of 6, 12, 25, 50 steps | 100% | 0 to 1% |
 | dice, regret | 0.0053 (0.0006) | 0.0073 (0.0021) |
