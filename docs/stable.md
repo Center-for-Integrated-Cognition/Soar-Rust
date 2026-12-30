@@ -1,7 +1,7 @@
 # The stable version (2026-12-29)
 
 What is frozen, so that later work (first: RL rules that generalize) starts from a fixed point. A change to
-anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessions.md`.
+anything in items 1 to 4 needs the checks in item 6 and an entry in `docs/sessions.md`.
 
 ## What it holds
 
@@ -20,18 +20,20 @@ anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessio
    | forget | on (4,096) |
 
    What several of these numbers should be was never tested by itself: z, variance and max-error.
-3. **The libraries that `library/all.soar` loads**: rewards, lookahead, world, recall, models, explore.
+3. **Eligibility traces**, corrected and on by default for Sarsa and Q-learning (rate 0.8; "Eligibility traces" in confidence.md).
+   `KETRACE=0` gives Soar 9.6.6's behaviour, which is off.
+4. **The libraries that `library/all.soar` loads**: rewards, lookahead, world, recall, models, explore.
 
 ## What it does not hold
 
-4. Experimental, and may change or go:
+5. Experimental, and may change or go:
    1. `library/search.soar` (needs a right model and a changed soar-library)
    2. `library/elements.soar` (`models.soar` takes its place)
    3. `library/progress.soar`
 
 ## Checks
 
-5. Run these before a change to the stable part is merged:
+6. Run these before a change to the stable part is merged:
    1. `cargo test --release -p soar-core --features soar-rust`
    2. the regression agents against Soar 9.6.6 (`tools/runcmp.py`, `clicmp.py`, `explaincmp.py`, `xmlcmp.py`)
    3. the task families against Soar 9.6.6 (`tools/bench/families.py`)
@@ -49,7 +51,7 @@ The 9.6.6 here was built from the source at e6d0e9068, the last commit of the da
 | SVS | 126 of 131; the others are ties broken by memory address, and give what release 0.0.6 gave |
 | Commands, `explain`, XML trace | 834/836 (the size of the SQLite memory twice); 120 of 134 the same, 3 known differences, and 11 where 9.6.6 crashes; 3,194/3,194 |
 | Task families (kernel before "What was taken out") | learning off 128/128, chunking 126/126 the same; kernel time 0.80 and 0.87 times 9.6.6's, peak memory 0.90 and 0.95 times (other work ran at the same time) |
-| Planning benchmark, 18 problems, 3 seeds | 0.33, and 0.53 before "What was taken out" (-0.20, standard error 0.04 over the problems); lowest domain -0.01 (0.39 before) |
+| Planning benchmark, 18 problems, 3 seeds | 0.33 (0.40 with eligibility traces, 2026-12-30), and 0.53 before "What was taken out" (-0.20, standard error 0.04 over the problems); lowest domain -0.01 (0.39 before) |
 | 40 tasks, 60 s a run | goals 89.3% with a right model (4 seeds; 93.5% before), 76.7% with a learned one (2 seeds; 89.2% before) |
 
 Not rerun: the agents in the 9.6.6 release folder (the zip was not at hand), THOR-Soar and knight swapping.

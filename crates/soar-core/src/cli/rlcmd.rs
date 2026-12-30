@@ -19,6 +19,7 @@ enum K {
 
 const POLICIES: &[&str] = &["sarsa", "q-learning", "on-policy-gq-lambda", "off-policy-gq-lambda"];
 const DECAYS: &[&str] = &["normal", "exp", "log", "delta-bar-delta"];
+const TRACES: &[&str] = &["soar", "corrected"];
 const APOPTOSIS: &[&str] = &["none", "chunks", "rl-chunks"];
 
 const PARAMS: &[(&str, K)] = &[
@@ -31,6 +32,8 @@ const PARAMS: &[(&str, K)] = &[
     ("decay-mode", K::Choice(DECAYS)),
     ("eligibility-trace-decay-rate", K::Unit),
     ("eligibility-trace-tolerance", K::Pos),
+    // (not in Soar 9.6.6)
+    ("eligibility-trace-mode", K::Choice(TRACES)),
     ("temporal-extension", K::Bool),
     ("hrl-discount", K::Bool),
     ("temporal-discount", K::Bool),
@@ -93,6 +96,7 @@ impl Agent {
             "decay-mode" => choice_of(DECAYS, p.decay_mode),
             "eligibility-trace-decay-rate" => dec(p.et_decay_rate),
             "eligibility-trace-tolerance" => dec(p.et_tolerance),
+            "eligibility-trace-mode" => choice_of(TRACES, p.et_corrected as u8),
             "temporal-extension" => onoff(p.temporal_extension),
             "hrl-discount" => onoff(p.hrl_discount),
             "temporal-discount" => onoff(p.temporal_discount),
@@ -141,10 +145,17 @@ impl Agent {
             "learning-rate" => p.learning_rate = x,
             "step-size-parameter" => p.step_size_parameter = x,
             "meta-learning-rate" => p.meta_learning_rate = x,
-            "learning-policy" => p.learning_policy = [SARSA, Q_LEARNING, ON_POLICY_GQL, OFF_POLICY_GQL][ix(POLICIES) as usize],
+            "learning-policy" => {
+                p.learning_policy = [SARSA, Q_LEARNING, ON_POLICY_GQL, OFF_POLICY_GQL][ix(POLICIES) as usize];
+                p.default_traces();
+            }
             "decay-mode" => p.decay_mode = ix(DECAYS),
-            "eligibility-trace-decay-rate" => p.et_decay_rate = x,
+            "eligibility-trace-decay-rate" => {
+                p.et_decay_rate = x;
+                p.et_set = true;
+            }
             "eligibility-trace-tolerance" => p.et_tolerance = x,
+            "eligibility-trace-mode" => p.et_corrected = ix(TRACES) == 1,
             "temporal-extension" => p.temporal_extension = on,
             "hrl-discount" => p.hrl_discount = on,
             "temporal-discount" => p.temporal_discount = on,
@@ -185,6 +196,9 @@ impl Agent {
         l("------------------".into());
         for n in ["eligibility-trace-decay-rate", "eligibility-trace-tolerance"] {
             l(format!("{}: {}", n, g(n)));
+        }
+        if self.k.rl.p.et_corrected {
+            l(format!("eligibility-trace-mode: {}", g("eligibility-trace-mode")));
         }
         l(String::new());
         l("Experimental".into());

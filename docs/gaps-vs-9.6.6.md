@@ -38,4 +38,4 @@ On purpose, where 9.6.6 has a slip:
 Files: episodic and semantic memory files (so also `epmem --backup` and `smem --backup`) are in
 Soar-Rust's own format, not SQLite. Percept files are 9.6.6's, and each program replays the other's.
 
-On purpose: product name and version lines, and the extra settings (`chunk merge-justifications` etc.).
+On purpose: product name and version lines, and the extra settings (`chunk merge-justifications` etc.). Eligibility traces are on by default and corrected (README.md; `KETRACE=0` for Soar's).

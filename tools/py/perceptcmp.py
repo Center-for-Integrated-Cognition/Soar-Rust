@@ -5,7 +5,7 @@ elements, a replay must run as its recording did, and either program must replay
 file. Usage: tools/py/perceptcmp.py [SEED...]   (needs SOAR966 and tools/build_py.sh)"""
 import os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
-os.environ.update({k: os.environ.get(k, '0') for k in ('KJMERGE', 'SOAR_RETE_VALUE_ORDER', 'KMAFIRST')})
+os.environ.update({k: os.environ.get(k, '0') for k in ('KJMERGE', 'KETRACE', 'SOAR_RETE_VALUE_ORDER', 'KMAFIRST')})
 
 
 def run(kernel, *args):

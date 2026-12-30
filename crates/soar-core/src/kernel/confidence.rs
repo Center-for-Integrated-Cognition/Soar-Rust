@@ -67,6 +67,17 @@ impl Evidence {
     }
 }
 
+/// A return that is still coming in, as evidence.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Return {
+    /// Its error so far against the value before it, and what that error is divided by in the variance.
+    err: f64,
+    div: f64,
+    /// Squared error inherited so far: of the values it started to go beyond, and of the last one.
+    past: f64,
+    last: f64,
+}
+
 /// The evidence behind an RL rule's value. Real and simulated experience are kept apart, so
 /// that where they disagree the real one can win.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,6 +159,29 @@ impl RlConf {
             e.q = old;
         }
         e.update(a, old + delta, next);
+    }
+
+    /// Before `update`: the return that starts with it.
+    pub fn visit(&self, real: bool, delta: f64, old: f64, next: f64) -> Return {
+        let e = if real { &self.real } else { &self.sim };
+        let q = if e.n == 0.0 { old } else { e.q };
+        Return { err: old + delta - q, div: if e.n > 0.0 { (1.0 + e.w2) * e.n } else { f64::INFINITY }, past: 0.0, last: next }
+    }
+
+    /// More of a return: the error `delta` of a later step with trace `e`; `b` is the step of the use.
+    /// True if the rule has both kinds of evidence.
+    #[allow(clippy::too_many_arguments)]
+    pub fn go_on(&mut self, real: bool, b: f64, e: f64, delta: f64, next: f64, lambda: f64, x: &mut Return) -> bool {
+        let k = self.kind(real);
+        k.q += b * e * delta;
+        let err = x.err + e * delta;
+        k.var = (k.var + (err * err - x.err * x.err) / x.div).max(0.0);
+        x.err = err;
+        let was = x.past + x.last;
+        x.past += (1.0 - lambda) * (1.0 - lambda) * x.last;
+        x.last = e * e * next;
+        k.carried = (k.carried + b.max(CARRY) * (x.past + x.last - was)).max(0.0);
+        self.mixed()
     }
 
     /// The sum of the squared weights over both kinds (their effective sample sizes add up).
