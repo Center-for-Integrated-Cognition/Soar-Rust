@@ -123,6 +123,12 @@ impl St {
         self.deepest_goal(ws).unwrap_or(0)
     }
 
+    /// The constants in the order Soar made them, which ranks them.
+    pub fn set_sym_order(&mut self, order: Vec<Sym>) {
+        self.sym_ix = order.iter().enumerate().map(|(k, y)| (y.clone(), k as u64)).collect();
+        self.sym_rank = order;
+    }
+
     /// `St.rank`.
     pub fn rank(&self, y: &Sym) -> u64 {
         self.sym_ix.get(y).map(|n| n + 1).unwrap_or(1000000)

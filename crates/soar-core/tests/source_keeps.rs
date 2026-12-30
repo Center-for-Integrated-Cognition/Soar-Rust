@@ -46,3 +46,32 @@ fn source_keeps_typed_state() {
     assert!(out(&a, "max-goal-depth").contains("20"));
     assert!(out(&a, "waitsnc").contains("on"));
 }
+
+/// Commands before the first rules (THOR-Soar sends `smem --set database memory`) do not change
+/// the order of the rules' conditions, and so of their firings: the constants Soar makes at
+/// startup come first either way.
+#[test]
+fn commands_before_source_keep_firing_order() {
+    let f = std::env::temp_dir().join(format!("srcorder{}.soar", std::process::id()));
+    std::fs::write(
+        &f,
+        "sp {A (state <s> ^superstate nil ^flags <f>) --> (<f> ^agent-version |2|)}
+sp {F (state <s> ^superstate nil) --> (<s> ^flags <f>)}
+sp {P (state <s> ^superstate nil ^flags.agent-version <v>) --> (write p)}
+sp {O (state <s> ^superstate nil ^flags.agent-version <v> ^io.output-link <ol>) --> (<ol> ^agent-version <v>)}
+",
+    )
+    .unwrap();
+    let run = |before: &str| {
+        let a = Agent::new();
+        out(&a, before);
+        out(&a, &format!("source {}", f.display()));
+        out(&a, "trace 5");
+        out(&a, "run 1")
+    };
+    let plain = run("srand 1");
+    assert!(plain.contains("agent-version"));
+    for c in ["smem --set database memory", "waitsnc --off", "soar max-elaborations 100"] {
+        assert_eq!(run(c), plain, "after {}", c);
+    }
+}

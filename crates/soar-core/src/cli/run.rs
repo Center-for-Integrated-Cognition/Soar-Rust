@@ -256,6 +256,7 @@ impl Agent {
         // starts away from the stop phase reaches it in an extra pass without a check)
         let sched = if unit == 'd' && count.is_some() && n >= 1 && self.pos() != stop_at && (self.pos() as u8) < (stop_at as u8) { n - 1 } else { n };
         self.run_forever = count.is_none();
+        self.counted_run = unit == 'd' && count.is_some();
         self.sched_steps = 0;
         self.running = true;
         self.defer_out = unit != 'd' && !self.run_forever;
@@ -276,7 +277,10 @@ impl Agent {
         if ctl.k >= ctl.n {
             return true;
         }
-        if std::mem::take(&mut self.stop_pending) {
+        // (`AgentSML::Step`: a stop asked for in a run by phases or elaborations interrupts it
+        // once a step ends at the stop phase)
+        if self.stop_pending && (!matches!(ctl.unit, 'p' | 'e') || self.pos() == ctl.stop_at) {
+            self.stop_pending = false;
             self.k.stop_soar = true;
             ctl.requested = true;
         }
@@ -291,6 +295,7 @@ impl Agent {
                 return true;
             }
         }
+        let stop_next = std::mem::take(&mut self.stop_next);
         match ctl.unit {
             // (the SML scheduler runs each decision on to the stop phase)
             'd' => loop {
@@ -311,6 +316,7 @@ impl Agent {
             }
         }
         ctl.k += 1;
+        self.stop_pending |= stop_next;
         self.emit_events();
         // (`TestForFiringUpdateWorldEvents` after each step; a run by phases, elaborations
         // or outputs has its agent's run end first when this was its last step)
@@ -354,6 +360,8 @@ impl Agent {
         }
         self.k.stop_soar = false;
         self.stop_pending = false;
+        self.stop_next = false;
+        self.counted_run = false;
         self.k.reason_for_stopping.clear();
         // (`AgentSML::FireRunEvent(smlEVENT_AFTER_RUN_ENDS)` sends the XML trace)
         self.xml_flush();

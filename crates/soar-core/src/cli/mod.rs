@@ -185,6 +185,10 @@ pub struct Agent {
     /// The host asked the run to stop (`StopSelf`): it stops after the run's current step
     /// (SML's scheduler checks for interrupts between steps).
     pub stop_pending: bool,
+    /// A run of this agent alone by a count of decisions is in progress; and a stop asked for
+    /// in one of its input phases, which takes effect a decision later (as in 9.6.6).
+    pub(crate) counted_run: bool,
+    pub(crate) stop_next: bool,
     /// The pending stop is `soar stop` for every agent (`InterruptAllAgents`), not `--self`.
     pub stop_all: bool,
     /// Whether the last command line (`execute_parts`) failed (`GetLastCommandLineResult`).
@@ -343,7 +347,13 @@ impl Agent {
         }
         Agent {
             k: new_kernel(),
-            ord: St::init(),
+            ord: {
+                // (the constants Soar makes at startup come first in the rules' condition
+                // orders, whatever commands come before the first rules)
+                let mut st = St::init();
+                st.set_sym_order(crate::config::symbol_order(""));
+                st
+            },
             ord_spare: None,
             pm: vec![],
             built: None,
@@ -397,6 +407,8 @@ impl Agent {
             input_hook: None,
             reinit_hook: None,
             stop_pending: false,
+            counted_run: false,
+            stop_next: false,
             stop_all: false,
             last_err: false,
             log_file: None,
