@@ -1,0 +1,352 @@
+== output | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== output | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | stop | run;run 2 | 1
+run -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['7'] n [10]
+== output | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['5'] n [9]
+== input | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== input | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== input | stop | run;run 2 | 1
+run -> '\n\n--> 3 decision cycles executed. 6 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 4 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== input | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 3 decision cycles executed. 6 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['2']
+dc ['4'] n [10]
+== input | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 3 decision cycles executed. 6 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['2']
+dc ['4'] n [10]
+== input | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['4'] n [9]
+== decision | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== decision | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== decision | stop | run;run 2 | 1
+run -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== decision | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== decision | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== decision | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['4'] n [9]
+== print | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== print | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== print | stop | run;run 2 | 1
+run -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['7'] n [10]
+== print | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== print | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== print | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['5'] n [9]
+== update | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== update | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== update | stop | run;run 2 | 1
+run -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== update | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== update | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5'] n [10]
+== update | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 6 decision cycles executed. 13 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['6'] n [9]
+== rhs | stop | step;step;step;step;step | 1
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave [] after ['3']
+dc ['5'] n [10]
+== rhs | stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 6 decision cycles executed. 13 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['7'] n [10]
+== rhs | stop | run;run 2 | 1
+run -> '\n\n--> 6 decision cycles executed. 13 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 4 rules fired. '
+stop gave ["''", True] after ['6']
+dc ['8'] n [10]
+== rhs | stop | run -p 40;run -p 5 | 1
+run -p 40 -> '\n\n--> 6 decision cycles executed. 13 rules fired. '
+run -p 5 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['7'] n [10]
+== rhs | stop | run -e 40;run 1 | 1
+run -e 40 -> '\n\n--> 5 decision cycles executed. 11 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== rhs | stop | run -o 8;run -o 1 | 1
+run -o 8 -> '\n\n--> 6 decision cycles executed. 13 rules fired. '
+run -o 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['6'] n [9]
+== output | stop-soar | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | ss | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | soar stop | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | soar stop --self | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | stop -s | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output |   stop   | run 8;run 1 | 1
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6'] n [10]
+== output | stop | run 8;run 1 | 2
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6', '6'] n [10, 10]
+== output | stop | run;run 2 | 2
+run -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['5']
+dc ['7', '7'] n [10, 10]
+== output | stop | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== output | soar stop --self | run 8;run 1 | 2
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6', '9'] n [10, 10]
+== output | soar stop --self | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== input | stop | run 8;run 1 | 2
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== input | stop | run;run 2 | 2
+run -> '\n\n--> 3 decision cycles executed. 6 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 4 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== input | stop | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== input | soar stop --self | run 8;run 1 | 2
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '9'] n [10, 10]
+== input | soar stop --self | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== decision | stop | run 8;run 1 | 2
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== decision | stop | run;run 2 | 2
+run -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6', '6'] n [10, 10]
+== decision | stop | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== decision | soar stop --self | run 8;run 1 | 2
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '9'] n [10, 10]
+== decision | soar stop --self | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== update | stop | run 8;run 1 | 2
+run 8 -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== update | stop | run;run 2 | 2
+run -> '\n\n--> 4 decision cycles executed. 8 rules fired. '
+run 2 -> '\n\n--> 2 decision cycles executed. 5 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6', '6'] n [10, 10]
+== update | stop | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]
+== update | soar stop --self | run 8;run 1 | 2
+run 8 -> '\n\n--> 5 decision cycles executed. 10 rules fired. '
+run 1 -> '\n\n--> 1 decision cycle executed. 3 rules fired. '
+stop gave ["''", True] after ['4']
+dc ['6', '9'] n [10, 10]
+== update | soar stop --self | step;step;step;step;step | 2
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 2 decision cycles executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+step -> '\n\n--> 1 decision cycle executed. 2 rules fired. '
+stop gave ["''", True] after ['3']
+dc ['5', '5'] n [10, 10]

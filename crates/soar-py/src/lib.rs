@@ -369,6 +369,11 @@ impl Agent {
         self.s.busy_elsewhere()
     }
 
+    /// Whether any thread is running the agent (this one, when a handler asks).
+    fn running(&self) -> bool {
+        self.s.owner.lock().unwrap_or_else(|e| e.into_inner()).0.is_some()
+    }
+
     /// Ask a running agent to stop (after the input phase, or after the output phase).
     fn stop(&self) {
         self.s.a.stop()
