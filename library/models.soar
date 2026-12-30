@@ -786,6 +786,7 @@ sp {models*elaborate*impossible*remove
 -->
     (<s> ^impossible <e>)}
 
+# (the object with the number: one that has a name, or, as in peg solitaire, which counts on the task object, itself)
 sp {models*elaborate*impossible*number
     (state <s> ^name recall ^model-current yes ^model.element <e> ^now.fact <f>)
     (<e> ^effect <g>)
@@ -794,6 +795,8 @@ sp {models*elaborate*impossible*number
      (<v> ^called <c> ^fact <f2>)
      (<c> ^as <a> ^handle <h>)
      (<f2> ^kind property ^name <n> ^argument1 <h>)}
+   -{(<s> ^now.fact <f3>)
+     (<f3> ^kind property ^name <n> ^argument1 <a>)}
 -->
     (<s> ^impossible <e>)}
 

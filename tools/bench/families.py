@@ -8,7 +8,7 @@ process's CPU time (os.wait4) and its peak resident set size.
 
 Usage: SOAR966=... python3 tools/bench/families.py FAMILIES_DIR RUN2_PY OUT.jsonl [--only fam,var,...] [J=2]
 FAMILIES_DIR must hold <family>/original/<variant> and <family>/world-lean/<variant> (unzip
-families-world-lean-2026-12-07.zip there); the world-lean versions load ../../../../../Soar/soar-library.
+the newest families-world-lean zip there); the world-lean versions load ../../../../../Soar/soar-library.
 Summarize with tools/bench/famsum.py OUT.jsonl."""
 import json, os, subprocess, sys, time, concurrent.futures as cf
 # (performance comparisons run with Soar-Rust's merge-justifications on, its default: John 2026-12-11)

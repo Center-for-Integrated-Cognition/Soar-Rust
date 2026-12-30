@@ -15,8 +15,7 @@ sp {shim*world
     (<w> ^anchored-world true ^objects <o>)}
 
 sp {shim*unachieved
-    (state <s> ^desireds <ds>)
-    (<ds> ^unachieved)
+    (state <s> ^desireds <ds> -^done yes)
 -->
     (<ds> ^unachieved-desireds true)}
 
