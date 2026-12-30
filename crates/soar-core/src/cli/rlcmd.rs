@@ -145,9 +145,15 @@ impl Agent {
             "learning-rate" => p.learning_rate = x,
             "step-size-parameter" => p.step_size_parameter = x,
             "meta-learning-rate" => p.meta_learning_rate = x,
-            "learning-policy" => p.learning_policy = [SARSA, Q_LEARNING, ON_POLICY_GQL, OFF_POLICY_GQL][ix(POLICIES) as usize],
+            "learning-policy" => {
+                p.learning_policy = [SARSA, Q_LEARNING, ON_POLICY_GQL, OFF_POLICY_GQL][ix(POLICIES) as usize];
+                p.default_traces();
+            }
             "decay-mode" => p.decay_mode = ix(DECAYS),
-            "eligibility-trace-decay-rate" => p.et_decay_rate = x,
+            "eligibility-trace-decay-rate" => {
+                p.et_decay_rate = x;
+                p.et_set = true;
+            }
             "eligibility-trace-tolerance" => p.et_tolerance = x,
             "eligibility-trace-mode" => p.et_corrected = ix(TRACES) == 1,
             "temporal-extension" => p.temporal_extension = on,

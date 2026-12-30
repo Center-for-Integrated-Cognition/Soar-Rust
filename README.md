@@ -59,7 +59,7 @@ much faster with the same behaviour. Turn it off (`chunk merge-justifications of
 environment variable `KJMERGE=0`) to print justifications exactly as Soar 9.6.6 does. The
 comparison tools turn it off; the benchmarks keep it on.
 
-Eligibility traces are on by default (`eligibility-trace-decay-rate` 0.8), with corrections to Soar's
+Eligibility traces are on by default (`eligibility-trace-decay-rate` 0.8; 0 with GQ(lambda)), with corrections to Soar's
 (`rl --set eligibility-trace-mode corrected|soar`; docs/confidence.md, "Eligibility traces"). An agent with RL rules
 then learns other values than in Soar 9.6.6. Set the rate to 0 (or the environment variable `KETRACE=0`) for
 Soar's; the comparison tools do.

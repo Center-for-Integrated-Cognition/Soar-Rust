@@ -320,7 +320,8 @@ Nothing is kept beyond the traces: for each traced rule the last use's step and 
 
 **On by default**, with the rate 0.8. This departs from 9.6.6 for every agent with RL rules. For Soar's behaviour:
 `rl --set eligibility-trace-decay-rate 0` and `rl --set eligibility-trace-mode soar`, or the environment variable `KETRACE=0`, as the comparison tools
-do. GQ(λ) also gets the rate 0.8, but of the corrections only the second; not tested.
+do. With a GQ(λ) policy the default rate stays 0: the corrections do not cover it, and with 0.8 it goes astray (RL alone, 12 seeds,
+regret in the maze 0.18 (0.02) without traces, 4.6 (3.8) with them; dice 0.177, 0.147; blackjack 0.101, 0.113). A rate that is set holds for every policy.
 
 What they do (traces off = main at 286be83; before = with the one-step records; standard errors in brackets; results/traces-2026-12-29.txt):
 
@@ -331,7 +332,7 @@ What they do (traces off = main at 286be83; before = with the one-step records; 
 | 40 tasks, learned model, 2 seeds: goals | 89.2% | 76.7% | 89.2% | 88.3% |
 | decisions | 1 | 3.6 | 1.7 | 1.6 |
 | 40 tasks, RL alone, 2 seeds: goals | | 33.5% | 53.4%, +19.8 (3.9) | |
-| planning benchmark, 18 problems, 3 seeds: score | 0.53 | 0.33 | not yet run | 0.40, +0.07 (0.03) |
+| planning benchmark, 18 problems, 3 seeds: score | 0.53 | 0.33 | 0.40, +0.07 (0.04) | 0.40, +0.07 (0.03) |
 | chain of 6, 12, 25, 50 steps: takes the chain (6 seeds) | 100% | 0 to 1% | 100, 54, 0, 0% | |
 | dice, regret | 0.0053 (0.0006) | 0.0073 (0.0021) | 0.0042 (0.0014) | 0.0053 (0.0009) |
 | blackjack, regret | 0.0074 (0.0010) | 0.0066 (0.0005) | 0.0108 | 0.0081 |

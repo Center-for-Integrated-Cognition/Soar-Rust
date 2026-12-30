@@ -116,3 +116,17 @@ fn a_loss_that_another_operator_avoids_is_not_passed_back() {
     assert!((first_move(false) + 0.81).abs() < 1e-9);
     assert_eq!(first_move(true), 0.0);
 }
+
+#[test]
+fn the_default_rate_goes_with_the_learning_policy() {
+    let a = Agent::new();
+    let rate = || a.execute("rl --get eligibility-trace-decay-rate").map(|(o, r)| (o + &r).trim().to_string()).unwrap();
+    let policy = |p: &str| a.execute(&format!("rl --set learning-policy {p}")).map(|_| rate()).unwrap();
+    // (with KETRACE=0 it is 0 for all, as in Soar 9.6.6)
+    let on = if std::env::var("KETRACE").as_deref() == Ok("0") { "0" } else { "0.8" };
+    assert_eq!(rate(), on);
+    assert_eq!(policy("off-policy-gq-lambda"), "0");
+    assert_eq!(policy("q-learning"), on);
+    a.execute("rl --set eligibility-trace-decay-rate 0.5").unwrap();
+    assert_eq!(policy("on-policy-gq-lambda"), "0.5");
+}

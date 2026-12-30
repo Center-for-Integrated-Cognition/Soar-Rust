@@ -42,8 +42,8 @@ impl Agent {
             #[cfg(feature = "rl")]
             if arg == "rl" && crate::kernel::rl::RlParams::default().et_corrected {
                 return Ok(format!(
-                    "{t}\nIn Soar-Rust eligibility traces are on by default: eligibility-trace-decay-rate is 0.8, and\n\
-                     eligibility-trace-mode is corrected (or soar: as in Soar 9.6.6). Set the rate to 0 to turn them off.\n"
+                    "{t}\nIn Soar-Rust eligibility traces are on by default: eligibility-trace-decay-rate is 0.8\n\
+                     (0 with a gq-lambda policy), and eligibility-trace-mode is corrected (or soar: as in Soar 9.6.6). Set the rate to 0 to turn them off.\n"
                 ));
             }
             return Ok(t.to_string());

@@ -48,6 +48,8 @@ pub struct RlParams {
     ///   - with q-learning, a step that went worse than expected reaches the operators before it only as far as
     ///     no other operator would have done better there.
     pub et_corrected: bool,
+    /// The decay rate was set, so it no longer goes with the learning policy (`default_traces`).
+    pub et_set: bool,
     pub temporal_extension: bool,
     pub hrl_discount: bool,
     pub temporal_discount: bool,
@@ -59,6 +61,19 @@ pub struct RlParams {
     pub apoptosis_decay: f64,
     pub apoptosis_thresh: f64,
     pub trace: bool,
+}
+
+/// The default decay rate of eligibility traces (0 in Soar 9.6.6).
+const ET_DECAY_RATE: f64 = 0.8;
+
+impl RlParams {
+    /// Traces are on by default for Sarsa and Q-learning only: the corrections do not cover GQ(lambda), which goes
+    /// astray with them (docs/confidence.md).
+    pub fn default_traces(&mut self) {
+        if !self.et_set {
+            self.et_decay_rate = if self.learning_policy & GQL != 0 { 0.0 } else { ET_DECAY_RATE };
+        }
+    }
 }
 
 impl Default for RlParams {
@@ -73,9 +88,10 @@ impl Default for RlParams {
             meta_learning_rate: 0.1,
             learning_policy: SARSA,
             decay_mode: DECAY_NORMAL,
-            et_decay_rate: if traces { 0.8 } else { 0.0 },
+            et_decay_rate: if traces { ET_DECAY_RATE } else { 0.0 },
             et_tolerance: 0.001,
             et_corrected: traces,
+            et_set: !traces,
             temporal_extension: true,
             hrl_discount: false,
             temporal_discount: true,
