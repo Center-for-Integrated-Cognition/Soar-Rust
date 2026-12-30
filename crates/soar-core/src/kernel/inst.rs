@@ -1309,6 +1309,9 @@ impl RhsCtx for Kernel {
     fn known(&self, t: &str) -> bool {
         self.syms.find(&SSym::Str(crate::sym::IStr::from(t.to_string()))) != NIL || self.str_constant_in_use(t)
     }
+    fn id_name(&self, n: u64) -> Option<String> {
+        Some(self.gname(n))
+    }
     fn lti(&self, n: u64) -> Option<u64> {
         let s = self.syms.find(&SSym::Id(n));
         if s == NIL {

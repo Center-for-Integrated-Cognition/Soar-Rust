@@ -580,6 +580,10 @@ pub trait RhsCtx {
     fn lti(&self, _n: u64) -> Option<u64> {
         None
     }
+    /// The name Soar prints for an identifier (`S1`), if known here.
+    fn id_name(&self, _n: u64) -> Option<String> {
+        None
+    }
 }
 
 /// The empty context.
@@ -666,6 +670,14 @@ fn sum_product(op: fn(i128, i128) -> i128, fop: fn(f64, f64) -> f64, unit: i128,
     }
     let (i, f, fl) = acc;
     Some(if fl { Sym::of_float(f) } else { Sym::int(i) })
+}
+
+/// How Soar prints a symbol, without bars; an identifier by its name (`S1`).
+fn named(ctx: &dyn RhsCtx, s: &Sym) -> String {
+    match s {
+        Sym::Id(n) => ctx.id_name(*n).unwrap_or_else(|| plain(s)),
+        _ => plain(s),
+    }
 }
 
 /// `applyCtxFn`: `None` when `f` is not one of these functions or its arguments do not fit.
@@ -765,7 +777,7 @@ pub fn apply_ctx_fn(ctx: &dyn RhsCtx, f: &str, args: &[Sym], st: &mut RState) ->
             Some(Some(Sym::Str(crate::sym::IStr::from(best.2))))
         }
         ("make-constant-symbol", _) => {
-            let pre: String = if args.is_empty() { "constant".into() } else { args.iter().map(plain).collect() };
+            let pre: String = if args.is_empty() { "constant".into() } else { args.iter().map(|a| named(ctx, a)).collect() };
             let exists = |t: &str, st: &RState| ctx.known(t) || st.made.iter().any(|m| m == t);
             if args.is_empty() && !exists(&pre, st) {
                 st.made.insert(0, pre.clone());
@@ -784,6 +796,10 @@ pub fn apply_ctx_fn(ctx: &dyn RhsCtx, f: &str, args: &[Sym], st: &mut RState) ->
             st.made.insert(0, t.clone());
             Some(Some(Sym::Str(crate::sym::IStr::from(t))))
         }
+        // (without an identifier, `apply_fn` has it)
+        ("concat", _) if args.iter().any(|a| a.is_id()) => Some(Some(Sym::Str(args.iter().map(|a| named(ctx, a)).collect::<String>().into()))),
+        ("string", [Sym::Id(n)]) => ctx.id_name(*n).map(|t| Some(Sym::Str(t.into()))),
+        ("strlen", [Sym::Id(n)]) => ctx.id_name(*n).map(|t| Some(Sym::int(t.len() as i128))),
         ("timestamp", []) => Some(Some(Sym::str("1970-01-01 00:00:00.000"))),
         ("accept", []) => Some(None),
         _ => None,
