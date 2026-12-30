@@ -64,6 +64,9 @@ Eligibility traces are on by default (`eligibility-trace-decay-rate` 0.8; 0 with
 then learns other values than in Soar 9.6.6. Set the rate to 0 (or the environment variable `KETRACE=0`) for
 Soar's; the comparison tools do.
 
+With `decay-mode exp`, `rl --set decay-mode-recency H` makes recent outcomes count for more: the step is
+(H + 1) / (H + n) and not 1 / n. The default, 0, is Soar's.
+
 Both builds also have `multi-attributes --whole-file` (`production optimize-attribute
 --whole-file on|off`; with no value it prints the setting), on by default: the
 `multi-attributes` declarations of a sourced file apply to all of that file's rules, including

@@ -30,6 +30,7 @@ anything in items 1 to 4 needs the checks in item 6 and an entry in `docs/sessio
    1. `library/search.soar` (needs a right model and a changed soar-library)
    2. `library/elements.soar` (`models.soar` takes its place)
    3. `library/progress.soar`
+   4. `rl --set decay-mode-recency H` (recent outcomes count more; 0, the default, is off; no clear gain so far)
 
 ## Checks
 

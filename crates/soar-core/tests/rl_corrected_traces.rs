@@ -130,3 +130,31 @@ fn the_default_rate_goes_with_the_learning_policy() {
     a.execute("rl --set eligibility-trace-decay-rate 0.5").unwrap();
     assert_eq!(policy("on-policy-gq-lambda"), "0.5");
 }
+
+#[test]
+fn recent_outcomes_count_more_with_recency() {
+    // (one operator, paid 1, 0, 0: 1/n gives 1/3; with H = 3 the steps are 1, 4/5, 4/6)
+    let value = |h: &str| {
+        let a = Agent::new();
+        for c in ["trace 0", "rl --set learning on", "rl --set temporal-extension off", "rl --set learning-policy q-learning", "rl --set decay-mode exp"] {
+            a.execute(c).unwrap();
+        }
+        a.execute(&format!("rl --set decay-mode-recency {h}")).unwrap();
+        for r in [
+            "sp {r*init (state <s> ^superstate nil) --> (<s> ^name r ^n 0)}",
+            "sp {r*go (state <s> ^name r ^n { <n> < 3 } -^paid <n>) --> (<s> ^operator <o> +) (<o> ^name go ^n <n>)}",
+            "sp {r*rl (state <s> ^name r ^operator <o> +) (<o> ^name go) --> (<s> ^operator <o> = 0.0)}",
+            "sp {r*a (state <s> ^operator <o>) (<o> ^name go ^n <n>) --> (<s> ^paid <n>)}",
+            "sp {r*reward (state <s> ^n 0 ^paid 0 ^reward-link <r>) --> (<r> ^reward.value 1.0)}",
+            "sp {r*next (state <s> ^name r ^n <n> ^paid <n>) --> (<s> ^operator.name next)}",
+            "sp {r*next*a (state <s> ^operator.name next ^n <n>) --> (<s> ^n <n> - ^n (+ <n> 1))}",
+        ] {
+            a.execute(r).unwrap();
+        }
+        a.execute("run 12").unwrap();
+        let (o, r) = a.execute("print --rl").unwrap();
+        (o + &r).lines().find(|l| l.contains("r*rl ")).and_then(|l| l.split_whitespace().last()).unwrap().parse::<f64>().unwrap()
+    };
+    assert!((value("0") - 1.0 / 3.0).abs() < 1e-5, "{}", value("0"));
+    assert!((value("3") - 0.2 / 3.0).abs() < 1e-5, "{}", value("3"));
+}

@@ -173,6 +173,45 @@ try. The first version of this agent did that by returning the value of a whole 
 tested only what happened to matter on that one path through chance, and so were too general and
 wrong.
 
+## Where the loss since 2026-12-29 comes from
+
+2026-12-30, after eligibility traces came in (all 18 problems: 0.40; 0.53 before the removals). Nine problems that lose most, 3 seeds; standard errors over the
+problems are 0.05 to 0.08 for a difference, so only the first two lines are sure. Raw: `results/diagnosis-2026-12-30.txt`; the test build is main with the `.patch` beside it.
+
+| Kernel | Score | Last third |
+|---|---|---|
+| before the removals | 0.60 | 0.68 |
+| the same, only the one-step records off | 0.28 | 0.35 |
+| main (traces 0.8) | 0.35 | 0.41 |
+| main, recent outcomes count more: step 4 / (3 + n) for 1 / n | 0.40 | 0.47 |
+| the same, 11 / (10 + n) | 0.45 | 0.53 |
+| main, losses passed back whole (no third correction) | 0.35 | 0.41 |
+| losses passed back whole, and 4 / (3 + n) | 0.47 | 0.55 |
+
+1. The whole loss comes from the one-step records.
+2. The added regret is at decisions that the agent thought about (0.30 before, 0.59 without the records), not at new situations or ones it was sure of.
+3. A cause that seemed likely (the test below does not bear it out as a main one) is that a value is the average of all outcomes, also those from when the agent did not yet know how to go on. The records worked the values
+   out again from what the next situations are worth now.
+4. The third correction of the traces cuts both ways: without it wildfire gains (0.31 to 0.54, -0.15 to 0.15) and navigation 2 loses (0.73 to 0.23).
+5. Not explained: academic advising (0.46 before, 0 to 0.12 in all others), where the reward is many moves away and each costs something.
+
+**The fuller test of recent outcomes counting more** (John: "Build and test it"), as an RL setting `decay-mode-recency` H: step (H + 1) / (H + n). Raw:
+`results/recency-2026-12-30.txt`. John: "keep as an optional setting"; it is off (0) by default.
+
+| | main | H = 3 | H = 10 |
+|---|---|---|---|
+| planning benchmark, 18 problems, 3 new seeds | 0.43 | 0.46, +0.03 (0.03) | 0.41, -0.02 (0.03) |
+| its last third | 0.52 | 0.53, +0.01 (0.04) | 0.45, -0.06 (0.04) |
+| 40 puzzles, right model, 2 seeds: goals | 96.7% | 94.8%, -1.9 (2.1) | 96.4%, -0.3 (0.4) |
+| 40 puzzles, learned model | 88.2% | 90.6%, +2.4 (2.1) | 92.9%, +4.7 (2.7) |
+| 40 puzzles, RL alone | 53.4% | 53.6% | 53.7% |
+| dice, regret | 0.0042 (0.0014) | 0.0050 (0.0012) | 0.0147 (0.0022) |
+
+The gains of the first test (nine problems chosen for their loss, seeds 1 to 3) mostly did not come back with new seeds and all problems. Tri-peaks solitaire
+with a learned model does gain: 5, 50 and 92% of goals. With losses passed back whole, the jealous husbands and wives fall to 0% again, so that is no way out.
+
+`table.py` is a small table version of the agent for trying such changes in seconds. It is only a guide: it does not get academic advising with the records either.
+
 ## Limits
 
 - Three seeds, and only problems small enough to solve exactly, out of the competition's ten instances per domain.
