@@ -347,7 +347,13 @@ impl Agent {
         }
         Agent {
             k: new_kernel(),
-            ord: St::init(),
+            ord: {
+                // (the constants Soar makes at startup come first in the rules' condition
+                // orders, whatever commands come before the first rules)
+                let mut st = St::init();
+                st.set_sym_order(crate::config::symbol_order(""));
+                st
+            },
             ord_spare: None,
             pm: vec![],
             built: None,
