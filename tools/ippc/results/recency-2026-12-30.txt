@@ -1,0 +1,79 @@
+Step (H + 1) / (H + n) in place of 1 / n, 2026-12-30 (docs/ippc.md). Planning benchmark, 18 problems, seeds 4 to 6: main, with H.
+pl10 18
+  AcademicAdvising-2014-1    0.01 -0.02
+  CrossingTraffic-2011-2     0.52 0.72
+  CrossingTraffic-2011-3     0.35 0.26
+  Elevators-2011-1           0.65 0.54
+  Elevators-2011-2           0.41 0.36
+  Elevators-2011-3           0.07 -0.04
+  GameOfLife-2011-1          0.72 0.51
+  GameOfLife-2011-2          0.42 0.23
+  GameOfLife-2011-3          0.32 0.18
+  Navigation-2011-2          0.77 0.91
+  Navigation-2011-3          0.37 0.46
+  SkillTeaching-2011-2       0.90 0.90
+  SkillTeaching-2011-3       0.68 0.75
+  SysAdmin-2011-2            0.36 0.22
+  TriangleTireworld-2014-1   0.37 0.36
+  TriangleTireworld-2014-2   0.57 0.54
+  Wildfire-2014-1            0.12 0.38
+  Wildfire-2014-2            0.06 0.11
+   all 0.426 0.409 diff -0.017 SE 0.031 better 7
+   last third 0.516 0.453 diff -0.063 SE 0.035 better 5
+   seed 4 -0.101 18
+   seed 5 0.058 18
+   seed 6 -0.009 18
+pl3 18
+  AcademicAdvising-2014-1    0.01 0.19
+  CrossingTraffic-2011-2     0.52 0.74
+  CrossingTraffic-2011-3     0.35 0.37
+  Elevators-2011-1           0.65 0.55
+  Elevators-2011-2           0.41 0.32
+  Elevators-2011-3           0.07 0.00
+  GameOfLife-2011-1          0.72 0.55
+  GameOfLife-2011-2          0.42 0.33
+  GameOfLife-2011-3          0.32 0.28
+  Navigation-2011-2          0.77 0.64
+  Navigation-2011-3          0.37 0.29
+  SkillTeaching-2011-2       0.90 0.91
+  SkillTeaching-2011-3       0.68 0.78
+  SysAdmin-2011-2            0.36 0.35
+  TriangleTireworld-2014-1   0.37 0.60
+  TriangleTireworld-2014-2   0.57 0.71
+  Wildfire-2014-1            0.12 0.44
+  Wildfire-2014-2            0.06 0.21
+   all 0.426 0.459 diff 0.032 SE 0.034 better 9
+   last third 0.516 0.528 diff 0.012 SE 0.037 better 8
+   seed 4 0.017 18
+   seed 5 0.111 18
+   seed 6 -0.031 18
+
+Small tasks (regret), H = 0, 3, 10
+H0 walk right regret 0.0056 (0.0036) last20% 0.0051 (0.0041) dec/ep 6.7541 (0.6639)
+H0 walk wrong regret 0.0661 (0.0010) last20% 0.0595 (0.0046) dec/ep 12.1547 (0.4788)
+H0 dice right regret 0.0042 (0.0014) last20% 0.0030 (0.0006) dec/ep 53.9950 (3.4346)
+H0 blackjack right regret 0.0108 (0.0013) last20% 0.0074 (0.0009) dec/ep 115.9288 (10.8989)
+H0 blackjack wrong regret 0.0387 (0.0017) last20% 0.0381 (0.0021) dec/ep 74.1975 (2.9469)
+H0 maze right regret 0.0544 (0.0321) last20% 0.0536 (0.0319) dec/ep 64.9575 (4.0615)
+H3 walk right regret 0.0090 (0.0037) last20% 0.0024 (0.0014) dec/ep 8.7493 (0.9379)
+H3 walk wrong regret 0.0640 (0.0024) last20% 0.0584 (0.0053) dec/ep 13.3841 (0.6657)
+H3 dice right regret 0.0050 (0.0012) last20% 0.0050 (0.0012) dec/ep 55.1957 (3.1160)
+H3 blackjack right regret 0.0107 (0.0002) last20% 0.0074 (0.0009) dec/ep 108.1328 (3.0999)
+H3 blackjack wrong regret 0.0412 (0.0029) last20% 0.0336 (0.0044) dec/ep 68.2132 (2.6901)
+H3 maze right regret 0.0500 (0.0270) last20% 0.0470 (0.0264) dec/ep 88.0317 (7.0100)
+H10 walk right regret 0.0031 (0.0012) last20% 0.0054 (0.0040) dec/ep 10.9043 (1.6839)
+H10 walk wrong regret 0.0667 (0.0010) last20% 0.0653 (0.0031) dec/ep 16.3268 (0.9581)
+H10 dice right regret 0.0147 (0.0022) last20% 0.0186 (0.0033) dec/ep 63.8407 (3.6638)
+H10 blackjack right regret 0.0154 (0.0002) last20% 0.0119 (0.0015) dec/ep 123.9263 (3.5908)
+H10 blackjack wrong regret 0.0439 (0.0022) last20% 0.0442 (0.0024) dec/ep 86.0563 (2.7541)
+H10 maze right regret 0.1294 (0.1096) last20% 0.1232 (0.1057) dec/ep 144.4242 (13.8475)
+
+40 puzzles, 2 seeds, against main; L losses held back, W passed back whole; r right model, all learned, rl RL alone
+H3L.r 40 goals 96.7 94.8 diff -1.9 (2.1) act/goal nan (nan%) dec/ep 0.92 (3%) tower-of-hanoi-5-83 kakuro+3 survo+3 n-knights+2 4-corner-knights+0 8-men-on-a-raft+0 blocks-world+0
+H10L.r 40 goals 96.7 96.4 diff -0.3 (0.4) act/goal nan (nan%) dec/ep 0.97 (5%) tower-of-hanoi-5-15 kakuro+3 suko-3 survo+3 4-corner-knights+0 8-men-on-a-raft+0 blocks-world+0
+H3W.r 40 goals 96.7 89.5 diff -7.2 (4.0) act/goal nan (nan%) dec/ep 0.98 (7%) jealous-husbands-100 jealous-wives-100 tower-of-hanoi-5-83 suko-3 survo+3 8-men-on-a-raft-2 shuffle-2
+H10W.r 40 goals 96.7 91.2 diff -5.5 (3.5) act/goal nan (nan%) dec/ep 1.04 (7%) jealous-husbands-100 jealous-wives-100 tower-of-hanoi-5-15 kakuro-3 survo+3 8-men-on-a-raft-2 shuffle-2
+H3L.all 40 goals 88.2 90.6 diff 2.4 (2.1) act/goal nan (nan%) dec/ep 0.98 (4%) jealous-husbands+67 tri-peaks-solitair+45 lazy-stacking-frog-19 jealous-wives+9 stacking-frogs-7 8-men-on-a-raft-6 kakuro+5
+H10L.all 40 goals 88.2 92.9 diff 4.7 (2.7) act/goal nan (nan%) dec/ep 1.06 (4%) tri-peaks-solitair+87 jealous-husbands+61 tower-of-hanoi-5+23 jealous-wives+6 kakuro+5 n-knights-5 survo+5
+H3L.rl 40 goals 53.4 53.6 diff 0.3 (0.2) act/goal nan (nan%) dec/ep 0.98 (2%) sorting+6 peg-solitaire+3 tower-of-hanoi-4+2 4-corner-knights+0 8-men-on-a-raft+0 blocks-world+0 eight-puzzle+0
+H10L.rl 40 goals 53.4 53.7 diff 0.3 (0.2) act/goal nan (nan%) dec/ep 0.98 (2%) peg-solitaire+6 sorting+6 tower-of-hanoi-4+2 4-corner-knights+0 8-men-on-a-raft+0 blocks-world+0 eight-puzzle+0

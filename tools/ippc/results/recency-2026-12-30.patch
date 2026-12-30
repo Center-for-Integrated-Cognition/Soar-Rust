@@ -1,0 +1,131 @@
+diff --git a/crates/soar-core/src/cli/rlcmd.rs b/crates/soar-core/src/cli/rlcmd.rs
+index a3a1d21..9a7c231 100644
+--- a/crates/soar-core/src/cli/rlcmd.rs
++++ b/crates/soar-core/src/cli/rlcmd.rs
+@@ -11,6 +11,8 @@ enum K {
+     Bool,
+     /// A decimal in [0, 1].
+     Unit,
++    /// A decimal not below 0.
++    NotNeg,
+     /// A decimal above 0.
+     Pos,
+     Choice(&'static [&'static str]),
+@@ -34,6 +36,7 @@ const PARAMS: &[(&str, K)] = &[
+     ("eligibility-trace-tolerance", K::Pos),
+     // (not in Soar 9.6.6)
+     ("eligibility-trace-mode", K::Choice(TRACES)),
++    ("decay-mode-recency", K::NotNeg),
+     ("temporal-extension", K::Bool),
+     ("hrl-discount", K::Bool),
+     ("temporal-discount", K::Bool),
+@@ -97,6 +100,7 @@ impl Agent {
+             "eligibility-trace-decay-rate" => dec(p.et_decay_rate),
+             "eligibility-trace-tolerance" => dec(p.et_tolerance),
+             "eligibility-trace-mode" => choice_of(TRACES, p.et_corrected as u8),
++            "decay-mode-recency" => dec(p.recency),
+             "temporal-extension" => onoff(p.temporal_extension),
+             "hrl-discount" => onoff(p.hrl_discount),
+             "temporal-discount" => onoff(p.temporal_discount),
+@@ -121,6 +125,7 @@ impl Agent {
+         match kind {
+             K::Bool if val != "on" && val != "off" => return bad(),
+             K::Unit if !(0.0..=1.0).contains(&x) => return bad(),
++            K::NotNeg if !(x >= 0.0 && x.is_finite()) => return bad(),
+             K::Pos if x <= 0.0 => return bad(),
+             K::Choice(cs) if !cs.contains(&val) => return bad(),
+             _ => {}
+@@ -156,6 +161,7 @@ impl Agent {
+             }
+             "eligibility-trace-tolerance" => p.et_tolerance = x,
+             "eligibility-trace-mode" => p.et_corrected = ix(TRACES) == 1,
++            "decay-mode-recency" => p.recency = x,
+             "temporal-extension" => p.temporal_extension = on,
+             "hrl-discount" => p.hrl_discount = on,
+             "temporal-discount" => p.temporal_discount = on,
+@@ -206,6 +212,9 @@ impl Agent {
+         for n in ["chunk-stop", "decay-mode", "meta", "meta-learning-rate", "update-log-path"] {
+             l(format!("{}: {}", n, g(n)));
+         }
++        if self.k.rl.p.recency != 0.0 {
++            l(format!("decay-mode-recency: {}", g("decay-mode-recency")));
++        }
+         l(String::new());
+         for n in ["apoptosis", "apoptosis-decay", "apoptosis-thresh"] {
+             l(format!("{}: {}", n, g(n)));
+diff --git a/crates/soar-core/src/kernel/rl.rs b/crates/soar-core/src/kernel/rl.rs
+index 5fe84cf..631bb7c 100644
+--- a/crates/soar-core/src/kernel/rl.rs
++++ b/crates/soar-core/src/kernel/rl.rs
+@@ -48,6 +48,9 @@ pub struct RlParams {
+     ///   - with q-learning, a step that went worse than expected reaches the operators before it only as far as
+     ///     no other operator would have done better there.
+     pub et_corrected: bool,
++    /// `decay-mode-recency` H (not in Soar 9.6.6): with `decay-mode exp` the step is (H + 1) / (H + n), not 1 / n, so
++    /// that recent outcomes count for more than those from before the agent knew how to go on.
++    pub recency: f64,
+     /// The decay rate was set, so it no longer goes with the learning policy (`default_traces`).
+     pub et_set: bool,
+     pub temporal_extension: bool,
+@@ -92,6 +95,7 @@ impl Default for RlParams {
+             et_tolerance: 0.001,
+             et_corrected: traces,
+             et_set: !traces,
++            recency: 0.0,
+             temporal_extension: true,
+             hrl_discount: false,
+             temporal_discount: true,
+@@ -591,7 +595,7 @@ impl Kernel {
+                 let r = &mut self.prods[p as usize].rl;
+                 let (old_ecr, old_efr, old_gql) = (r.ecr, r.efr, r.gql);
+                 let adjusted_alpha = match pr.decay_mode {
+-                    DECAY_EXP => 1.0 / (r.update_count + 1.0),
++                    DECAY_EXP => (pr.recency + 1.0) / (pr.recency + r.update_count + 1.0),
+                     DECAY_LOG => 1.0 / ((r.update_count + 1.0).ln() + 1.0),
+                     DECAY_DBD => {
+                         r.dbd_beta = r.dbd_beta + theta * delta_t * 1.0 * r.dbd_h;
+@@ -621,7 +625,7 @@ impl Kernel {
+                 if let Some(next) = conf.or((r.conf.n() > 0.0).then_some(0.0)) {
+                     // (each kind of evidence is averaged by its own count)
+                     let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
+-                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
++                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { (pr.recency + 1.0) / (pr.recency + k + 1.0) } else { adjusted_alpha };
+                     if visits {
+                         d.visits.insert(p, Visit { a: adjusted_alpha, b: a, real, ev: r.conf.visit(real, delta_t, old_ecr + old_efr, next) });
+                     }
+diff --git a/crates/soar-core/tests/rl_corrected_traces.rs b/crates/soar-core/tests/rl_corrected_traces.rs
+index 5e606d4..b6e9e23 100644
+--- a/crates/soar-core/tests/rl_corrected_traces.rs
++++ b/crates/soar-core/tests/rl_corrected_traces.rs
+@@ -130,3 +130,31 @@ fn the_default_rate_goes_with_the_learning_policy() {
+     a.execute("rl --set eligibility-trace-decay-rate 0.5").unwrap();
+     assert_eq!(policy("on-policy-gq-lambda"), "0.5");
+ }
++
++#[test]
++fn recent_outcomes_count_more_with_recency() {
++    // (one operator, paid 1, 0, 0: 1/n gives 1/3; with H = 3 the steps are 1, 4/5, 4/6)
++    let value = |h: &str| {
++        let a = Agent::new();
++        for c in ["trace 0", "rl --set learning on", "rl --set temporal-extension off", "rl --set learning-policy q-learning", "rl --set decay-mode exp"] {
++            a.execute(c).unwrap();
++        }
++        a.execute(&format!("rl --set decay-mode-recency {h}")).unwrap();
++        for r in [
++            "sp {r*init (state <s> ^superstate nil) --> (<s> ^name r ^n 0)}",
++            "sp {r*go (state <s> ^name r ^n { <n> < 3 } -^paid <n>) --> (<s> ^operator <o> +) (<o> ^name go ^n <n>)}",
++            "sp {r*rl (state <s> ^name r ^operator <o> +) (<o> ^name go) --> (<s> ^operator <o> = 0.0)}",
++            "sp {r*a (state <s> ^operator <o>) (<o> ^name go ^n <n>) --> (<s> ^paid <n>)}",
++            "sp {r*reward (state <s> ^n 0 ^paid 0 ^reward-link <r>) --> (<r> ^reward.value 1.0)}",
++            "sp {r*next (state <s> ^name r ^n <n> ^paid <n>) --> (<s> ^operator.name next)}",
++            "sp {r*next*a (state <s> ^operator.name next ^n <n>) --> (<s> ^n <n> - ^n (+ <n> 1))}",
++        ] {
++            a.execute(r).unwrap();
++        }
++        a.execute("run 12").unwrap();
++        let (o, r) = a.execute("print --rl").unwrap();
++        (o + &r).lines().find(|l| l.contains("r*rl ")).and_then(|l| l.split_whitespace().last()).unwrap().parse::<f64>().unwrap()
++    };
++    assert!((value("0") - 1.0 / 3.0).abs() < 1e-5, "{}", value("0"));
++    assert!((value("3") - 0.2 / 3.0).abs() < 1e-5, "{}", value("3"));
++}
