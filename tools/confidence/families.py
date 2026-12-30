@@ -4,7 +4,7 @@
 Usage: families.py SOAR-LEAN-AGENTS WORLDGEN OUT
        ROSIE=OUT ... tools/confidence/tasks.py (or select.py) kenken/kenken-4-1,... AGENTS
 
-WORLDGEN: the folder worldgen of SoarLean-2026-12-08-release.zip (worldspec_py.py, spec_backend.py). OUT gets a folder for
+WORLDGEN: the folder worldgen of the newest SoarLean zip (worldspec_py.py, spec_backend.py). OUT gets a folder for
 each problem, in the form of the Rosie tasks, so that tasks.py and select.py run them.
 
 The families have 68 variants, most of them other ways to solve the same problem. What is written here is each problem once,
@@ -74,7 +74,7 @@ def cages(variant):
     """[(cells, kind, target)] and the size, read from the allowed tuples of values in the family's World version"""
     zipped = f"{OUT}/world-lean"
     if not os.path.isdir(zipped):
-        subprocess.run(["unzip", "-qo", f"{FAM}/families-world-lean-2026-12-07.zip", "kenken/*", "-d", zipped], check=True)
+        subprocess.run(["unzip", "-qo", max(glob.glob(f"{FAM}/families-world-lean-*.zip")), "kenken/*", "-d", zipped], check=True)
     t = re.sub(r"\s+", " ", open(f"{zipped}/kenken/world-lean/{variant}/initialize-kenken.soar").read())
     cand = {v: (int(c), int(x)) for v, c, x in re.findall(r"\((<ov\d+>) \^object-handle \S+ [^)]*?\^coord (\d+) \^value (\d+)", t)}
     rows = {}

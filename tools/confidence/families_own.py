@@ -6,12 +6,12 @@ Usage: families_own.py SOAR-LEAN-AGENTS OUT
 
 families.py starts from the families' descriptions in English. The families' own agents know more: how to rule out candidates in
 KenKen, which square a knight should take next, which block goes where. Here their rules are taken as they are, from
-Tasks/Families/families-world-lean-2026-12-07.zip. Added: a rule that says when the goal is reached (from the ^desired of the task),
+the newest Tasks/Families/families-world-lean-*.zip. Added: a rule that says when the goal is reached (from the ^desired of the task),
 and comments that tell tasks.py what makes up a situation for RL, which operators RL chooses among, and the longest try.
 Two changes, both in the knight's tour: it ends after one closed tour (the family counts 100), and its problem space declares that a
 copy of the state has the squares' ^jump relations. Without them nothing can be looked ahead (the family's agent never does).
 """
-import os, re, sys, zipfile
+import glob, os, re, sys, zipfile
 
 # variant: (objects' attributes, relations, operators to choose from, their other attributes, most actions in a try)
 BLOCKS = ("", "on", "move-block", "", 200)
@@ -48,7 +48,7 @@ def goal(init, task):
 
 if __name__ == "__main__":
     root, out = sys.argv[1:3]
-    z = zipfile.ZipFile(f"{root}/Tasks/Families/families-world-lean-2026-12-07.zip")
+    z = zipfile.ZipFile(max(glob.glob(f"{root}/Tasks/Families/families-world-lean-*.zip")))
     for v, (attrs, rels, ops, more, most) in OWN.items():
         family, name = v.split("/")
         d = f"{family}/world-lean/{name}"

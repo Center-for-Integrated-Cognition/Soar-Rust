@@ -589,6 +589,9 @@ new number could be, and later episodes leave what is always so, as with the con
 
 - a number (`0`), the number of a part (`block-count of argument1`), or the old number with something added or taken away: a part's number, or
   a constant (`+1`). After one episode several of these can be so. The first in the order part added, part, number, part taken away, constant predicts.
+- The number may be on an object that the operator does not name, such as a count on the task object. Until 2026-12-30 such an element was learned
+  but held to be impossible, so it never predicted. That showed when the generator of 29 December made the goal of peg solitaire a count: 0% of goals with a learned
+  model (95% with the files before), and 88% since the correction (2 seeds, `results/regenerated-2026-12-30.txt`).
 - If nothing is left in common, the episode is another element. A number that no such step explains (a product, a maximum) still gets one element per case.
 - It is worked out only in the impasse, and nothing is declared. The compiled rules have the sum in them: `^block-count <b> - (+ <b> <k>)`.
 
@@ -763,7 +766,7 @@ most have no reward and no end to a try. `tools/confidence/families.py` writes t
 
 ### The task families' own agents
 
-The families' own rules as they are (`families-world-lean-2026-12-07.zip`), with an end and a reward added, so that all four agents start with the same knowledge. 26 problems in 8
+The families' own rules as they are (then `families-world-lean-2026-12-07.zip`; the tool takes the newest), with an end and a reward added, so that all four agents start with the same knowledge. 26 problems in 8
 families, right model, 4 seeds, 20 episodes, 90 s a run (`tools/confidence/families_own.py`, `results/families-own-2026-12-28.txt`). In 13 of them the four agents make the same moves:
 the rules leave almost nothing to choose. The other 13:
 

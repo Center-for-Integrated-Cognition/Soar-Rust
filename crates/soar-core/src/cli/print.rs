@@ -216,10 +216,10 @@ impl Agent {
                 }
             }
             if o.rl {
-                // (`print_rl_rules`: the default rules, then the user rules, that `rl_valid_rule`
+                // (`print_rl_rules`: the default rules, the user rules, then the chunks, that `rl_valid_rule`
                 // accepts: one action, a numeric-indifferent preference; with their update
-                // counts, always 0 here, and values)
-                for k in [0, 1] {
+                // counts and values)
+                for k in [0, 1, 3] {
                     let ps: Vec<crate::syntax::Production> = self.pm.iter().rev().filter(|p| ty(p) == k && rl_valid_rule(p)).map(|p| p.full()).collect();
                     for p in ps {
                         if full || o.internal {
