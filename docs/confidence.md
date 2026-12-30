@@ -219,7 +219,8 @@ decisions ("Each mechanism taken out"). Without them a value comes back one step
 
 **Tried instead of the records, and left out:** a step of (H + 1) / (H + n) in place of 1 / n, so that later outcomes count for more.
 With H = 3 the agent takes chains of up to 12 steps (none of 25), and the 40 tasks take 3.5 times the decisions rather than 5 (one
-seed), but walk with a right model goes wrong in some runs (regret 0.013 to 0.026). Soar's own eligibility traces do not help the chains.
+seed), but walk with a right model goes wrong in some runs (regret 0.013 to 0.026). Soar's own eligibility traces do not help the chains;
+corrected ones do, and win back much of what was lost ("Eligibility traces").
 
 **An agent without a model** now has an uncertain impasse at each decision that its RL values leave open, one that brings
 nothing. Turn the impasse on only for an agent that can simulate or predict its operators.
@@ -284,10 +285,75 @@ column "before", the usual update):
 | 25 | 0% | 99% | 726 | 174 |
 | 50 | 2% | 100% | 1,893 | 329 |
 
-(With the values worked out from the one-step records, which are gone since 2026-12-29: it is as in the column "before" again.)
+(With the values worked out from the one-step records, which are gone since 2026-12-29. With corrected eligibility traces: next section.)
 
-Eligibility traces (0.95) do not help the usual update: 0% from 6 steps on. The few runs that still
+Soar's own eligibility traces (0.95) do not help the usual update: 0% from 6 steps on. The few runs that still
 stay settle by chance: the interval is 2 standard errors wide.
+
+## Eligibility traces
+
+2026-12-29. John Laird: "see if they can solve some of the issues and check that Soar has a good implementation", then "make
+eligibility traces on by default".
+
+**Soar 9.6.6's.** The Rust port gives the same values in 8 test agents. Within one episode and with a fixed learning rate they are the textbook's
+Watkins Q(λ). Two flaws, the same in both:
+
+1. With `decay-mode exp` each update that reaches a rule by its trace counts as another use of the rule. Its step 1/n collapses: the first
+   rule of a chain of 4 has the count 36 after 10 tries, and its value hardly moves from then on.
+2. With `temporal-extension off`, traces are not cleared when a sequence of RL operators ends. A later try in the same top state
+   pays into the rules of the one before: a value of 1.22 where nothing is worth more than 1.
+
+Seen in the code only, not tested: when a substate goes, the rules reached by their trace get an update without the expected part;
+and the decay of the traces over a gap uses the length of the present gap, not of the one before.
+
+**Corrected** (`rl --set eligibility-trace-mode corrected|soar`; Soar-Rust only; for Sarsa and Q-learning):
+
+1. One use of an operator is one outcome. What later steps add to its return reaches the rule with the step of that use, and is not
+   counted. With `decay-mode exp` a value is the average of the returns. The variance and the inherited error follow the return.
+2. Traces end with the sequence of RL operators.
+3. With Q-learning, a step that went worse than expected reaches the operators before it only as far as no other operator would have
+   done better there. (Without this, a slip late in a puzzle ruins the way to it: jealous husbands and wives fell to 0% of goals.) Returns that
+   count only where they are better than what is known are used in deep RL too, as lower bounds on the value (Tang 2020,
+   [arXiv 2006.07442](https://arxiv.org/abs/2006.07442)). Here it can make values too high where outcomes are a matter of chance.
+
+Nothing is kept beyond the traces: for each traced rule the last use's step and error, until the sequence ends.
+
+**On by default**, with the rate 0.8. This departs from 9.6.6 for every agent with RL rules. For Soar's behaviour:
+`rl --set eligibility-trace-decay-rate 0` and `rl --set eligibility-trace-mode soar`, or the environment variable `KETRACE=0`, as the comparison tools
+do. GQ(λ) also gets the rate 0.8, but of the corrections only the second; not tested.
+
+What they do (traces off = main at 286be83; before = with the one-step records; standard errors in brackets; results/traces-2026-12-29.txt):
+
+| | before | traces off | 0.8 | 0.9 |
+|---|---|---|---|---|
+| 40 tasks, right model, 2 seeds: goals | 93.5% | 89.3% | 96.7% | 95.7% |
+| decisions | 1 | 5.0 | 2.0 | 1.8 |
+| 40 tasks, learned model, 2 seeds: goals | 89.2% | 76.7% | 89.2% | 88.3% |
+| decisions | 1 | 3.6 | 1.7 | 1.6 |
+| 40 tasks, RL alone, 2 seeds: goals | | 33.5% | 53.4%, +19.8 (3.9) | |
+| planning benchmark, 18 problems, 3 seeds: score | 0.53 | 0.33 | not yet run | 0.40, +0.07 (0.03) |
+| chain of 6, 12, 25, 50 steps: takes the chain (6 seeds) | 100% | 0 to 1% | 100, 54, 0, 0% | |
+| dice, regret | 0.0053 (0.0006) | 0.0073 (0.0021) | 0.0042 (0.0014) | 0.0053 (0.0009) |
+| blackjack, regret | 0.0074 (0.0010) | 0.0066 (0.0005) | 0.0108 | 0.0081 |
+| blackjack, wrong model | | 0.0325 | 0.0387 | 0.0405 |
+| maze, regret | 0.007 (0.005) | 0.042 (0.024) | 0.054 | 0.051 (0.03) |
+| walk, right model, regret (0.95) | 0.0004 | 0.0000 | 0.0056 (0.0036) | |
+| walk, wrong model, regret (0.95) | | 0.0089 | 0.0661 (0.0010) | |
+| RL alone: dice, regret (12 seeds) | | 0.200 (0.005) | 0.126 (0.003) | |
+| RL alone: blackjack | | 0.104 (0.003) | 0.109 (0.002) | |
+| RL alone: maze | | 0.182 (0.019) | 0.257 (0.039) | |
+
+With a rate of 1 chains of all lengths are taken. Without the third correction, 0.9 took 100, 98, 44, 0% of the chains, and the 40 tasks reached
+90.0% of goals.
+
+**What they do not solve.**
+
+1. A wrong model does more harm: in `walk` the imagined returns are passed back whole, and the agent settles on them.
+2. Tasks of chance: blackjack and the maze are somewhat worse, also for RL alone.
+3. Tri-peaks solitaire with a learned model stays at 5 to 8% of goals (76 points were lost with the one-step records).
+4. Most of the loss in the planning benchmark stays (0.40, and 0.53 with the one-step records; difference -0.13, standard error 0.04). By domain, before,
+   traces off, 0.9: navigation 0.60, 0.23, 0.47; elevators 0.39, 0.13, 0.34; academic advising 0.47, -0.01, 0.02; wildfire 0.58, 0.17, 0.20;
+   system administration 0.44, 0.39, 0.28. These tasks pay at every step, and all is chance.
 
 ## Past episodes in place of an action model
 

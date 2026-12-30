@@ -1,7 +1,7 @@
 # The stable version (2026-12-29)
 
 What is frozen, so that later work (first: RL rules that generalize) starts from a fixed point. A change to
-anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessions.md`.
+anything in items 1 to 4 needs the checks in item 6 and an entry in `docs/sessions.md`.
 
 ## What it holds
 
@@ -20,18 +20,20 @@ anything in lists 1 to 3 needs the checks in list 5 and an entry in `docs/sessio
    | forget | on (4,096) |
 
    What several of these numbers should be was never tested by itself: z, variance and max-error.
-3. **The libraries that `library/all.soar` loads**: rewards, lookahead, world, recall, models, explore.
+3. **Eligibility traces**, corrected and on by default for every agent with RL rules (rate 0.8; "Eligibility traces" in confidence.md).
+   `KETRACE=0` gives Soar 9.6.6's behaviour, which is off.
+4. **The libraries that `library/all.soar` loads**: rewards, lookahead, world, recall, models, explore.
 
 ## What it does not hold
 
-4. Experimental, and may change or go:
+5. Experimental, and may change or go:
    1. `library/search.soar` (needs a right model and a changed soar-library)
    2. `library/elements.soar` (`models.soar` takes its place)
    3. `library/progress.soar`
 
 ## Checks
 
-5. Run these before a change to the stable part is merged:
+6. Run these before a change to the stable part is merged:
    1. `cargo test --release -p soar-core --features soar-rust`
    2. the regression agents against Soar 9.6.6 (`tools/runcmp.py`, `clicmp.py`, `explaincmp.py`, `xmlcmp.py`)
    3. the task families against Soar 9.6.6 (`tools/bench/families.py`)

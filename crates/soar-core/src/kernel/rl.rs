@@ -41,6 +41,13 @@ pub struct RlParams {
     pub decay_mode: u8,
     pub et_decay_rate: f64,
     pub et_tolerance: f64,
+    /// `eligibility-trace-mode corrected` (not in Soar 9.6.6; for sarsa and q-learning):
+    ///   - an operator's use is one outcome, however many later steps add to its return, so with
+    ///     `decay-mode exp` its rules take the average of their returns;
+    ///   - traces end with the sequence of RL operators (with `temporal-extension off`);
+    ///   - with q-learning, a step that went worse than expected reaches the operators before it only as far as
+    ///     no other operator would have done better there.
+    pub et_corrected: bool,
     pub temporal_extension: bool,
     pub hrl_discount: bool,
     pub temporal_discount: bool,
@@ -56,6 +63,8 @@ pub struct RlParams {
 
 impl Default for RlParams {
     fn default() -> Self {
+        // (on by default in Soar-Rust, John 2026-12-29; KETRACE=0 turns them off for comparisons with Soar)
+        let traces = std::env::var("KETRACE").map_or(true, |v| v != "0");
         RlParams {
             learning: false,
             discount_rate: 0.9,
@@ -64,8 +73,9 @@ impl Default for RlParams {
             meta_learning_rate: 0.1,
             learning_policy: SARSA,
             decay_mode: DECAY_NORMAL,
-            et_decay_rate: 0.0,
+            et_decay_rate: if traces { 0.8 } else { 0.0 },
             et_tolerance: 0.001,
+            et_corrected: traces,
             temporal_extension: true,
             hrl_discount: false,
             temporal_discount: true,
@@ -96,11 +106,13 @@ pub struct Rl {
     /// `rl_template_count`.
     pub template_count: i64,
     pub init_count: u64,
+    /// The best other value of the decision being made.
+    pub second: f64,
 }
 
 impl Default for Rl {
     fn default() -> Self {
-        Rl { p: RlParams::default(), stats: RlStats::default(), template_count: 1, init_count: 0 }
+        Rl { p: RlParams::default(), stats: RlStats::default(), template_count: 1, init_count: 0, second: f64::NEG_INFINITY }
     }
 }
 
@@ -135,6 +147,16 @@ impl Default for RlProd {
     }
 }
 
+/// One use of an RL rule whose return is still coming in.
+#[derive(Clone, Copy, Debug)]
+pub struct Visit {
+    /// The step of this use, of the rule's value and of its evidence.
+    a: f64,
+    b: f64,
+    real: bool,
+    pub ev: super::confidence::Return,
+}
+
 /// `rl_data` (a goal's).
 #[derive(Clone, Debug)]
 pub struct RlData {
@@ -142,9 +164,13 @@ pub struct RlData {
     pub traces: Vec<(u32, f64)>,
     /// `prev_op_rl_rules`.
     pub prev_rules: Vec<u32>,
+    /// With corrected traces: the last use of each traced rule (its trace is in `traces`).
+    pub visits: std::collections::BTreeMap<u32, Visit>,
     /// The `^reward-link` identifier.
     pub link: Sym,
     pub previous_q: f64,
+    /// The value of the best other operator when this one was selected.
+    pub second: f64,
     pub reward: f64,
     pub rho: f64,
     pub gap_age: u32,
@@ -157,7 +183,7 @@ pub struct RlData {
 
 impl RlData {
     pub fn new(link: Sym) -> RlData {
-        RlData { traces: vec![], prev_rules: vec![], link, previous_q: 0.0, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false }
+        RlData { traces: vec![], prev_rules: vec![], visits: Default::default(), link, previous_q: 0.0, second: f64::NEG_INFINITY, reward: 0.0, rho: 1.0, gap_age: 0, hrl_age: 0, real: None, was_real: false }
     }
     fn trace_ix(&self, p: u32) -> Result<usize, usize> {
         self.traces.binary_search_by_key(&p, |t| t.0)
@@ -368,12 +394,14 @@ impl Kernel {
             p = next;
         }
         let (nv, rho) = (self.prefs.get(cand).numeric_value, self.prefs.get(cand).rl_rho);
+        let second = std::mem::replace(&mut self.rl.second, f64::NEG_INFINITY);
+        self.rl_data(goal).second = second;
         if just_fired > 0 {
             let d = self.rl_data(goal);
             d.previous_q = nv;
             d.rho = rho;
         } else {
-            let tracing = self.rl_tracing();
+            let (tracing, corrected) = (self.rl_tracing(), self.rl.p.et_corrected);
             let d = self.rl_data(goal);
             if tracing && using_gaps && d.gap_age == 0 && !d.prev_rules.is_empty() {
                 let msg = format!("gap started ({})", self.id_name(goal));
@@ -386,6 +414,10 @@ impl Kernel {
                 let d = self.rl_data(goal);
                 d.previous_q = nv;
                 d.rho = 1.0;
+                // (the end of a sequence: what comes later is not its return)
+                if corrected {
+                    d.traces.clear();
+                }
             } else {
                 let d = self.rl_data(goal);
                 if !d.prev_rules.is_empty() {
@@ -466,6 +498,7 @@ impl Kernel {
                     t.1 *= d.rho;
                 }
             }
+            let visits = lambda != 0.0 && pr.et_corrected && pr.learning_policy & GQL == 0;
             let mut sum_old_ecr = 0.0;
             let mut sum_old_efr = 0.0;
             let mut dot_w_phi = 0.0;
@@ -478,6 +511,7 @@ impl Kernel {
                     sum_old_ecr += r.ecr;
                     sum_old_efr += r.efr;
                     match d.trace_ix(p) {
+                        Ok(j) if visits => d.traces[j].1 = inc,
                         Ok(j) => d.traces[j].1 += inc,
                         Err(j) => d.traces.insert(j, (p, inc)),
                     }
@@ -501,7 +535,43 @@ impl Kernel {
             for t in &d.traces {
                 dot_w_e += self.prods[t.0 as usize].rl.gql * t.1;
             }
+            if visits {
+                let ts: Vec<u32> = d.traces.iter().map(|t| t.0).collect();
+                d.visits.retain(|p, _| ts.binary_search(p).is_ok());
+            }
+            // (what went worse than expected reaches the operators before only as far as no other operator would have done better)
+            let floor = if visits && pr.learning_policy == Q_LEARNING { (d.second - (sum_old_ecr + sum_old_efr)).min(0.0) } else { f64::NEG_INFINITY };
+            let back = delta_t.max(floor);
             for &(p, e) in &d.traces {
+                // (an operator used before: its return goes on, and it is not a new outcome)
+                if visits && !d.prev_rules.contains(&p) {
+                    let Some(v) = d.visits.get_mut(&p) else { continue };
+                    let r = &mut self.prods[p as usize].rl;
+                    let (old_ecr, old_efr) = (r.ecr, r.efr);
+                    if back > delta_t {
+                        r.efr += v.a * e * back;
+                    } else {
+                        r.ecr += v.a * e * (d.reward - sum_old_ecr);
+                        if update_efr {
+                            r.efr += v.a * e * (discount * op_value - sum_old_efr);
+                        }
+                    }
+                    if r.conf.n() > 0.0 {
+                        let next = conf.unwrap_or(0.0);
+                        let x = r.conf.go_on(v.real, v.b, e, back, next, lambda, &mut v.ev);
+                        if x && conf.is_some() {
+                            let q = self.conf_combined(p);
+                            let r = &mut self.prods[p as usize].rl;
+                            r.efr = q - r.ecr;
+                        }
+                    }
+                    if tracing {
+                        let r = &self.prods[p as usize].rl;
+                        let (new_ecr, new_efr) = (r.ecr, r.efr);
+                        self.rl_log(&pr, p, (old_ecr, old_efr), (new_ecr, new_efr));
+                    }
+                    continue;
+                }
                 let r = &mut self.prods[p as usize].rl;
                 let (old_ecr, old_efr, old_gql) = (r.ecr, r.efr, r.gql);
                 let adjusted_alpha = match pr.decay_mode {
@@ -528,35 +598,24 @@ impl Kernel {
                 r.ecr = new_ecr;
                 r.efr = new_efr;
                 r.gql = new_gql;
+                if visits {
+                    d.visits.insert(p, Visit { a: adjusted_alpha, b: adjusted_alpha, real, ev: Default::default() });
+                }
                 // (evidence that came with the rule is kept up even with confidence off)
                 if let Some(next) = conf.or((r.conf.n() > 0.0).then_some(0.0)) {
                     // (each kind of evidence is averaged by its own count)
                     let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
                     let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
+                    if visits {
+                        d.visits.insert(p, Visit { a: adjusted_alpha, b: a, real, ev: r.conf.visit(real, delta_t, old_ecr + old_efr, next) });
+                    }
                     if let (Some(v), true) = (self.conf_update_rule(p, real, a * e, delta_t, old_ecr + old_efr, next), conf.is_some()) {
                         self.prods[p as usize].rl.efr = v - new_ecr;
                     }
                 }
                 if tracing {
                     let new_efr = self.prods[p as usize].rl.efr;
-                    let new_combined = new_ecr + new_efr;
-                    let line = format!(
-                        "RL update {} {} {} {} -> {} {} {}",
-                        self.prods[p as usize].name,
-                        os(old_ecr),
-                        os(old_efr),
-                        os(old_ecr + old_efr),
-                        os(new_ecr),
-                        os(new_efr),
-                        os(new_combined)
-                    );
-                    if !pr.update_log_path.is_empty() {
-                        use std::io::Write;
-                        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&pr.update_log_path) {
-                            let _ = writeln!(f, "{}", line);
-                        }
-                    }
-                    self.rl_print(line, false);
+                    self.rl_log(&pr, p, (old_ecr, old_efr), (new_ecr, new_efr));
                 }
             }
             // (a `std::set<production*>` of the rules to give their new values)
@@ -594,6 +653,27 @@ impl Kernel {
         d.gap_age = 0;
         d.hrl_age = 0;
         d.reward = 0.0;
+    }
+
+    fn rl_log(&mut self, pr: &RlParams, p: u32, (old_ecr, old_efr): (f64, f64), (new_ecr, new_efr): (f64, f64)) {
+        let new_combined = new_ecr + new_efr;
+        let line = format!(
+            "RL update {} {} {} {} -> {} {} {}",
+            self.prods[p as usize].name,
+            os(old_ecr),
+            os(old_efr),
+            os(old_ecr + old_efr),
+            os(new_ecr),
+            os(new_efr),
+            os(new_combined)
+        );
+        if !pr.update_log_path.is_empty() {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(&pr.update_log_path) {
+                let _ = writeln!(f, "{}", line);
+            }
+        }
+        self.rl_print(line, false);
     }
 
     /// `rl_watkins_clear`.

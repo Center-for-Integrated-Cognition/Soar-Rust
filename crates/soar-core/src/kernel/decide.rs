@@ -787,6 +787,7 @@ impl Kernel {
                     self.prefs.get_mut(c).rl_rho = 1.0;
                 }
             }
+            self.rl.second = cl.iter().filter(|&&c| c != r).map(|&c| self.prefs.get(c).numeric_value).fold(f64::NEG_INFINITY, f64::max);
             let goal = self.slots.get(s).id;
             if self.conf_on() {
                 let next = if policy & OFF_POLICY != 0 { cl.iter().copied().find(|&c| self.prefs.get(c).numeric_value == top_value).unwrap_or(r) } else { r };
