@@ -353,7 +353,7 @@ With a rate of 1 chains of all lengths are taken. Without the third correction, 
 3. Tri-peaks solitaire with a learned model stays at 5 to 8% of goals (76 points were lost with the one-step records).
 4. Most of the loss in the planning benchmark stays (0.40, and 0.53 with the one-step records; difference -0.13, standard error 0.04). By domain, before,
    traces off, 0.9: navigation 0.60, 0.23, 0.47; elevators 0.39, 0.13, 0.34; academic advising 0.47, -0.01, 0.02; wildfire 0.58, 0.17, 0.20;
-   system administration 0.44, 0.39, 0.28. These tasks pay at every step, and all is chance.
+   system administration 0.44, 0.39, 0.28. Why is not known.
 
 ## Past episodes in place of an action model
 
