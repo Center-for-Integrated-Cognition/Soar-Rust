@@ -218,6 +218,7 @@ Nearly all of it comes from the one-step records: with them alone taken out, goa
 decisions ("Each mechanism taken out"). Without them a value comes back one step for each visit.
 
 **Tried instead of the records, and left out:** a step of (H + 1) / (H + n) in place of 1 / n, so that later outcomes count for more.
+(Since 2026-12-30 this is the setting `rl --set decay-mode-recency H`, off by default: [ippc.md](ippc.md), "Where the loss since 2026-12-29 comes from".)
 With H = 3 the agent takes chains of up to 12 steps (none of 25), and the 40 tasks take 3.5 times the decisions rather than 5 (one
 seed), but walk with a right model goes wrong in some runs (regret 0.013 to 0.026). Soar's own eligibility traces do not help the chains;
 corrected ones do, and win back much of what was lost ("Eligibility traces").

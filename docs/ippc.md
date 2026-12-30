@@ -196,7 +196,7 @@ problems are 0.05 to 0.08 for a difference, so only the first two lines are sure
 5. Not explained: academic advising (0.46 before, 0 to 0.12 in all others), where the reward is many moves away and each costs something.
 
 **The fuller test of recent outcomes counting more** (John: "Build and test it"), as an RL setting `decay-mode-recency` H: step (H + 1) / (H + n). Raw:
-`results/recency-2026-12-30.txt`; the change is `results/recency-2026-12-30.patch`, not applied.
+`results/recency-2026-12-30.txt`. John: "keep as an optional setting"; it is off (0) by default.
 
 | | main | H = 3 | H = 10 |
 |---|---|---|---|

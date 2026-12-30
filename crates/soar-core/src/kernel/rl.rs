@@ -48,6 +48,9 @@ pub struct RlParams {
     ///   - with q-learning, a step that went worse than expected reaches the operators before it only as far as
     ///     no other operator would have done better there.
     pub et_corrected: bool,
+    /// `decay-mode-recency` H (not in Soar 9.6.6): with `decay-mode exp` the step is (H + 1) / (H + n), not 1 / n, so
+    /// that recent outcomes count for more than those from before the agent knew how to go on.
+    pub recency: f64,
     /// The decay rate was set, so it no longer goes with the learning policy (`default_traces`).
     pub et_set: bool,
     pub temporal_extension: bool,
@@ -92,6 +95,7 @@ impl Default for RlParams {
             et_tolerance: 0.001,
             et_corrected: traces,
             et_set: !traces,
+            recency: 0.0,
             temporal_extension: true,
             hrl_discount: false,
             temporal_discount: true,
@@ -591,7 +595,7 @@ impl Kernel {
                 let r = &mut self.prods[p as usize].rl;
                 let (old_ecr, old_efr, old_gql) = (r.ecr, r.efr, r.gql);
                 let adjusted_alpha = match pr.decay_mode {
-                    DECAY_EXP => 1.0 / (r.update_count + 1.0),
+                    DECAY_EXP => (pr.recency + 1.0) / (pr.recency + r.update_count + 1.0),
                     DECAY_LOG => 1.0 / ((r.update_count + 1.0).ln() + 1.0),
                     DECAY_DBD => {
                         r.dbd_beta = r.dbd_beta + theta * delta_t * 1.0 * r.dbd_h;
@@ -621,7 +625,7 @@ impl Kernel {
                 if let Some(next) = conf.or((r.conf.n() > 0.0).then_some(0.0)) {
                     // (each kind of evidence is averaged by its own count)
                     let (k, other) = if real { (r.conf.real.n, r.conf.sim.n) } else { (r.conf.sim.n, r.conf.real.n) };
-                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { 1.0 / (k + 1.0) } else { adjusted_alpha };
+                    let a = if pr.decay_mode == DECAY_EXP && other > 0.0 { (pr.recency + 1.0) / (pr.recency + k + 1.0) } else { adjusted_alpha };
                     if visits {
                         d.visits.insert(p, Visit { a: adjusted_alpha, b: a, real, ev: r.conf.visit(real, delta_t, old_ecr + old_efr, next) });
                     }

@@ -11,6 +11,8 @@ enum K {
     Bool,
     /// A decimal in [0, 1].
     Unit,
+    /// A decimal not below 0.
+    NotNeg,
     /// A decimal above 0.
     Pos,
     Choice(&'static [&'static str]),
@@ -34,6 +36,7 @@ const PARAMS: &[(&str, K)] = &[
     ("eligibility-trace-tolerance", K::Pos),
     // (not in Soar 9.6.6)
     ("eligibility-trace-mode", K::Choice(TRACES)),
+    ("decay-mode-recency", K::NotNeg),
     ("temporal-extension", K::Bool),
     ("hrl-discount", K::Bool),
     ("temporal-discount", K::Bool),
@@ -97,6 +100,7 @@ impl Agent {
             "eligibility-trace-decay-rate" => dec(p.et_decay_rate),
             "eligibility-trace-tolerance" => dec(p.et_tolerance),
             "eligibility-trace-mode" => choice_of(TRACES, p.et_corrected as u8),
+            "decay-mode-recency" => dec(p.recency),
             "temporal-extension" => onoff(p.temporal_extension),
             "hrl-discount" => onoff(p.hrl_discount),
             "temporal-discount" => onoff(p.temporal_discount),
@@ -121,6 +125,7 @@ impl Agent {
         match kind {
             K::Bool if val != "on" && val != "off" => return bad(),
             K::Unit if !(0.0..=1.0).contains(&x) => return bad(),
+            K::NotNeg if !(x >= 0.0 && x.is_finite()) => return bad(),
             K::Pos if x <= 0.0 => return bad(),
             K::Choice(cs) if !cs.contains(&val) => return bad(),
             _ => {}
@@ -156,6 +161,7 @@ impl Agent {
             }
             "eligibility-trace-tolerance" => p.et_tolerance = x,
             "eligibility-trace-mode" => p.et_corrected = ix(TRACES) == 1,
+            "decay-mode-recency" => p.recency = x,
             "temporal-extension" => p.temporal_extension = on,
             "hrl-discount" => p.hrl_discount = on,
             "temporal-discount" => p.temporal_discount = on,
@@ -205,6 +211,9 @@ impl Agent {
         l("------------".into());
         for n in ["chunk-stop", "decay-mode", "meta", "meta-learning-rate", "update-log-path"] {
             l(format!("{}: {}", n, g(n)));
+        }
+        if self.k.rl.p.recency != 0.0 {
+            l(format!("decay-mode-recency: {}", g("decay-mode-recency")));
         }
         l(String::new());
         for n in ["apoptosis", "apoptosis-decay", "apoptosis-thresh"] {
