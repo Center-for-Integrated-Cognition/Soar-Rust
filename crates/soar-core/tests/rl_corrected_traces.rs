@@ -79,9 +79,9 @@ fn with_decay_mode_exp_a_value_is_the_average_return() {
 }
 
 /// Two moves, the second of which loses all, with a rule for each. What the first one is worth after the first try.
-fn first_move(other: bool) -> f64 {
+fn first_move(policy: &str, other: bool) -> f64 {
     let a = Agent::new();
-    for c in ["trace 0", "rl --set learning on", "rl --set temporal-extension off", "rl --set learning-policy q-learning", "rl --set decay-mode exp",
+    for c in ["trace 0", "rl --set learning on", "rl --set temporal-extension off", &format!("rl --set learning-policy {policy}"), "rl --set decay-mode exp",
               "rl --set eligibility-trace-decay-rate 0.9", "rl --set eligibility-trace-mode corrected", "decide indifferent-selection --epsilon-greedy",
               "decide indifferent-selection --epsilon 0", "decide indifferent-selection --first"] {
         a.execute(c).unwrap();
@@ -113,8 +113,10 @@ fn first_move(other: bool) -> f64 {
 
 #[test]
 fn a_loss_that_another_operator_avoids_is_not_passed_back() {
-    assert!((first_move(false) + 0.81).abs() < 1e-9);
-    assert_eq!(first_move(true), 0.0);
+    for p in ["q-learning", "sarsa"] {
+        assert!((first_move(p, false) + 0.81).abs() < 1e-9, "{p}");
+        assert_eq!(first_move(p, true), 0.0, "{p}");
+    }
 }
 
 #[test]

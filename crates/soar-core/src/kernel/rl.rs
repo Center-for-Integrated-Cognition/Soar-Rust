@@ -45,7 +45,7 @@ pub struct RlParams {
     ///   - an operator's use is one outcome, however many later steps add to its return, so with
     ///     `decay-mode exp` its rules take the average of their returns;
     ///   - traces end with the sequence of RL operators (with `temporal-extension off`);
-    ///   - with q-learning, a step that went worse than expected reaches the operators before it only as far as
+    ///   - a step that went worse than expected reaches the operators before it only as far as
     ///     no other operator would have done better there.
     pub et_corrected: bool,
     /// `decay-mode-recency` H (not in Soar 9.6.6): with `decay-mode exp` the step is (H + 1) / (H + n), not 1 / n, so
@@ -560,7 +560,7 @@ impl Kernel {
                 d.visits.retain(|p, _| ts.binary_search(p).is_ok());
             }
             // (what went worse than expected reaches the operators before only as far as no other operator would have done better)
-            let floor = if visits && pr.learning_policy == Q_LEARNING { (d.second - (sum_old_ecr + sum_old_efr)).min(0.0) } else { f64::NEG_INFINITY };
+            let floor = if visits { (d.second - (sum_old_ecr + sum_old_efr)).min(0.0) } else { f64::NEG_INFINITY };
             let back = delta_t.max(floor);
             for &(p, e) in &d.traces {
                 // (an operator used before: its return goes on, and it is not a new outcome)
