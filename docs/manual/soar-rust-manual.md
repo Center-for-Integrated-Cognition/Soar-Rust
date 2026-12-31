@@ -551,6 +551,7 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
 7. `load library` with no arguments does not crash.
 8. `load rete-network`: a file that cannot be read leaves the agent as it was. Soar empties the agent first, and can crash.
    After loading, templates know the RL rules they made before. Soar can make some of them a second time.
+   So can Soar-Rust with a file that Soar saved, if those rules test the superstate.
 9. `chunk --stats` prints the statistics, as `chunk stats` does. Soar prints the summary of settings.
 
 ---

@@ -49,7 +49,8 @@ Rete-network files are in 9.6.6's format, and each program loads the other's. Di
   9.6.6 keeps six decimals and drops the rest; it skips what Soar-Rust adds at the end of a file
 - a file that can't be read leaves the agent as it was, and the reason is printed. 9.6.6 empties the
   agent first, and crashes on a file of another kind
-- after loading, templates know the rules they made before. 9.6.6 can make some of them a second time
+- after loading, templates know the rules they made before. 9.6.6 can make some of them a second time.
+  So can Soar-Rust with a file that 9.6.6 saved, if the rules test the superstate
 - a join on a value (an extension of this kernel's Rete) is written as an unhashed join, which 9.6.6
   runs correctly but more slowly
 - inside a negation that holds another negation, the positive conditions come first
