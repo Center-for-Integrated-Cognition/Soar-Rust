@@ -390,6 +390,10 @@ Speeds up rules in which a condition introduces a new identifier but its value i
 placed earlier in the rule, where a condition with a variable attribute or a declared multi-attribute of 8 or more
 would otherwise come first.
 
+When a later condition links `<r>` to something already matched, such as `(<d> ^relation <r>)` with `<d>` bound, the join
+gives only the `<r>` that are linked. For each match it starts from the shorter side, the elements that have the value or
+the links of `<d>`, so a value that many elements share does not make many partial matches.
+
 1. It applies to rules loaded after the command. In a file, it applies to all the rules loaded with that file.
 2. `rete` alone prints the setting.
 3. It can change the order of firings within a wave (section 3).

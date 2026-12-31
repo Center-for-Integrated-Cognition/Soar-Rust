@@ -81,6 +81,9 @@ pub enum Kind {
     Dead,
     /// `DUMMY_MATCHES_BNODE`: collects the tokens a node passes down.
     Dm,
+    /// (extension) The guard of a value join (`Kernel::guard_for`): an entry in the list of the
+    /// linking condition's alpha memory only, not in the tree of nodes. Its `partner` is the join.
+    Guard,
 }
 
 #[derive(Clone, Debug)]
@@ -108,6 +111,8 @@ pub struct Node {
     pub tokens: Head,
     pub partner: u32,
     pub prod: u32,
+    /// (extension) A value join's guard node, or NIL.
+    pub guard: u32,
 }
 
 impl Node {
@@ -132,6 +137,7 @@ impl Node {
             tokens: Head::default(),
             partner: NIL,
             prod: NIL,
+            guard: NIL,
         }
     }
 }
@@ -668,6 +674,9 @@ impl Kernel {
     /// Join token `t` with the elements of `am` (those with id `r` when `r` is set).
     fn join_left(&mut self, node: u32, am: u32, t: u32, r: Sym, hashed: bool) {
         let hf = self.nodes[node as usize].hf;
+        if self.nodes[node as usize].guard != NIL {
+            return self.guarded_join_left(node, am, t, r);
+        }
         let mut rm = if hashed { self.rm_first(am, r, hf) } else { self.ams[am as usize].right_mems.first };
         while rm != NIL {
             let next = if hashed { self.rm_next(rm, am, r, hf) } else { self.rms.get(rm).amlink.next };
@@ -867,6 +876,7 @@ impl Kernel {
             Kind::Pos => self.pos_right(node, w),
             Kind::Mp => self.mp_right(node, w),
             Kind::Neg => self.neg_right(node, w),
+            Kind::Guard => self.guard_right(node, w),
             _ => {}
         }
     }
@@ -885,7 +895,7 @@ impl Kernel {
         let mut t = self.first_tok(parent, hashed, id);
         while t != NIL {
             let next = self.next_tok(t, hashed);
-            if self.tests_ok(node, t, w) {
+            if self.tests_ok(node, t, w) && self.guard_ok(node, t, w) {
                 self.children_add(node, t, w);
             }
             t = next;
@@ -908,11 +918,224 @@ impl Kernel {
         let mut t = self.first_tok(node, hashed, id);
         while t != NIL {
             let next = self.next_tok(t, hashed);
-            if self.tests_ok(node, t, w) {
+            if self.tests_ok(node, t, w) && self.guard_ok(node, t, w) {
                 self.children_add(node, t, w);
             }
             t = next;
         }
+    }
+
+    // ---- guarded value joins (an extension to Soar's Rete) ----
+    //
+    // A value join `(<r> ^const <v>)`, `<v>` bound and `<r>` new, gives one token for each element
+    // with that value, however few of them the rest of the rule can use. When a later condition
+    // `(<d> ^attr <r>)` with `<d>` already bound links `<r>` to the match, no other `<r>` can lead
+    // to a match, so the join passes down only the `<r>` that such an element links now. It finds
+    // them from the shorter side: the elements with value `<v>`, or `<d>`'s links. When a link is
+    // added later, the guard node, which sits in the link's alpha memory after the nodes below
+    // the join and before those above it, passes down what the join held back. (Tokens
+    // whose link goes away stay until another of their elements goes, as the condition itself
+    // drops their matches.)
+
+    /// Whether alpha memory `am` has an element with identifier `id` and value `val`: looked up
+    /// from both sides at once, so at the cost of the shorter.
+    fn am_has(&self, am: u32, id: Sym, val: Sym) -> bool {
+        let mut a = self.rm_first(am, id, 0);
+        let mut b = self.rm_first(am, val, 2);
+        while a != NIL && b != NIL {
+            if self.wmes.get(self.rms.get(a).w).val == val || self.rms.get(b).id == id {
+                return true;
+            }
+            a = self.rm_next(a, am, id, 0);
+            b = self.rm_next(b, am, val, 2);
+        }
+        false
+    }
+
+    /// The identifier whose links the guard of `node` tests, in the join's left token `t`.
+    #[inline]
+    fn guard_id(&self, guard: u32, t: u32) -> Sym {
+        let (up, f) = self.nodes[guard as usize].hash.unwrap();
+        self.wmes.get(self.tok_wme(t, up)).field(f)
+    }
+
+    /// Whether the join `node` may pass down left token `t` with element `w`.
+    #[inline]
+    fn guard_ok(&self, node: u32, t: u32, w: u32) -> bool {
+        let g = self.nodes[node as usize].guard;
+        g == NIL || self.am_has(self.nodes[g as usize].am, self.guard_id(g, t), self.wmes.get(w).id)
+    }
+
+    /// `join_left` of a guarded value join.
+    fn guarded_join_left(&mut self, node: u32, am: u32, t: u32, v: Sym) {
+        let g = self.nodes[node as usize].guard;
+        let gam = self.nodes[g as usize].am;
+        let d = self.guard_id(g, t);
+        let (mut a, mut b) = (self.rm_first(am, v, 2), self.rm_first(gam, d, 0));
+        while a != NIL && b != NIL {
+            a = self.rm_next(a, am, v, 2);
+            b = self.rm_next(b, gam, d, 0);
+        }
+        if a == NIL {
+            let mut rm = self.rm_first(am, v, 2);
+            while rm != NIL {
+                let next = self.rm_next(rm, am, v, 2);
+                let w = self.rms.get(rm).w;
+                if self.tests_ok(node, t, w) && self.am_has(gam, d, self.wmes.get(w).id) {
+                    self.children_add(node, t, w);
+                }
+                rm = next;
+            }
+            return;
+        }
+        // (a link attribute that is a variable can link the same identifier twice)
+        let once = self.ams[gam as usize].attr != NIL;
+        let mut seen: smallvec::SmallVec<[Sym; 8]> = Default::default();
+        let mut rm = self.rm_first(gam, d, 0);
+        while rm != NIL {
+            let next = self.rm_next(rm, gam, d, 0);
+            let r = self.wmes.get(self.rms.get(rm).w).val;
+            if once || !seen.contains(&r) {
+                if !once {
+                    seen.push(r);
+                }
+                let mut x = self.rm_first(am, r, 0);
+                while x != NIL {
+                    let xn = self.rm_next(x, am, r, 0);
+                    let w = self.rms.get(x).w;
+                    if self.wmes.get(w).val == v && self.tests_ok(node, t, w) {
+                        self.children_add(node, t, w);
+                    }
+                    x = xn;
+                }
+            }
+            rm = next;
+        }
+    }
+
+    /// A new link `w` in the alpha memory of a guard: what its join held back for want of it.
+    fn guard_right(&mut self, guard: u32, w: u32) {
+        let node = self.nodes[guard as usize].partner;
+        let (d, r) = {
+            let x = self.wmes.get(w);
+            (x.id, x.val)
+        };
+        let am = self.nodes[node as usize].am;
+        let mem = if self.nodes[node as usize].kind == Kind::Pos { self.nodes[node as usize].parent } else { node };
+        if self.nodes[mem as usize].tokens.is_empty() {
+            return;
+        }
+        let mut x = self.rm_first(am, r, 0);
+        while x != NIL {
+            let xn = self.rm_next(x, am, r, 0);
+            let jw = self.rms.get(x).w;
+            let mut t = self.first_tok(mem, true, self.wmes.get(jw).val);
+            while t != NIL {
+                let next = self.next_tok(t, true);
+                if self.guard_id(guard, t) == d && self.tests_ok(node, t, jw) {
+                    let mut c = self.nodes[node as usize].first_child;
+                    while c != NIL {
+                        let cn = self.nodes[c as usize].next_sibling;
+                        if !self.has_child_tok(c, t, jw) {
+                            self.left_add(c, t, jw);
+                        }
+                        c = cn;
+                    }
+                }
+                t = next;
+            }
+            x = xn;
+        }
+    }
+
+    /// Whether `node` has the token of (`t`, `w`): among `t`'s children or `w`'s tokens,
+    /// whichever list ends first.
+    fn has_child_tok(&self, node: u32, t: u32, w: u32) -> bool {
+        let mut a = self.toks.get(t).children.first;
+        let mut b = self.wmes.get(w).tokens.first;
+        while a != NIL && b != NIL {
+            let (x, y) = (self.toks.get(a), self.toks.get(b));
+            if (x.node == node && x.w == w) || (y.node == node && y.parent == t) {
+                return true;
+            }
+            a = x.sib.next;
+            b = y.wlink.next;
+        }
+        false
+    }
+
+    /// The guard for a value join at depth `d` on `<r>`, the identifier of `p`: the first
+    /// condition of `rest` (a constant attribute before a variable one) that has `<r>` as its value
+    /// and an identifier bound above the join. Its alpha memory and where the identifier is.
+    /// None with `rete value-joins off`, which keeps to Soar's joins.
+    fn guard_for(&mut self, vars: &Vars, d: u32, p: &Pat, am: u32, rest: &[RC]) -> Option<(u32, (u32, u8))> {
+        if !crate::matching::reorder::value_order() {
+            return None;
+        }
+        fn var(t: &Test) -> Option<&str> {
+            t.iter().find_map(|st| match st {
+                STest::Var(v) => Some(v.as_str()),
+                _ => None,
+            })
+        }
+        let r = var(&p.id)?;
+        let mut best: Option<(bool, SSym, bool, (u32, u8))> = None;
+        for c in rest {
+            let RC::Pos(q) = c else { continue };
+            if var(&q.val) != Some(r) {
+                continue;
+            }
+            let Some(i) = var(&q.id) else { continue };
+            let Some(&(_, dv, fv)) = vars.iter().find(|x| x.0 == i) else { continue };
+            if dv >= d {
+                continue;
+            }
+            let k = q.attr.iter().find_map(|st| match st {
+                STest::Const(c) => Some(c.clone()),
+                _ => None,
+            });
+            match k {
+                Some(k) => {
+                    best = Some((true, k, q.acc, (d - dv, fv)));
+                    break;
+                }
+                None if best.is_none() => best = Some((false, SSym::Str("".into()), q.acc, (d - dv, fv))),
+                None => {}
+            }
+        }
+        let (constant, k, acc, at) = best?;
+        let attr = if constant { self.syms.intern(&k) } else { NIL };
+        let gam = self.am_for(NIL, attr, NIL, acc);
+        // (one memory for both conditions: a new element would be seen by the join and the guard)
+        if gam == am {
+            return None;
+        }
+        Some((gam, at))
+    }
+
+    /// Whether node `y` is guarded as `g` says.
+    fn same_guard(&self, y: &Node, g: Option<(u32, (u32, u8))>) -> bool {
+        match (y.guard, g) {
+            (NIL, None) => true,
+            (NIL, _) | (_, None) => false,
+            (n, Some((am, at))) => {
+                let x = &self.nodes[n as usize];
+                x.am == am && x.hash == Some(at)
+            }
+        }
+    }
+
+    /// Gives the join `node` (just made, without children) its guard.
+    fn add_guard(&mut self, node: u32, (am, at): (u32, (u32, u8))) {
+        let mut n = Node::new(Kind::Guard, NIL);
+        n.am = am;
+        n.hash = Some(at);
+        n.partner = node;
+        let g = self.alloc_node(n);
+        let na = self.nearest_same_am(node, am);
+        self.nodes[g as usize].nearest = na;
+        self.relink_right(g);
+        self.nodes[node as usize].guard = g;
     }
 
     fn neg_right(&mut self, node: u32, w: u32) {
@@ -1299,7 +1522,12 @@ impl Kernel {
         n.first_child = NIL;
         n.tests = Box::new([]);
         let am = std::mem::replace(&mut n.am, NIL);
+        let guard = std::mem::replace(&mut n.guard, NIL);
         self.free_nodes.push(node);
+        if guard != NIL {
+            self.unlink_right(guard);
+            self.free_node(guard);
+        }
         if am != NIL {
             self.ams[am as usize].refs -= 1;
             if self.ams[am as usize].refs == 0 {
@@ -1395,6 +1623,10 @@ impl Kernel {
             let y = &self.nodes[up as usize];
             if matches!(y.kind, Kind::Pos | Kind::Mp | Kind::Neg) && y.am == am {
                 return up;
+            }
+            // (a guard is above the nodes below its join)
+            if y.guard != NIL && self.nodes[y.guard as usize].am == am {
+                return y.guard;
             }
             if y.kind == Kind::Dummy {
                 return NIL;
@@ -1502,14 +1734,14 @@ impl Kernel {
         mem
     }
 
-    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8, unl: bool) -> u32 {
+    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8, unl: bool, guard: Option<(u32, (u32, u8))>) -> u32 {
         let fits = |y: &Node, k: Kind| y.kind == k && y.hash == hash;
         let mem_n = self.kids(parent).find(|c| fits(&self.nodes[*c as usize], Kind::Mem));
-        match mem_n {
+        let i = match mem_n {
             Some(m) => {
                 for c in self.kids(m) {
                     let y = &self.nodes[c as usize];
-                    if y.kind == Kind::Pos && y.am == am && y.hf == hf && *y.tests == ts[..] {
+                    if y.kind == Kind::Pos && y.am == am && y.hf == hf && *y.tests == ts[..] && self.same_guard(y, guard) {
                         return c;
                     }
                 }
@@ -1520,7 +1752,7 @@ impl Kernel {
                 match mp_n {
                     Some(mp) => {
                         let y = &self.nodes[mp as usize];
-                        if y.am == am && y.hf == hf && *y.tests == ts[..] {
+                        if y.am == am && y.hf == hf && *y.tests == ts[..] && self.same_guard(y, guard) {
                             return mp;
                         }
                         let m = self.split_mp(mp);
@@ -1529,7 +1761,11 @@ impl Kernel {
                     None => self.new_mp(parent, hash, am, ts, hf, unl),
                 }
             }
+        };
+        if let Some(g) = guard {
+            self.add_guard(i, g);
         }
+        i
     }
 
     fn neg_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
@@ -1668,7 +1904,8 @@ impl Kernel {
                 let am = self.am_for(ki, ka, kv, p.acc);
                 // (from a rete-network file: how the join was unlinked)
                 let unl = self.net_unlinked.pop_front().unwrap_or(false);
-                let nd = self.pos_cond(parent, am, ts, h, hf, unl);
+                let guard = if hf == 2 { self.guard_for(&vars, d, p, am, rest) } else { None };
+                let nd = self.pos_cond(parent, am, ts, h, hf, unl, guard);
                 self.build(vars, d + 1, nd, rest)
             }
             RC::Neg(p) => {
