@@ -371,17 +371,22 @@ sp {world*apply*predict*relation*remove*2
     (<k> ^second <o2> -)}
 
 sp {world*apply*predict*relation*remove*3
-    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t>)
     (<f> ^change remove ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 <h3>)
+    (<t> ^world <w> ^relation-mark <m>)
+    (<m> ^relation <n> ^place <p>)
+    (<p> ^<h1>.third <k>)
     (<w> ^<n> <r>)
-    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> ^argument3.object-handle <h3>)
+    (<r> ^argument1.object-handle <h1> ^argument2.object-handle <h2> ^argument3 <o3>)
+    (<o3> ^object-handle <h3>)
 -->
-    (<w> ^<n> <r> -)}
+    (<w> ^<n> <r> -)
+    (<k> ^<h2> <o3> -)}
 
 # (Compiled rules that say the same would each make a relation of their own, and one rule one for each of its matches; the next
 # move imagined then matches every copy, and their number multiplies at each step of a walk, until the memory is full. So a rule
 # leaves a mark (^second of the first argument's place in ^relation-mark), which is the same however many say it, and one
-# relation is made from it (below). A relation with three arguments is still added for each match.)
+# relation is made from it (below). With three arguments the mark is the third one, on ^third of that place, by the handle of the second.)
 sp {world*apply*predict*relation*add*1
     (state <s> ^operator.predict.effect <f> ^imagined-state <t>)
     (<f> ^change add ^kind relation ^name <n> ^argument1 <h1> ^argument2 none)
@@ -405,15 +410,17 @@ sp {world*apply*predict*relation*add*2
     (<k> ^second <o2>)}
 
 sp {world*apply*predict*relation*add*3
-    (state <s> ^operator.predict.effect <f> ^imagined-state.world <w>)
+    (state <s> ^operator.predict.effect <f> ^imagined-state <t>)
     (<f> ^change add ^kind relation ^name <n> ^argument1 <h1> ^argument2 <h2> ^argument3 { <h3> <> none })
-    (<w> ^objects.object <o1> <o2> <o3>)
+    (<t> ^world.objects <os> ^relation-mark <m>)
+    (<m> ^relation <n> ^place <p>)
+    (<p> ^<h1>.third <k>)
+    (<os> ^object <o1> ^object <o2> ^object <o3>)
     (<o1> ^object-handle <h1>)
     (<o2> ^object-handle <h2>)
     (<o3> ^object-handle <h3>)
 -->
-    (<w> ^<n> <r>)
-    (<r> ^argument1 <o1> ^argument2 <o2> ^argument3 <o3>)}
+    (<k> ^<h2> <o3>)}
 
 # (a relation that goes and one that comes in its place)
 sp {world*apply*predict*relation*replace*argument1
@@ -492,7 +499,7 @@ sp {world*elaborate*mark*place*object
     (<o> ^object-handle <h>)
 -->
     (<p> ^<h> <k>)
-    (<k> ^first <o>)}
+    (<k> ^first <o> ^third <l>)}
 
 sp {world*elaborate*marked*1
     (state <s> ^imagined yes ^relation-mark <m> ^world <w>)
@@ -515,3 +522,17 @@ sp {world*elaborate*marked*2
 -->
     (<w> ^<n> <r>)
     (<r> ^argument1 <o1> ^argument2 <o2> ^marked yes)}
+
+sp {world*elaborate*marked*3
+    (state <s> ^imagined yes ^relation-mark <m> ^world <w>)
+    (<m> ^place <p> ^relation <n>)
+    (<p> ^<h> <k>)
+    (<k> ^first <o1> ^third <l>)
+    (<l> ^<h2> <o3>)
+    (<w> ^objects.object <o2>)
+    (<o2> ^object-handle <h2>)
+   -{(<w> ^<n> <r2>)
+     (<r2> ^argument1 <o1> ^argument2 <o2> ^argument3 <o3> -^marked yes)}
+-->
+    (<w> ^<n> <r>)
+    (<r> ^argument1 <o1> ^argument2 <o2> ^argument3 <o3> ^marked yes)}
