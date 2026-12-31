@@ -177,9 +177,7 @@ fn through_two_levels() {
 fn walk() {
     let go = |learn: &str| {
         let a = Agent::new();
-        for c in ["chunk add-ltm-links on", concat!("source ", env!("CARGO_MANIFEST_DIR"), "/../../tools/smemcue/waypoints.soar")] {
-            a.execute(c).unwrap();
-        }
+        a.execute(concat!("source ", env!("CARGO_MANIFEST_DIR"), "/../../tools/smemcue/waypoints.soar")).unwrap();
         a.execute(&format!("chunk {learn}")).unwrap();
         let (p, r) = a.execute("run 1000").unwrap();
         let t = p + &r + &a.take_prints().concat();

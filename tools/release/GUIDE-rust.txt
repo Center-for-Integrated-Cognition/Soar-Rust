@@ -197,7 +197,9 @@ Things to be aware of
   hash order and that have no effect on behaviour: the timetag order of elements
   retrieved from smem and epmem, the order of "trace --wma" activation lines, and which
   object SVS's closest/farthest/largest/smallest filters pick on exact ties.
-- Five settings are on by default and differ from 9.6.6:
+- Six settings are on by default and differ from 9.6.6:
+    chunk add-ltm-links on          (off by default in 9.6.6: identifiers that a chunk makes
+                                     keep their links to semantic memory)
     chunk smem-cue-tests on         (chunks over smem also test which memory the cue named,
                                      as in "{ <o> @ 12 }", and a math query's values;
                                      9.6.6 leaves both out, and its chunks are too general)

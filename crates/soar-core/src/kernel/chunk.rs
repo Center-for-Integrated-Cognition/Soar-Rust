@@ -368,7 +368,8 @@ impl Default for EbcSettings {
             interrupt_warning: false,
             interrupt_watched: false,
             auto_singletons: true,
-            add_ltm_links: false,
+            // on by default in Soar-Rust (John 2026-12-30; off in Soar); KLTMLINKS=0 turns it off for comparisons with Soar
+            add_ltm_links: cfg!(feature = "chunking") && std::env::var("KLTMLINKS").map_or(true, |v| v != "0"),
             allow_local_negations: true,
             allow_opaque: true,
             numbered: false,

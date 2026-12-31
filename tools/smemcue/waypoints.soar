@@ -4,7 +4,8 @@
 #
 # A neighbor is known only as a link to its memory. Its substate asks for that memory (`^retrieve <w>`) and returns
 # what it holds. A chunk can take the substate's place only if it tests which memory was asked for
-# (`chunk smem-cue-tests on`), and the neighbors it returns are links again only with `chunk add-ltm-links on`.
+# (`chunk smem-cue-tests on`), and the neighbors it returns are links again only with `chunk add-ltm-links on`
+# (both are on by default).
 #
 # Expected: "AT id" for each of the 24 places of the mission, then DONE. Compare tools/smemcue/walk.py.
 

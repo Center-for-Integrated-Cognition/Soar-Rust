@@ -13,7 +13,7 @@ MAXR (12) and MAXI (25): rules and instantiations walked per program; VIZ=0: no 
 JOBS (4). A program that crashes Soar is reported and not counted as a mismatch."""
 import os, re, subprocess, sys, tempfile, glob
 from concurrent.futures import ThreadPoolExecutor
-for v in ('KJMERGE', 'KSMEMCUE', 'KETRACE', 'SOAR_RETE_VALUE_ORDER', 'KMAFIRST'): os.environ.setdefault(v, '0')
+for v in ('KJMERGE', 'KSMEMCUE', 'KLTMLINKS', 'KETRACE', 'SOAR_RETE_VALUE_ORDER', 'KMAFIRST'): os.environ.setdefault(v, '0')
 HERE = os.path.dirname(os.path.abspath(__file__))
 CM = os.environ['CMCSOAR']
 RUST = os.environ.get('SOAR_RUST', os.path.join(HERE, '..', 'target', 'release', 'soar-lite'))
