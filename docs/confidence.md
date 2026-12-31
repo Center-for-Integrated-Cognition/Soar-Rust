@@ -556,7 +556,16 @@ have been a poor one, so that row may look too good.
   is made from it (world.soar, section 3). Taking the copies away afterwards is too late, as the change that makes them also ends the operator.
   Peg solitaire, 16 runs of 20 games: all finish, 86% won (86% in the 14 that finished before), 12,600 decisions a run against 10,800 (standard
   errors about 800). Blocks world 87% of goals (88%), maze the same moves, Workroom 89% in 16 runs (88.5%), the 40 tasks
-  91.3% (89.8%, difference 1.6, standard error 0.95). Relations with three arguments are still added one for each match.
+  91.3% (89.8%, difference 1.6, standard error 0.95). (Relations with three arguments:
+  the next point.)
+- **Which place it is** (corrected 2026-12-31). A model names the place where the robot is `the at`, and did not keep which place that is. So putting
+  the drill down at the charger, which charges it, and putting it down elsewhere had the same conditions, and the agent could take the drill and
+  put it down until the move limit. Now the thing itself is a fact too (`models*elaborate*general*fact*itself`). As elements are joined, the
+  condition goes where the place does not matter. Workroom, 16 runs: 95% of goals (89%), 1,076 (211) moves (1,788). Peg solitaire (16 runs), the
+  blocks world and the maze (8 each) make the same moves as before. Equal relations with three arguments are one relation now too.
+- **Moves in a circle.** In 2 of the 16 runs the model is right, and the agent still circles at times. With step 1/n a value that is the mean of hundreds
+  of outcomes hardly falls. `rl --set decay-mode-recency 3` ends that (98% of goals, 771 (96) moves; peg solitaire 89% won, 86% without) but takes
+  tower of Hanoi with 5 disks from 75% to 32% of goals (8 runs; H = 10: 35%), so it is not set. The 40 tasks as a whole do not change with it (91.4% and 91.3%).
 - **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
 - **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
   (A likely reason, not traced case by case.)

@@ -328,6 +328,17 @@ sp {models*elaborate*general*fact
 -->
     (<v> ^general (concat <k> | | <n> | | <a> | | <b> | | <c>))}
 
+# (a name by what only one thing is, `the at`, does not say which one it is. That can matter: the drill gets charged where it is
+# put down only at the charger. So the thing itself is a fact too. If it does not matter, the condition goes as elements are joined.)
+sp {models*elaborate*general*fact*itself
+    (state <s> ^name recall ^<< now was >> <v>)
+    (<v> ^fact <f> ^called <x>)
+    (<f> ^kind relation ^argument2 <h> ^part1 <a> ^part2 <b> ^part3 <c> ^text <t>)
+    (<x> ^handle <h> ^as <b> ^rank { >= 30 < 40 })
+    (<t> ^name-text <n> ^text-2 <y>)
+-->
+    (<v> ^general (concat |relation | <n> | | <a> | | <y> | | <c>))}
+
 sp {models*elaborate*general*effect
     (state <s> ^name recall ^seen <v>)
     (<v> ^effect <f>)
