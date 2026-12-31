@@ -1,6 +1,6 @@
 # The Soar-Rust Learning Library
 
-31 December 2026. A short guide: when to use each part, what it does, its flags, and its weaknesses.
+For Soar-Rust 0.1.0, 1 January 2027. A short guide: when to use each part, what it does, its flags, and its weaknesses.
 
 **NEW in this release, and a pilot: the rules may change.** The rules in `library/` run on Soar-Rust only. They let an agent think before it acts when its values are uncertain, and learn what its own actions do.
 They work inside impasses, so the agent makes no extra decisions while it is sure.
@@ -58,7 +58,7 @@ Set these after `all.soar`:
 Three limits are in the rules; to change one, load your own version of the rule after the library:
 
 1. `models*elaborate*limit`: length of the short imagined walks, which are half of them (50).
-2. `models*elaborate*confirmations`: confirmations before a model is compiled (3).
+2. `models*elaborate*confirmations`: confirmations before a model is compiled (3; twice as many after it was wrong).
 3. `recall*elaborate*limit`: length of an imagined walk (5). Only when `recall` is used without `models`.
 
 For `progress`, set `^part-value` (1.0) and `^part-discount` (0.9) on the state.

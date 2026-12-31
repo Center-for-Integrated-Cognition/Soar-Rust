@@ -2,16 +2,14 @@
 
 **A companion to the Soar Manual**
 
-Draft of 31 December 2026, for the release planned for 1 January 2027.
+Version 0.1.0, 1 January 2027 (draft)
 
-> **Draft status.** This draft describes the `main` branch at commit `c99a015`, which still reports version 0.0.8.
+> **Draft status.** This draft describes the `main` branch at commit `379c5bd`, and the correction of substates in section 7.1 (PR 53). `version` says 0.0.8 until the release is built.
 > Sections marked **[MAY CHANGE]** cover features that are still being worked on before the release. The marks and
 > this note come out when the release is settled.
 >
 > | Section | Why it may change |
 > |---|---|
-> | [1.3 Versions](#13-versions) | The number of the new release is not chosen yet |
-> | [4.4 Eligibility traces](#44-eligibility-traces-may-change) | They slow the first tries of one test agent; the cause is being looked for |
 > | [6 Learning with uncertainty](#6-learning-with-uncertainty-may-change) | Work on the learned action model continues |
 
 ## Contents
@@ -56,12 +54,12 @@ not describe the additions in this manual either. "Soar" below means Soar 9.6.6.
 
 ### 1.3 Versions
 
-**[MAY CHANGE]** `version` tells you what you are running:
+`version` tells you what you are running:
 
 ```
 Soar-Rust
-version 0.0.8
-Build date: Dec 31 2026 13:44:06
+version 0.1.0
+Build date: Jan  1 2027 12:00:00
 Mirrors Soar 9.6.6 (C version)
 ```
 
@@ -330,7 +328,7 @@ learning is off, so that an agent can stop storing and go on using what it has. 
 In Soar, `init-soar` empties an episodic memory that is not in a file. With `append memory` the episodes are kept, so an agent that is
 restarted for each trial can learn from the last step of the trial before. `on` and `off` are as in Soar.
 
-### 4.4 Eligibility traces **[MAY CHANGE]**
+### 4.4 Eligibility traces
 
 Read with the Soar Manual's chapter on reinforcement learning, and `help rl`.
 
@@ -344,7 +342,7 @@ They are also corrected. Soar's traces have two flaws:
 2. With `temporal-extension off`, traces are not cleared when a sequence of RL operators ends, so a later try changes the
    values of the one before.
 
-In the corrected form, one use of an operator is one outcome, and traces end with the sequence. With Q-learning, a step that
+In the corrected form, one use of an operator is one outcome, and traces end with the sequence. A step that
 went worse than expected is passed back only as far as no other operator would have done better there.
 
 | Command | Default | Meaning |
@@ -354,8 +352,9 @@ went worse than expected is passed back only as far as no other operator would h
 
 **When to turn them off.** They help most where reward comes at the end of a long sequence. In 40 puzzles, RL alone reached the
 goal in 53% of the tries instead of 33%. They can do harm where outcomes are a matter of chance, or
-where the agent learns from a wrong model. They also slow the first try of the test agent `water-jug-rl`: its median is
-616 decisions, against 86 without traces.
+where the agent learns from a wrong model. A first try can also take
+much longer now and then: in 3% of runs, the test agent `water-jug-rl` had not solved its problem after 3,000 decisions. Over 15 tries it needed
+about half the decisions that it needs without traces.
 
 ### 4.5 Reinforcement learning: other settings
 
@@ -524,6 +523,9 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
    is linked or linked anew, keeps its first link in later episodes, as in Soar. *No switch.*
 3. **Chunks over semantic memory that are too general** (section 4.1). *`chunk smem-cue-tests off` gives Soar's.*
 4. **Eligibility traces** (section 4.4). *`rl --set eligibility-trace-mode soar` gives Soar's.*
+5. **Values that lose their support when a substate ends.** When a value that goes away ends a substate, and that substate also supported another
+   value of the same attribute, Soar's source does not look at that attribute again. The other value stays with nothing to support it, and the
+   program can hang. Here the attribute is decided again. This was found in Soar's source and not reproduced in Soar itself. *No switch.*
 
 ### 7.2 Corrections in commands and tools
 
