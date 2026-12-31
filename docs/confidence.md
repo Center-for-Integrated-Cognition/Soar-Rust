@@ -312,7 +312,7 @@ and the decay of the traces over a gap uses the length of the present gap, not o
 1. One use of an operator is one outcome. What later steps add to its return reaches the rule with the step of that use, and is not
    counted. With `decay-mode exp` a value is the average of the returns. The variance and the inherited error follow the return.
 2. Traces end with the sequence of RL operators.
-3. With Q-learning, a step that went worse than expected reaches the operators before it only as far as no other operator would have
+3. (With Q-learning, and since 2026-12-31 with Sarsa too: "Sarsa" below.) A step that went worse than expected reaches the operators before it only as far as no other operator would have
    done better there. (Without this, a slip late in a puzzle ruins the way to it: jealous husbands and wives fell to 0% of goals.) Returns that
    count only where they are better than what is known are used in deep RL too, as lower bounds on the value (Tang 2020,
    [arXiv 2006.07442](https://arxiv.org/abs/2006.07442)). Here it can make values too high where outcomes are a matter of chance.
@@ -323,6 +323,22 @@ Nothing is kept beyond the traces: for each traced rule the last use's step and 
 `rl --set eligibility-trace-decay-rate 0` and `rl --set eligibility-trace-mode soar`, or the environment variable `KETRACE=0`, as the comparison tools
 do. With a GQ(λ) policy the default rate stays 0: the corrections do not cover it, and with 0.8 it goes astray (RL alone, 12 seeds,
 regret in the maze 0.18 (0.02) without traces, 4.6 (3.8) with them; dice 0.177, 0.147; blackjack 0.101, 0.113). A rate that is set holds for every policy.
+
+**Sarsa** (Soar's default policy; 2026-12-31). Until then item 3 was only for Q-learning, which every measurement here uses. With Sarsa a good
+move was blamed for a bad one after it, and an agent that acts greedily did not come back to it. In water-jug-rl (-1 whenever both jugs are empty)
+it went round for thousands of decisions in a loop that costs nothing. Soar's own traces do the same there (rate 0.8: 78% of 200 first tries solved).
+Family agents as they are (`Tasks/Families`, original), and the 40 tasks with RL alone and Sarsa (20 tries); standard errors in brackets:
+
+| | traces off (Soar's default) | 0.8, before | 0.8, item 3 for Sarsa too |
+|---|---|---|---|
+| water-jug-rl, first try, 200 seeds: solved in 3,000 decisions; median | 100%; 122 | 83%; 824 | 97%; 127 |
+| water-jug-rl, 15 tries, 40 seeds: decisions in all | 921 (163) | 2,636 (739) | 448 (103) |
+| blocks-world-rl, the same | 792 (78) | 483 (51) | 483 (51) |
+| blocks-world-hrl, the same, 200 seeds | 915 (35) | 1,172 (58) | 1,141 (57) |
+| mac-rl, 300 tries, 40 seeds: solved | 16% (1.6) | 0% | 25% (1.8) |
+| 40 tasks, 8 seeds: goals | 35.2% | 49.5% | 51.4%, +16.2 (2.9) over off |
+
+What is left: a few first tries of the water jug still go round for long, and blocks-world-hrl is slower with traces than without.
 
 What they do (traces off = main at 286be83; before = with the one-step records; standard errors in brackets; results/traces-2026-12-29.txt):
 
@@ -526,6 +542,8 @@ have been a poor one, so that row may look too good.
   alone takes about 40 to 200, because a goal many steps away is rarely found by random simulations.
 - **Exploring first is not worth its actions by these numbers**, except perhaps in the blocks world, where mistakes are final (0.12 higher, 1.9 standard errors).
   In the maze it costs 32 more actions than it saves, within chance.
+- **Rerun on 2026-12-31** (4 seeds, kernel and library of that day): maze 639 (18) actions, after a correction, as the learned model had been stuck there
+  since the sums were added; blocks world 51% of goals (8 seeds), 84% before the kernel's hidden memory was taken out. See docs/sessions.md.
 - **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
 - **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
   (A likely reason, not traced case by case.)

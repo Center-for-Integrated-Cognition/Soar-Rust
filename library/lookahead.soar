@@ -111,3 +111,22 @@ sp {lookahead*apply*give-up*first
    -(<c> ^n)
 -->
     (<c> ^n 1)}
+
+# (nor an imagined state where nothing can be done, as a learned model can lead to)
+sp {lookahead*propose*give-up*nothing-to-do
+    (state <s> ^impasse no-change ^attribute state ^superstate <t>)
+    (<t> ^imagined yes)
+-->
+    (<s> ^operator.name nothing-to-do)}
+
+sp {lookahead*apply*nothing-to-do
+    (state <s> ^operator.name nothing-to-do ^superstate.superstate.tries <c>)
+    (<c> ^n <n>)
+-->
+    (<c> ^n <n> - ^n (+ <n> 1))}
+
+sp {lookahead*apply*nothing-to-do*first
+    (state <s> ^operator.name nothing-to-do ^superstate.superstate.tries <c>)
+   -(<c> ^n)
+-->
+    (<c> ^n 1)}

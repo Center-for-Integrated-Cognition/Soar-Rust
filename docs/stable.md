@@ -55,4 +55,17 @@ The 9.6.6 here was built from the source at e6d0e9068, the last commit of the da
 | Planning benchmark, 18 problems, 3 seeds | 0.33 (0.40 with eligibility traces, 2026-12-30), and 0.53 before "What was taken out" (-0.20, standard error 0.04 over the problems); lowest domain -0.01 (0.39 before) |
 | 40 tasks, 60 s a run | goals 89.3% with a right model (4 seeds; 93.5% before), 76.7% with a learned one (2 seeds; 89.2% before) |
 
+## Results on 2026-12-31
+
+All of it again with main at c99a015 (PR 48) and the library v2.83 of Soar-Lean-Agents (`tools/confidence/results/overnight-2026-12-31.txt`):
+
+| Check | Result |
+|---|---|
+| Kernel tests | all pass |
+| Regression agents, `trace 3` | in scope 3,194/3,194, episodic memory and activation 1,418/1,419, RL 151/151, chunking 151/152, SVS 131/131 (each in its own process) |
+| Commands, `explain`, XML trace | 834/836 (the size of the SQLite memory twice); 120 of 134 the same, 3 known differences, 11 where 9.6.6 crashes; 3,194/3,194 |
+| Task families | learning off 128/128, chunking 126/126 the same; PDDL agents 57/57 |
+| Planning benchmark, 18 problems, 3 seeds | 0.40; every score and number of decisions as in the run of 2026-12-30 |
+| 40 tasks, 60 s a run, 4 seeds | goals 95.4% with a right model, 90.5% with a learned one; the moves are those of the run of 2026-12-30 where both reach |
+
 Not rerun: the agents in the 9.6.6 release folder (the zip was not at hand), THOR-Soar and knight swapping.

@@ -1,0 +1,285 @@
+Reruns of 2026-12-31 (docs/sessions.md): Soar-Rust main c99a015, Soar-Lean-Agents 27ee1ec (library v2.83). Raw output.
+
+## tasks.py, RL alone, 4 seeds, 60 s
+
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 rl      20.0    189  100     9.5     0.2    4 | 25 29 8 9.5 100
+king-stacking-frogs          rl      20.0    449   59    38.2     0.5    3 | 56 54 5 22.5 59
+lazy-stacking-frogs          rl      20.0    218   92    11.8     0.3    3 | 4 56 52 10.9 92
+sorting                      rl      20.0   1790   75   119.3     1.8    5 | 200 158 156 89.5 75
+stacking-frogs               rl      20.0    381   92    20.6     0.4    3 | 56 102 6 19.0 92
+tower-of-hanoi               rl      20.0    250  100    12.5     0.3    7 | 60 12 9 12.5 100
+tower-of-hanoi-4             rl      20.0   1588   76   104.1     1.6   18 | 200 167 159 79.4 76
+tower-of-hanoi-5             rl      20.0   4000    0     nan     4.0    - | 200 200 200 200.0 0
+knights-tour                 rl      20.0    208   82    12.6     0.3   11 | 7 8 10 10.4 82
+n-kings                      rl      20.0     70   66     5.3     0.1    4 | 2 2 3 3.5 66
+n-knights                    rl      20.0     69    0     nan     0.1    - | 3 3 3 3.4 0
+n-queens                     rl      20.0     59   34     8.7     0.1    4 | 2 2 3 3.0 34
+n-rooks                      rl      20.0     63   38     8.4     0.1    4 | 3 2 3 3.1 38
+eight-puzzle                 rl      20.0   1104   74    74.8     1.1    3 | 151 151 102 55.2 74
+fifteen-puzzle               rl      20.0    222   95    11.7     0.3    1 | 101 51 1 11.1 95
+five-puzzle                  rl      20.0    474   90    26.3     0.5    3 | 151 102 54 23.7 90
+pushing-maze                 rl      20.0    880   81    54.2     0.9    4 | 200 124 154 44.0 81
+simple-maze                  rl      20.0    106  100     5.3     0.1    3 | 44 4 3 5.3 100
+sokoban                      rl      20.0   3203   21   753.6     3.2    8 | 200 200 200 160.2 21
+traveling-salesman           rl      20.0    199   54    18.5     0.2   11 | 10 10 9 9.9 54
+four-map-coloring            rl      20.0     53   79     3.4     0.1    3 | 2 2 2 2.6 79
+kakuro                       rl      20.0     31    5    31.2     0.1    4 | 1 1 1 1.6 5
+killer-sudoku                rl      20.0     29    0     nan     0.1    - | 1 1 2 1.5 0
+shuffle                      rl      20.0     23    0     nan     0.1    - | 1 2 1 1.2 0
+sudoku                       rl      20.0     31    0     nan     0.1    - | 2 2 2 1.5 0
+sujiko                       rl      20.0     32    4    42.3     0.1    4 | 1 1 1 1.6 4
+suko                         rl      20.0     31    2    62.0     0.1    4 | 1 1 1 1.6 2
+survo                        rl      20.0     26    0     nan     0.1    - | 2 1 2 1.3 0
+family-crossing              rl      20.0   1193   76    78.2     1.2    9 | 76 72 60 59.6 76
+fox-goose-bean               rl      20.0    187   49    19.2     0.2    7 | 4 1 1 9.4 49
+jealous-husbands             rl      20.0     68    0     nan     0.1    - | 2 1 3 3.4 0
+jealous-wives                rl      20.0     68    0     nan     0.1    - | 2 2 1 3.4 0
+missionaries-and-cannibals   rl      20.0    748    0     nan     0.8    - | 3 14 17 37.4 0
+4-corner-knights             rl      20.0    563   92    30.4     0.6    4 | 110 104 96 28.1 92
+8-men-on-a-raft              rl      20.0     96    0     nan     0.2    - | 2 3 3 4.8 0
+frogs-and-toads              rl      20.0    137   74     9.3     0.2    8 | 4 6 3 6.8 74
+golf-solitaire               rl      20.0    160   86     9.3     0.2    9 | 3 6 9 8.0 86
+mahjong                      rl      20.0     79   95     4.2     0.1    4 | 4 4 4 4.0 95
+peg-solitaire                rl      20.0    142   29    24.6     0.2    8 | 7 6 6 7.1 29
+tri-peaks-solitaire          rl      20.0    166   89     9.4     0.2    9 | 6 7 8 8.3 89
+
+## tasks.py, right model, 4 seeds, 60 s
+
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 right   20.0     80  100     4.0     2.9    4 | 4 4 4 4.0 100
+king-stacking-frogs          right   20.0    111   99     5.6    11.2    3 | 4 53 3 5.5 99
+lazy-stacking-frogs          right   20.0    109   99     5.5     5.3    3 | 52 3 3 5.5 99
+sorting                      right   20.0     77  100     3.9    21.4    3 | 8 6 4 3.9 100
+stacking-frogs               right   20.0     60  100     3.0    10.9    3 | 3 3 3 3.0 100
+tower-of-hanoi               right   20.0    160  100     8.0     4.7    7 | 8 8 8 8.0 100
+tower-of-hanoi-4             right   20.0    346  100    17.3    14.8   15 | 26 17 17 17.3 100
+tower-of-hanoi-5             right   20.0   2091   65   160.8    42.0   36 | 200 149 146 104.5 65
+knights-tour                 right   20.0    220  100    11.0     1.6   11 | 11 11 11 11.0 100
+n-kings                      right   20.0     80  100     4.0    31.6    4 | 4 4 4 4.0 100
+n-knights                    right   20.0    158   94     8.4    63.5    8 | 8 8 8 7.9 94
+n-queens                     right   20.0     80  100     4.0    27.4    4 | 4 4 4 4.0 100
+n-rooks                      right   20.0     80  100     4.0    32.7    4 | 4 4 4 4.0 100
+eight-puzzle                 right   20.0     60  100     3.0     1.4    3 | 3 3 3 3.0 100
+fifteen-puzzle               right   20.0     20  100     1.0     0.6    1 | 1 1 1 1.0 100
+five-puzzle                  right   20.0     60  100     3.0     0.9    3 | 3 3 3 3.0 100
+pushing-maze                 right   20.0     90  100     4.5     2.1    4 | 4 4 4 4.5 100
+simple-maze                  right   20.0     60  100     3.0     0.9    3 | 3 3 3 3.0 100
+sokoban                      right   20.0    208   99    10.6     9.9    8 | 56 8 8 10.4 99
+traveling-salesman           right   20.0    220  100    11.0     3.3   11 | 11 11 11 11.0 100
+four-map-coloring            right   20.0     60  100     3.0     7.7    3 | 3 3 3 3.0 100
+kakuro                       right   20.0     78   90     4.3    25.0    4 | 3 4 4 3.9 90
+killer-sudoku                right   20.0     80  100     4.0    17.6    4 | 4 4 4 4.0 100
+shuffle                      right   20.0     60  100     3.0    16.3    3 | 3 3 3 3.0 100
+sudoku                       right   20.0     80  100     4.0    18.4    4 | 4 4 4 4.0 100
+sujiko                       right   20.0     77   95     4.1    29.0    4 | 2 4 4 3.9 95
+suko                         right   20.0     77   92     4.2    21.8    4 | 2 4 4 3.9 92
+survo                        right   20.0     74   84     4.4    25.9    4 | 1 2 3 3.7 84
+family-crossing              right   20.0    354  100    17.7     1.1    9 | 134 52 10 17.7 100
+fox-goose-bean               right   20.0    140  100     7.0     2.0    7 | 7 7 7 7.0 100
+jealous-husbands             right   20.0    268  100    13.4    15.1   11 | 57 11 12 13.4 100
+jealous-wives                right   20.0    307  100    15.3    15.2   11 | 91 12 12 15.3 100
+missionaries-and-cannibals   right   20.0   3950    0     nan     7.3    - | 150 200 200 197.5 0
+4-corner-knights             right   20.0     80  100     4.0     9.8    4 | 4 4 4 4.0 100
+8-men-on-a-raft              right   20.0    476   99    24.1     8.2   24 | 20 24 24 23.8 99
+frogs-and-toads              right   20.0    160  100     8.0     1.8    8 | 8 8 8 8.0 100
+golf-solitaire               right   20.0    180  100     9.0     2.2    9 | 9 9 9 9.0 100
+mahjong                      right   20.0     80  100     4.0     6.0    4 | 4 4 4 4.0 100
+peg-solitaire                right   20.0    160  100     8.0     6.5    8 | 8 8 8 8.0 100
+tri-peaks-solitaire          right   20.0    180  100     9.0     3.8    9 | 9 9 9 9.0 100
+
+## tasks.py, learned model, 4 seeds, 60 s
+
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 all     20.0     82  100     4.1     5.0    4 | 6 4 4 4.1 100
+king-stacking-frogs          all     10.8    134   86    14.5     9.0    3 | 52 72 4 12.4 86
+lazy-stacking-frogs          all     15.5    147   90    10.5     6.1    3 | 4 3 53 9.5 90
+sorting                      all     20.0     86  100     4.3    25.0    3 | 10 6 5 4.3 100
+stacking-frogs               all     11.5     90   98     8.0    12.8    3 | 4 5 3 7.8 98
+tower-of-hanoi               all     20.0    160  100     8.0     6.7    7 | 8 8 8 8.0 100
+tower-of-hanoi-4             all     20.0    378  100    18.9    19.1   15 | 24 20 19 18.9 100
+tower-of-hanoi-5             all     20.0   2034   65   156.5    45.7   34 | 200 200 200 101.7 65
+knights-tour                 all     20.0    220   99    11.1     7.3   11 | 10 11 11 11.0 99
+n-kings                      all     20.0     80  100     4.0    34.6    4 | 4 4 4 4.0 100
+n-knights                    all     11.0     87   93     8.5    38.8    8 | 8 8 8 7.9 93
+n-queens                     all     20.0     80   99     4.0    29.8    4 | 4 4 4 4.0 99
+n-rooks                      all     20.0     80   99     4.0    31.8    4 | 4 4 4 4.0 99
+eight-puzzle                 all     20.0     62  100     3.1     2.4    3 | 5 3 3 3.1 100
+fifteen-puzzle               all     20.0     22  100     1.1     1.7    1 | 3 1 1 1.1 100
+five-puzzle                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+pushing-maze                 all     20.0     90  100     4.5     6.9    4 | 12 4 4 4.5 100
+simple-maze                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+sokoban                      all     20.0    504   91    27.6    25.8    8 | 200 106 56 25.2 91
+traveling-salesman           all     20.0    220   99    11.1    16.0   11 | 11 11 11 11.0 99
+four-map-coloring            all     20.0     58   95     3.1     8.9    3 | 1 3 3 2.9 95
+kakuro                       all     20.0     74   88     4.2    27.0    4 | 1 3 4 3.7 88
+killer-sudoku                all     20.0     76   94     4.1    17.0    4 | 1 3 4 3.8 94
+shuffle                      all     20.0     58   95     3.1    10.5    3 | 1 3 3 2.9 95
+sudoku                       all     20.0     76   92     4.1    17.2    4 | 1 3 4 3.8 92
+sujiko                       all     20.0     76   94     4.1    30.8    4 | 2 3 4 3.8 94
+suko                         all     20.0     74   88     4.3    30.5    4 | 2 2 3 3.7 88
+survo                        all     20.0     67   69     4.9    26.0    4 | 1 2 2 3.3 69
+family-crossing              all     20.0    401   98    20.6     4.2    9 | 142 64 10 20.1 98
+fox-goose-bean               all     20.0    130   91     7.2     3.4    7 | 2 2 8 6.5 91
+jealous-husbands             all     16.5    323   86    22.7    52.1   11 | 2 55 93 19.6 86
+jealous-wives                all     14.5    226   88    17.7    43.1   11 | 44 8 36 15.6 88
+missionaries-and-cannibals   all     20.0   3458    0     nan     8.1    - | 1 2 54 172.9 0
+4-corner-knights             all     20.0     84  100     4.2    13.4    4 | 8 4 4 4.2 100
+8-men-on-a-raft              all     20.0    467   96    24.3     9.3   24 | 14 22 24 23.4 96
+frogs-and-toads              all     20.0    160  100     8.0     2.4    8 | 8 8 8 8.0 100
+golf-solitaire               all     20.0    171   94     9.1     5.9    9 | 3 7 7 8.5 94
+mahjong                      all     20.0     79   95     4.2    10.4    4 | 3 4 4 4.0 95
+peg-solitaire                all     20.0    157   88     9.0    10.3    8 | 7 7 8 7.9 88
+tri-peaks-solitaire          all     20.0    117   50    11.7    10.5    9 | 6 8 6 5.8 50
+
+## tasks.py, learned model, 4 seeds, 60 s, library corrected
+
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 all     20.0     82  100     4.1     5.0    4 | 6 4 4 4.1 100
+king-stacking-frogs          all     18.8    219   89    13.1    21.0    3 | 52 55 6 11.7 89
+lazy-stacking-frogs          all     18.5    156   95     8.9    11.4    3 | 4 52 52 8.4 95
+sorting                      all     20.0     86  100     4.3    25.0    3 | 10 6 5 4.3 100
+stacking-frogs               all     12.8    142   96    11.6    13.5    3 | 4 5 3 11.2 96
+tower-of-hanoi               all     20.0    160  100     8.0     6.7    7 | 8 8 8 8.0 100
+tower-of-hanoi-4             all     20.0    378  100    18.9    19.1   15 | 24 20 19 18.9 100
+tower-of-hanoi-5             all     20.0   2034   65   156.5    45.7   34 | 200 200 200 101.7 65
+knights-tour                 all     20.0    220   99    11.1     7.3   11 | 10 11 11 11.0 99
+n-kings                      all     20.0     80  100     4.0    34.6    4 | 4 4 4 4.0 100
+n-knights                    all     12.0     94   92     8.5    41.5    8 | 8 8 8 7.8 92
+n-queens                     all     20.0     80   99     4.0    29.8    4 | 4 4 4 4.0 99
+n-rooks                      all     20.0     80   99     4.0    31.8    4 | 4 4 4 4.0 99
+eight-puzzle                 all     20.0     62  100     3.1     2.4    3 | 5 3 3 3.1 100
+fifteen-puzzle               all     20.0     22  100     1.1     1.7    1 | 3 1 1 1.1 100
+five-puzzle                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+pushing-maze                 all     20.0     90  100     4.5     6.9    4 | 12 4 4 4.5 100
+simple-maze                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+sokoban                      all     20.0    504   91    27.6    25.8    8 | 200 106 56 25.2 91
+traveling-salesman           all     20.0    220   99    11.1    16.0   11 | 11 11 11 11.0 99
+four-map-coloring            all     20.0     58   95     3.1     8.9    3 | 1 3 3 2.9 95
+kakuro                       all     20.0     74   88     4.2    27.0    4 | 1 3 4 3.7 88
+killer-sudoku                all     20.0     76   94     4.1    17.0    4 | 1 3 4 3.8 94
+shuffle                      all     20.0     58   95     3.1    10.5    3 | 1 3 3 2.9 95
+sudoku                       all     20.0     76   92     4.1    17.2    4 | 1 3 4 3.8 92
+sujiko                       all     20.0     76   94     4.1    30.8    4 | 2 3 4 3.8 94
+suko                         all     20.0     74   88     4.3    30.5    4 | 2 2 3 3.7 88
+survo                        all     20.0     67   69     4.9    26.0    4 | 1 2 2 3.3 69
+family-crossing              all     20.0    257  100    12.8     4.0    9 | 82 9 9 12.8 100
+fox-goose-bean               all     20.0    130   91     7.2     3.4    7 | 2 2 8 6.5 91
+jealous-husbands             all      8.5    226   74    36.2    42.8   11 | 2 55 93 26.6 74
+jealous-wives                all     12.0    196   85    19.2    41.9   11 | 44 8 36 16.4 85
+missionaries-and-cannibals   all     20.0   3455    0     nan     8.3    - | 1 2 52 172.8 0
+4-corner-knights             all     20.0     84  100     4.2    13.4    4 | 8 4 4 4.2 100
+8-men-on-a-raft              all     20.0    467   96    24.3     9.3   24 | 14 22 24 23.4 96
+frogs-and-toads              all     20.0    160  100     8.0     2.4    8 | 8 8 8 8.0 100
+golf-solitaire               all     20.0    171   94     9.1     5.9    9 | 3 7 7 8.5 94
+mahjong                      all     20.0     79   95     4.2    10.4    4 | 3 4 4 4.0 95
+peg-solitaire                all     16.2    127   82     9.6     8.2    8 | 7 7 8 7.8 82
+tri-peaks-solitaire          all     20.0    117   50    11.7    10.5    9 | 6 8 6 5.8 50
+
+## FORM=objects together.py maze,blocks,workroom rl,explore,right 4 60
+
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+maze       rl                    3027   268 |      2.1      1.1 |    0    0    0 |  0.35  0.58  0.76  0.66 | 0.588 0.018 |      0      0 |     0 | 4 |  85
+maze       explore            none of 4 runs finished; episodes done: [0, 0, 0, 0]
+maze       right                  586    29 |     51.2      5.8 |    0    0    0 |  0.93  0.96  0.92  0.93 | 0.936 0.014 |    135      0 |     6 | 4 | 100
+blocks     rl                     192     9 |      0.2      0.2 |    0    0    0 |  0.05  0.09  0.11  0.11 | 0.088 0.038 |      0      0 |     0 | 4 |  10
+blocks     explore                946   813 |     41.8     24.2 |   96    3    1 |  0.36  0.31  0.33  0.31 | 0.326 0.119 |    141      4 |    42 | 4 |  34
+blocks     right                  214     9 |     42.9     22.3 |    0    0    0 |  0.88  0.98  0.98  0.98 | 0.953 0.010 |    138      0 |    33 | 4 |  98
+workroom   rl                    3144   526 |      2.2      1.0 |    0    0    0 |  0.35  0.58  0.59  0.65 | 0.543 0.070 |      0      0 |     0 | 4 |  85
+workroom   explore               2062   824 |     96.3     18.3 |   84   15    1 |  0.63  0.78  0.64  0.81 | 0.717 0.042 |    279     25 |    70 | 4 |  88
+workroom   right                  296    26 |     34.2      2.0 |    0    0    0 |  0.93  0.95  0.96  0.95 | 0.951 0.021 |     82      0 |    16 | 4 | 100
+
+## the same, explore, library corrected
+
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+maze       explore                639    18 |     51.5      7.8 |   97    0    3 |  0.89  0.96  0.96  0.95 | 0.940 0.011 |    150     12 |    16 | 4 | 100
+blocks     explore                946   813 |     41.8     24.2 |   96    3    1 |  0.36  0.31  0.33  0.31 | 0.326 0.119 |    141      4 |    50 | 4 |  34
+workroom   explore               2062   824 |     96.3     18.3 |   84   15    1 |  0.63  0.78  0.64  0.81 | 0.717 0.042 |    279     25 |    84 | 4 |  88
+
+## life.py 10
+
+regret per trial (and in the last tenth of the phase); simulated trials per trial
+agent                             known                  wrong                  again                  changed                life: regret  sims  decisions  worst
+Soar, unified                     0.000 (0.000)    7.55    0.211 (0.191)    6.42    0.000 (0.000)    0.44    0.212 (0.197)    0.70         1268    36882    91830    0.162  (sims per trial at the end of known: 0.45)
+Soar as 9.6.6                     0.051 (0.027)    0.05    0.049 (0.029)    0.04    0.028 (0.021)    0.00    0.201 (0.193)    0.00          878      217    18434    0.050  (sims per trial at the end of known: 0.00)
+
+## chain.py 6
+
+steps  walks  right at the end  regret  simulations  decisions
+    3   100%              100%   0.000           60       1794
+    6   100%              100%   0.000           93       2887
+   12    54%               67%   0.084          112       3595
+   25     0%                0%   0.180           20       1187
+   50     0%                0%   0.180           15       1330
+
+## picks.py 10
+
+sum      on         trials 1000  decisions 3024  chunks 6.5  totals 5.5  hand fixed 1  wrong 0  commonest pick 1
+sum      off        trials 1000  decisions 8003  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5177
+sum      confident  trials 1000  decisions 8003  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5177
+pay      on         trials 1000  decisions 3023  chunks 6.3  totals 5.3  hand fixed 1  wrong 0  regret 0.2  regret, last half 0.2  commonest pick 1
+pay      off        trials 1000  decisions 7994  chunks 0  totals 0  hand fixed 0  wrong 0  regret 0.2019  regret, last half 0.2014  commonest pick 0.5126
+pay      confident  trials 1000  decisions 7994  chunks 0  totals 0  hand fixed 0  wrong 0  regret 0.2019  regret, last half 0.2014  commonest pick 0.5126
+chance   on         trials 1000  decisions 3023  chunks 6.4  totals 5.4  hand fixed 1  wrong 0  commonest pick 1
+chance   off        trials 1000  decisions 7992  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5086
+chance   confident  trials 1000  decisions 7992  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5086
+nested   on         trials 1000  decisions 3026  chunks 7.5  totals 5.5  hand fixed 1  wrong 0  commonest pick 1
+nested   off        trials 1000  decisions 1e+04  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5177
+nested   confident  trials 1000  decisions 1e+04  chunks 0  totals 0  hand fixed 0  wrong 0  commonest pick 0.5177
+imagine  on         trials 1000  decisions 2012  chunks 5  regret 0.01344
+imagine  off        trials 1000  decisions 8004  chunks 0  regret 0.06857
+imagine  confident  trials 1000  decisions 2273  chunks 5  regret 0
+doors    on         trials 0  decisions 103  chunks 1
+doors    off        trials 1000  decisions 3000  chunks 0  commonest pick 0.5131
+doors    confident  trials 1000  decisions 3000  chunks 0  commonest pick 0.5131
+
+## compare.py
+
+task       agent                        regret/ep  last 20%    reward       sims   decisions     sec
+blackjack  RL only, e=0.1                  0.1132    0.0879    -0.152          2       17428     0.3
+blackjack  RL only, e=0.02                 0.0982    0.0785    -0.147          2       17587     0.3
+blackjack  RL only, e=0.1, rate 0.1        0.1059    0.0885    -0.149          2       17585     0.3
+blackjack  every decision, 10              0.0111    0.0056    -0.046      79128      447558     9.1
+blackjack  once per situation, 50          0.0234    0.0211    -0.081      13932       95014     2.0
+blackjack  once per situation, 200         0.0141    0.0146    -0.060      55682      325595     7.1
+blackjack  once per situation, 1000        0.0108    0.0105    -0.060     277602     1551471    37.9
+blackjack  uncertain                       0.0080    0.0068    -0.050      43595      254527     5.9
+dice       RL only, e=0.1                  0.1027    0.0854     0.305          2        4886     0.1
+dice       RL only, e=0.02                 0.1407    0.1228     0.260          2        4545     0.1
+dice       RL only, e=0.1, rate 0.1        0.1557    0.1410     0.256          2        4477     0.1
+dice       every decision, 10              0.0036    0.0014     0.411      41334      261351     4.0
+dice       once per situation, 50          0.0262    0.0241     0.389       1272       12830     0.2
+dice       once per situation, 200         0.0123    0.0126     0.397       5362       36289     0.5
+dice       once per situation, 1000        0.0088    0.0082     0.397      26402      156388     2.3
+dice       uncertain                       0.0044    0.0045     0.397       4389       30528     0.4
+maze       RL only, e=0.1                  0.1820    0.1735     0.827          2        4902     0.1
+maze       RL only, e=0.02                 0.1776    0.1018     0.884          2        5320     0.1
+maze       RL only, e=0.1, rate 0.1        0.2500    0.2003     0.825          2        5438     0.1
+maze       every decision, 10              0.0628    0.0685     0.872      32980      312161    10.6
+maze       once per situation, 50          0.0737    0.0773     0.884        382        8981     0.3
+maze       once per situation, 200         0.0791    0.0848     0.847       1762       22497     0.7
+maze       once per situation, 1000        0.0655    0.0640     0.868       8802       87453     3.0
+maze       uncertain                       0.0365    0.0444     0.904       1168       16176     0.6
+
+## english.py 4 20
+
+moves and decisions per run of 20 episodes: mean, standard error; moves in episodes 1, 2, 3, the rest (mean)
+rl       189    39 |     210    39 |  25.0  29.2   7.8   7.5
+all       82     1 |    4995   785 |   6.5   4.0   4.0   4.0
+
+## FORM=objects together.py blocks explore 8 60: goals reached, score (standard error)
+
+library and kernel before 894a2fe (the kernel's hidden memory taken out)   84%  0.818 (0.072)
+library of 27 December (2033574), kernel c99a015                           72%  0.691 (0.108)
+library corrected, kernel c99a015                                          51%  0.494 (0.106)
+the same without the limit on imagined walks                               64%  0.615 (0.096)
+
+## water-jug-rl (Tasks/Families, original), chunk always, 40 seeds, first try, cap 3000: solved, median and mean decisions
+
+Soar 9.6.6                      40   86    311
+Soar-Rust, KETRACE=0            40   86    311
+Soar-Rust, default settings     35  615.5 1106
+
+The same, chunk never, 15 tries: mean decisions in each try
+KETRACE=0          311 153 94 77 64 57 80 24 7 7 10 7 10 8 11
+default settings   1106 441 321 204 182 162 93 36 31 6 7 29 6 5 6
