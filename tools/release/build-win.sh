@@ -38,8 +38,8 @@ x86_64-w64-mingw32-strip -o "$D/$CLI.exe" "$T/x86_64-pc-windows-gnu/release/soar
 x86_64-w64-mingw32-strip -o "$D/python/soarlite/_soarlite.pyd" "$T/x86_64-pc-windows-gnu/release/_soarlite.dll"
 cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
-# (Soar-Rust: the rule libraries, the manual and the two guides)
-if [ "$PRODUCT" = rust ]; then cp -r library "$D/library"; mkdir -p "$D/docs"; cp docs/manual/*.md "$D/docs/"; fi
+# (Soar-Rust: the learning library and the documents)
+if [ "$PRODUCT" = rust ]; then cp -r library "$D/library"; sh "$HERE/docs.sh" "$D/docs"; fi
 SNAME=$( [ "$PRODUCT" = rust ] && echo "s/Soar-Lite (Rust)/Soar-Rust/g; s/Soar-Lite/Soar-Rust/g; " )
 BAT=$( [ "$PRODUCT" = rust ] && echo SoarRustDebugger.bat || echo SoarLiteDebugger.bat)
 sed "${SNAME}s/SoarLiteDebugger/${BAT%.bat}/g; s/SoarLite/$DIR/g" "$HERE/SoarLiteDebugger.bat" > "$D/$BAT"

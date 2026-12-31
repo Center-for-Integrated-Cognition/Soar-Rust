@@ -82,8 +82,8 @@ There is one archive for Linux and one for Windows. Each unpacks to a folder nam
 | `soar-rust-debugger.sh` | `SoarRustDebugger.bat` | Starts `soar-sml` and Soar's Java Debugger together |
 | `python/` | `python\` | The Python module |
 | `jfree/` | `jfree\` | A chart library that the Java Debugger needs for its chart view |
-| `library/` | `library\` | Rule libraries for learning with uncertainty (a pilot), described in [libraries.md](libraries.md) |
-| `docs/` | `docs\` | This manual, and the guides to the libraries and to the conventions |
+| `library/` | `library\` | Rule libraries for learning with uncertainty (a pilot), described in [learning-library.md](learning-library.md) |
+| `docs/` | `docs\` | This manual, the guide to `library/`, and two guides from Soar-Lean-Agents: to the Soar library and to the conventions |
 | `README.txt` | `README.txt` | Short instructions for the platform |
 
 ### 2.2 Requirements
@@ -501,7 +501,7 @@ The evidence follows the value, separated by commas. Here the value is 0.3, from
 More numbers can follow; `docs/confidence.md` lists them. **Soar 9.6.6 is expected to load such a rule without an error but misread it**: it
 takes the extra numbers for operators. Use `decide confidence evidence off` before you save rules for Soar.
 
-The rule libraries that use these mechanisms have a guide of their own: [libraries.md](libraries.md).
+The rule libraries that use these mechanisms have a guide of their own: [learning-library.md](learning-library.md).
 
 ### 6.7 Limits
 

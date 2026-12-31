@@ -15,8 +15,8 @@ Files
                          (import soarlite.sml as sml); see python/README.md.
 #R   library                Rule libraries for learning with uncertainty (a pilot):
 #R                          source library/all.soar before your task.
-#R   docs                   The Soar-Rust manual, and short guides to the rule libraries and
-#R                          to the World Conventions (Markdown files).
+#R   docs                   The Soar-Rust manual, and short guides to these rules, to the Soar
+#R                          library and to the World Conventions (Markdown files).
 
 Command line
       ./soar-lite                         interactive, like SoarCLI (exit to quit)
