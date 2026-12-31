@@ -30,6 +30,7 @@ pub mod soarcmd;
 pub mod gp;
 pub mod output;
 pub mod fs;
+pub mod help_rust;
 pub mod help_text;
 pub mod onepass;
 pub mod source;
@@ -609,6 +610,9 @@ impl Agent {
     pub(crate) fn dispatch(&mut self, cmd: &str, argv: &[String]) -> Result<String, String> {
         self.snap_note_command(cmd, argv);
         match cmd {
+            "snapshot" | "rete" | "levels" if matches!(argv.get(1).map(|s| s.as_str()), Some("?" | "help")) => {
+                self.cmd_help(&["help".to_string(), cmd.to_string()])
+            }
             "snapshot" => self.cmd_snapshot(argv),
             "alias" => self.cmd_alias(argv),
             "echo" => Ok(self.cmd_echo(argv)),
