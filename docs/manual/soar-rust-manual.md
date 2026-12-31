@@ -524,8 +524,8 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
 3. **Chunks over semantic memory that are too general** (section 4.1). *`chunk smem-cue-tests off` gives Soar's.*
 4. **Eligibility traces** (section 4.4). *`rl --set eligibility-trace-mode soar` gives Soar's.*
 5. **Values that lose their support when a substate ends.** When a value that goes away ends a substate, and that substate also supported another
-   value of the same attribute, Soar's source does not look at that attribute again. The other value stays with nothing to support it, and the
-   program can hang. Here the attribute is decided again. This was found in Soar's source and not reproduced in Soar itself. *No switch.*
+   value of the same attribute, Soar's source does not look at that attribute again. The other value stays with nothing to support it, and with
+   that order a long run hung in Soar-Rust. Here the attribute is decided again. This was found in Soar's source and not reproduced in Soar itself. *No switch.*
 
 ### 7.2 Corrections in commands and tools
 

@@ -173,7 +173,7 @@ fn places_with(seed: u32, more: &[&str]) -> Vec<String> {
 fn one_general_element_for_all_places() {
     // (this world is settled before the third confirmation)
     // (the robot goes from where it is to argument1, whatever the places are called)
-    let goes = |r: &&String| r.contains("^argument2 <") && r.contains("- ^argument2 <");
+    let goes = |r: &&String| r.contains("^argument2 <") && r.contains("- ^second <");
     let rules = places(
         &["excise models*elaborate*confirmations", "sp {confirmations (state <s> ^name recall) --> (<s> ^confirmations 1)}"],
         |rules| rules.iter().any(|r| goes(&r)),
@@ -181,7 +181,7 @@ fn one_general_element_for_all_places() {
     let r = rules.iter().find(goes).unwrap_or_else(|| panic!("{rules:?}"));
     assert!(r.contains("^imagined yes") && r.contains("^name go"), "{r}");
     for p in ["one", "two", "three", "four"] {
-        assert!(!r.contains(&format!("object-handle {p}")), "{r}");
+        assert!(!r.contains(&format!("object-handle {p}")) && !r.contains(&format!("^{p} <")), "{r}");
     }
     assert!(rules.iter().all(|r| !r.contains("confirm") && !r.contains("smem") && !r.contains("epmem")), "{rules:?}");
 }
@@ -189,7 +189,7 @@ fn one_general_element_for_all_places() {
 #[test]
 fn elements_name_the_next_place_and_a_value() {
     // (places never change, and each has a next one and a color; `go` to a place ends at the next one; a robot with no paint takes the color)
-    let moves = |r: &&String| r.contains("^next") && r.contains("- ^argument2 <");
+    let moves = |r: &&String| r.contains("^next") && r.contains("- ^second <");
     let paints = |r: &&String| r.contains("^color <") && r.contains("^paint <");
     let rules = places(&[
         "excise models*elaborate*confirmations",
@@ -215,7 +215,7 @@ fn elements_name_the_next_place_and_a_value() {
     for r in [rules.iter().find(moves), rules.iter().find(paints)] {
         let r = r.unwrap_or_else(|| panic!("{rules:#?}"));
         for p in ["one", "two", "three", "four", "red", "blue", "green", "gray"] {
-            assert!(!r.contains(&format!("object-handle {p}")) && !r.contains(&format!("^color {p}")), "{r}");
+            assert!(!r.contains(&format!("object-handle {p}")) && !r.contains(&format!("^color {p}")) && !r.contains(&format!("^{p} <")), "{r}");
         }
     }
 }
@@ -254,4 +254,33 @@ fn elements_say_a_sum() {
          --> (<p> ^things <n> - (+ 1 (rand-int 6))) (<o> ^over <p>)}",
     ], |rules| rules.iter().any(|r| adds(&r)));
     assert!(rules.iter().any(|r| adds(&r)), "{rules:#?}");
+}
+
+#[test]
+fn equal_predictions_make_one_relation() {
+    // (two compiled rules that say the same, or one with two matches: a relation for each would double the matches of the next
+    // move imagined, and so on, until the memory is full)
+    let lib = concat!(env!("CARGO_MANIFEST_DIR"), "/../../library/world.soar");
+    let a = Agent::new();
+    for c in [
+        "trace 0".to_string(),
+        format!("source {lib}"),
+        "sp {q*init (state <s> ^superstate nil) --> (<s> ^imagined yes ^name q ^problem-space.copy-relation clear ^world <w> ^operator <o> +) \
+         (<o> ^name move) (<w> ^objects <os> ^on <r>) (<os> ^object <a> <b> <c>) (<a> ^object-handle a) (<b> ^object-handle b) \
+         (<c> ^object-handle c) (<r> ^argument1 <a> ^argument2 <b>)}".to_string(),
+        "sp {q*predict (state <s> ^superstate <t>) (<t> ^superstate nil) --> (<s> ^imagined-state <t> ^operator <o> +) (<o> ^predict <p>) \
+         (<p> ^effect <e1> <e2> <e3> <e4>) \
+         (<e1> ^change add ^kind relation ^name clear ^argument1 b ^argument2 none ^argument3 none) \
+         (<e2> ^change add ^kind relation ^name clear ^argument1 b ^argument2 none ^argument3 none) \
+         (<e3> ^change add ^kind relation ^name on ^argument1 c ^argument2 b ^argument3 none) \
+         (<e4> ^change add ^kind relation ^name on ^argument1 c ^argument2 b ^argument3 none)}".to_string(),
+    ] {
+        a.execute(&c).unwrap();
+    }
+    a.execute("run 4").unwrap();
+    let count = |n: &str| {
+        let (x, y) = a.execute("print -i w1").unwrap();
+        format!("{x}{y}").matches(&format!("W1 ^{n} ")).count()
+    };
+    assert_eq!((count("clear"), count("on")), (1, 2));
 }

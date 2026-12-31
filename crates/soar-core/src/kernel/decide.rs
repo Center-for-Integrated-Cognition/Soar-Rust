@@ -1098,6 +1098,16 @@ impl Kernel {
             }
             w = next;
         }
+        // (a candidate went with the substate: the slot is marked again, and decided anew)
+        if self.slots.get(s).changed {
+            let mut c = candidates;
+            while c != NIL {
+                if !self.prefs.get(c).in_tm {
+                    return;
+                }
+                c = self.ncand(c);
+            }
+        }
         let mut c = candidates;
         while c != NIL {
             let v = self.pval(c);
@@ -1165,8 +1175,12 @@ impl Kernel {
             let mut h = self.changed_slots;
             dl::remove::<Slot, SlotC>(&mut self.slots.items, &mut h, s);
             self.changed_slots = h;
-            self.decide_non_context_slot(s);
+            // (not Soar's order, which clears the mark afterwards. When a value that goes ends a
+            // substate, that takes back the substate's preferences, also those for other values of
+            // this slot. With the mark still set the slot would not be looked at again: an element
+            // stays with no support, and points to a preference that is freed. Soar 9.6.6's source has that order.)
             self.slots.get_mut(s).changed = false;
+            self.decide_non_context_slot(s);
         }
     }
 
