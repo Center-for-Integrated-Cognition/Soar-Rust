@@ -1,0 +1,26 @@
+source $CLIPROGS/chunk1.soar
+source $CLIPROGS/gds1.soar
+stats --rete
+save rete-network
+save rete-network --save
+save rete-network --save /nonexistent/x
+load rete-network
+load rete-network --load /nonexistent/x
+save rete-network --save $SAVEDIR/a.rete
+run 3
+load rete-network --load $SAVEDIR/a.rete
+print
+print -f -a
+stats -r
+trace 3
+run 5
+chunk stats
+stats --learning
+init-soar
+rete-net -s $SAVEDIR/b.rete
+rn -l $SAVEDIR/b.rete
+print
+sp {doc "a \"b\" c" (state <s> ^superstate nil -^name) --> (<s> ^name x)}
+print -f doc
+run 3
+print -d 3 s1

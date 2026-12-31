@@ -12,6 +12,7 @@ pub mod sym;
 pub mod wmem;
 pub mod rete;
 pub mod press;
+pub mod retefile;
 pub mod rccodec;
 pub mod acts;
 pub mod core;

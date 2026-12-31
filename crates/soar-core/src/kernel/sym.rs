@@ -42,6 +42,10 @@ impl SymTab {
     pub fn new() -> Self {
         SymTab { syms: vec![], ix: fx::map(), free_ids: vec![], base: 0 }
     }
+    /// The size of the lookup table.
+    pub fn table_bytes(&self) -> usize {
+        self.ix.capacity() / 7 * 8 * (std::mem::size_of::<(SSym, Sym)>() + 1)
+    }
     /// The text of a string constant (`name` if it is none), for a record that keeps it too.
     pub fn str_of(&self, s: Sym, name: &str) -> crate::sym::IStr {
         match &self.syms[s as usize].s {

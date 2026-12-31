@@ -44,7 +44,7 @@ impl<'a> Gen<'a> {
         let first = if c.is_ascii_alphabetic() { c } else { 'v' };
         let name = loop {
             let i = (first as u8 - b'a') as usize;
-            let n = format!("<{}{}>", c, self.counters[i]);
+            let n = format!("{}{}", c, self.counters[i]);
             self.counters[i] += 1;
             if !self.used.contains(&n) {
                 break IStr::from(n);

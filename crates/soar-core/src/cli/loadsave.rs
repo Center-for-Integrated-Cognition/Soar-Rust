@@ -1,6 +1,6 @@
 //! `load` and `save` (`cli_load_save.h`, `cli_load_save.cpp`): files of Soar commands, the
-//! agent's rules, semantic memory and settings. Rete-network files, percept streams and shared
-//! libraries are not part of Soar-Lite; their commands parse as Soar's do and then say so.
+//! agent's rules, semantic memory and settings, rete-network files (`retenet`) and percept
+//! streams. `load library` parses as Soar's does and then says that it is not supported.
 
 use super::opts::{process_options, Opt};
 use super::Agent;
@@ -28,18 +28,19 @@ fn sub_command(argv: &[String], what: &str) -> Result<String, String> {
     }
 }
 
-/// `ParseReteLoad`: a rete-network file is not something Soar-Lite reads or writes.
-fn rete_net(argv: &[String]) -> Result<String, String> {
+/// `ParseReteLoad`, `ParseReteSave`: whether to save, and the file.
+fn rete_net(argv: &[String]) -> Result<(bool, String), String> {
     let mut v = vec!["rete-net".to_string()];
     v.extend(argv.iter().skip(2).cloned());
     let (opts, non) = process_options(&v, &[('l', "load", 2), ('r', "restore", 2), ('s', "save", 2)])?;
-    if opts.is_empty() {
+    // (the last option counts, as in Soar)
+    let Some((c, file)) = opts.into_iter().next_back() else {
         return Err("Invalid syntax for that command.".into());
-    }
-    if !non.is_empty() {
+    };
+    if !non.is_empty() || file.is_empty() {
         return Err("Please specify a file name.".into());
     }
-    Err(format!("Warning: rete-network files are not supported in {} (its rule memory is not a Soar Rete).", crate::PRODUCT))
+    Ok((c == 's', file))
 }
 
 impl Agent {
@@ -60,7 +61,10 @@ impl Agent {
                 }
                 Err(format!("Warning: shared-library extensions are not supported in {}.", crate::PRODUCT))
             }
-            "rete-network" => rete_net(argv),
+            "rete-network" => {
+                let (save, file) = rete_net(argv)?;
+                if save { self.save_net(&file) } else { self.load_net(&file) }
+            }
             "percepts" => self.percepts(argv, false),
             "help" | "?" => Ok(format!("{}command failed (see return string for details)\n", LOAD_HELP)),
             _ => Err("Invalid load command.  Use 'load ?' to see a list of valid settings.".into()),
@@ -135,7 +139,10 @@ impl Agent {
                 std::fs::write(&argv[2], text).map_err(|_| "Error opening file.".to_string())?;
                 Ok(format!("Chunks written to file {}.\n", argv[2]))
             }
-            "rete-network" => rete_net(argv),
+            "rete-network" => {
+                let (save, file) = rete_net(argv)?;
+                if save { self.save_net(&file) } else { self.load_net(&file) }
+            }
             "percepts" => self.percepts(argv, true),
             "help" | "?" => Ok(format!("{}command failed (see return string for details)\n", SAVE_HELP)),
             _ => Err("Invalid save command.  Use 'save ?' to see a list of valid settings.".into()),

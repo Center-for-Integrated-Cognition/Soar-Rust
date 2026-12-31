@@ -9,6 +9,7 @@ pub mod run;
 pub mod trace;
 pub mod opts;
 pub mod loadsave;
+mod retenet;
 pub mod excluded;
 pub mod explaincmd;
 pub mod rlcmd;
@@ -861,6 +862,60 @@ fn heap_mb() -> usize {
         }
     }
 
+    /// `init-soar`; `between` runs when working memory is empty, before the new top state.
+    pub(crate) fn reinitialize(&mut self, between: &mut dyn FnMut(&mut Agent)) {
+        self.hook(run::RunEv::BeforeReinit);
+        self.reinit_event(true);
+        // (a `wm watch` filter keeps the old identifier, which no new one matches)
+        for f in self.k.wme_filters.iter_mut() {
+            for y in [&mut f.0, &mut f.1, &mut f.2] {
+                if matches!(y, crate::sym::Sym::Id(_)) {
+                    *y = crate::sym::Sym::Id(u64::MAX);
+                }
+            }
+        }
+        self.emit_events();
+        // `AgentSML::Reinitialize`; `reset_hash_table(MP_identifier)` reports the
+        // identifiers a refcount leak kept (here the `smem --remove` instances)
+        let leaked = std::mem::take(&mut self.k.smem_leaked).len();
+        if leaked > 0 && self.output_params.warnings {
+            self.print(&format!("{} identifiers still exist.  Forcing deletion.\n", leaked));
+        }
+        self.k.reinitialize_soar();
+        self.k.events.clear();
+        between(self);
+        self.k.init_agent_memory();
+        self.last_dc = 0;
+        self.last_fc = 0;
+        self.in_phase = false;
+        self.last_out = vec![];
+        self.out_nil = 0;
+        self.dec_phases = 0;
+        // (`reset_statistics` resets the timers)
+        self.timer_kernel = 0.0;
+        self.timer_total = 0.0;
+        self.out_gen = 0;
+        self.maxs = run::MaxStats::default();
+        self.cli_wmes.clear();
+        // (the trace of the new top state goes out through the print and XML events,
+        // not in the command's result)
+        self.emit_events();
+        if let Some(io) = &self.percept_io {
+            io.borrow_mut().reinit();
+        }
+        if let Some(io) = self.io.clone() {
+            io.borrow_mut().reinit();
+            // (a host sees the new top state's trace through the print event)
+            if self.run_hook.is_none() && !self.out.is_empty() {
+                let t = std::mem::take(&mut self.out);
+                io.borrow_mut().prints.push(t);
+            }
+        }
+        self.hook(run::RunEv::Reinit);
+        self.reinit_event(false);
+        self.xml_flush();
+    }
+
     /// `soar init` / `soar stop` (the others come later).
     fn cmd_soar(&mut self, argv: &[String]) -> Result<String, String> {
         // (a negative number is a value, not an option: the option parser passes it through)
@@ -911,55 +966,7 @@ fn heap_mb() -> usize {
         }
         match argv.get(1).map(|s| s.as_str()) {
             Some("init") => {
-                self.hook(run::RunEv::BeforeReinit);
-                self.reinit_event(true);
-                // (a `wm watch` filter keeps the old identifier, which no new one matches)
-                for f in self.k.wme_filters.iter_mut() {
-                    for y in [&mut f.0, &mut f.1, &mut f.2] {
-                        if matches!(y, crate::sym::Sym::Id(_)) {
-                            *y = crate::sym::Sym::Id(u64::MAX);
-                        }
-                    }
-                }
-                self.emit_events();
-                // `AgentSML::Reinitialize`; `reset_hash_table(MP_identifier)` reports the
-                // identifiers a refcount leak kept (here the `smem --remove` instances)
-                let leaked = std::mem::take(&mut self.k.smem_leaked).len();
-                if leaked > 0 && self.output_params.warnings {
-                    self.print(&format!("{} identifiers still exist.  Forcing deletion.\n", leaked));
-                }
-                self.k.reinitialize_soar();
-                self.k.events.clear();
-                self.k.init_agent_memory();
-                self.last_dc = 0;
-                self.last_fc = 0;
-                self.in_phase = false;
-                self.last_out = vec![];
-                self.out_nil = 0;
-                self.dec_phases = 0;
-                // (`reset_statistics` resets the timers)
-                self.timer_kernel = 0.0;
-                self.timer_total = 0.0;
-                self.out_gen = 0;
-                self.maxs = run::MaxStats::default();
-                self.cli_wmes.clear();
-                // (the trace of the new top state goes out through the print and XML events,
-                // not in the command's result)
-                self.emit_events();
-                if let Some(io) = &self.percept_io {
-                    io.borrow_mut().reinit();
-                }
-                if let Some(io) = self.io.clone() {
-                    io.borrow_mut().reinit();
-                    // (a host sees the new top state's trace through the print event)
-                    if self.run_hook.is_none() && !self.out.is_empty() {
-                        let t = std::mem::take(&mut self.out);
-                        io.borrow_mut().prints.push(t);
-                    }
-                }
-                self.hook(run::RunEv::Reinit);
-                self.reinit_event(false);
-                self.xml_flush();
+                self.reinitialize(&mut |_| {});
                 Ok("\nAgent reinitialized.\n".into())
             }
             Some("stop") => {
@@ -1010,6 +1017,10 @@ fn heap_mb() -> usize {
             // (no `dc` counters: Soar-Lite has none of the features that keep them)
             return Ok("Agent counters:\nCounter          Value\n---------------- -----------\n".into());
         }
+        if has('l') && cfg!(feature = "chunking") {
+            self.chunk_stats();
+            return Ok(String::new());
+        }
         if has('l') {
             return Ok(format!("Warning: chunking statistics are not supported in {} (the feature is excluded).\n", crate::PRODUCT));
         }
@@ -1027,10 +1038,10 @@ fn heap_mb() -> usize {
             }
             return Ok(o);
         }
-        if has('m') || has('r') {
-            return Err(format!("Warning: memory and Rete statistics are Soar kernel internals, not supported in {}.", crate::PRODUCT));
-        }
         let mut o = String::new();
+        if has('m') {
+            o.push_str(&self.memory_stats());
+        }
         if has('M') {
             let m = &self.maxs;
             o.push_str("Single decision cycle maximums:\nStat             Value       Cycle\n---------------- ----------- -----------\n");
@@ -1039,6 +1050,9 @@ fn heap_mb() -> usize {
             o.push_str(&format!("{:>16}{:>11.6} {:>11}\n", "SMem Time (sec)", 0.0, 0));
             o.push_str(&format!("{:>16}{:>11} {:>11}\n", "WM changes", m.wm.0, m.wm.1));
             o.push_str(&format!("{:>16}{:>11} {:>11}\n", "Firing count", m.fire.0, m.fire.1));
+        }
+        if has('r') {
+            o.push_str(&self.rete_stats());
         }
         if has('c') {
             if let Some(t) = &self.track {
@@ -1078,7 +1092,7 @@ fn heap_mb() -> usize {
         if has('c') || has('S') || has('t') {
             return Ok(o);
         }
-        if has('s') || !(has('T') || has('M') || has('R')) {
+        if has('s') || !(has('T') || has('M') || has('R') || has('m') || has('r')) {
             o.push_str(&self.system_stats());
         }
         if has('R') {

@@ -234,8 +234,13 @@ impl Agent {
 
     /// `chunk` (`ChunkCommand::Parse`, `DoChunk`). `sourcing`: run from a sourced file.
     pub(crate) fn cmd_chunk_src(&mut self, argv: &[String], sourcing: bool) -> Result<String, String> {
-        const OPTS: [super::opts::Opt; 2] = [('r', "remove", 0), ('c', "clear", 0)];
+        // (`--stats`: Soar 9.6.6 takes the option and prints the summary; here it is `chunk stats`)
+        const OPTS: [super::opts::Opt; 3] = [('r', "remove", 0), ('c', "clear", 0), ('s', "stats", 0)];
         let (os, args) = super::opts::process_options(argv, &OPTS)?;
+        if os.iter().any(|o| o.0 == 's') && args.is_empty() {
+            self.chunk_stats();
+            return Ok(String::new());
+        }
         let remove = os.iter().any(|o| o.0 == 'r');
         let clear = os.iter().any(|o| o.0 == 'c');
         if args.len() == 3 || args.len() > 4 {
