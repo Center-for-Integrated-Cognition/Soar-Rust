@@ -59,6 +59,18 @@ much faster with the same behaviour. Turn it off (`chunk merge-justifications of
 environment variable `KJMERGE=0`) to print justifications exactly as Soar 9.6.6 does. The
 comparison tools turn it off; the benchmarks keep it on.
 
+`chunk smem-cue-tests` (on by default) makes chunks over semantic memory test all that the retrieval depended on. As in Soar, a
+retrieval backtraces to its cue. Soar leaves two things out, and its chunks are then too general:
+
+1. Which memory a cue names, in `^retrieve <x>`, `^prohibit <x>` or a value of `^query` or `^neg-query`. The chunk now tests it
+   with Soar's own link test, as in `^object { <o> @ 12 }`, or `@-` where the identifier had no memory.
+2. The contents of `^math-query`, now tested as constants.
+
+A chunk's conditions with such a test are also matched as early as they can be. What is still not tested: that memory will give the
+same answer next time (it may have changed, or another memory may have become more active). A chunk's results lose their links to
+memory unless `chunk add-ltm-links on` is set, so an agent that follows links from one memory to the next needs that too
+(`tools/smemcue/walk.py`). Turn the setting off (or `KSMEMCUE=0`, as the comparison tools do) for Soar 9.6.6's chunks.
+
 Eligibility traces are on by default (`eligibility-trace-decay-rate` 0.8; 0 with GQ(lambda)), with corrections to Soar's
 (`rl --set eligibility-trace-mode corrected|soar`; docs/confidence.md, "Eligibility traces"). An agent with RL rules
 then learns other values than in Soar 9.6.6. Set the rate to 0 (or the environment variable `KETRACE=0`) for

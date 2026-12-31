@@ -197,7 +197,10 @@ Things to be aware of
   hash order and that have no effect on behaviour: the timetag order of elements
   retrieved from smem and epmem, the order of "trace --wma" activation lines, and which
   object SVS's closest/farthest/largest/smallest filters pick on exact ties.
-- Four settings are on by default and differ from 9.6.6:
+- Five settings are on by default and differ from 9.6.6:
+    chunk smem-cue-tests on         (chunks over smem also test which memory the cue named,
+                                     as in "{ <o> @ 12 }", and a math query's values;
+                                     9.6.6 leaves both out, and its chunks are too general)
     chunk merge-justifications on   (drops repeated conditions from justifications; faster,
                                      same results. "chunk merge-justifications off" to print
                                      justifications exactly as 9.6.6)

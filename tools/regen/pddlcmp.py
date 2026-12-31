@@ -31,7 +31,7 @@ print('RESULT ' + json.dumps(x))
 def go(job):
     d, seed, engine = job
     env = dict(os.environ, PYTHONPATH=os.pathsep.join(PATHS[engine]), PYTHONDONTWRITEBYTECODE="1",
-               KJMERGE="0", KETRACE="0", SOAR_RETE_VALUE_ORDER="0")
+               KJMERGE="0", KSMEMCUE="0", KETRACE="0", SOAR_RETE_VALUE_ORDER="0")
     r = dict(agent=os.path.relpath(d, root).replace("/soar/", " ").strip("/"), seed=seed, engine=engine)
     try:
         p = subprocess.run([sys.executable, "-c", RUN, root, d, str(seed), str(cap), chunk], env=env, capture_output=True, text=True, timeout=TL)
