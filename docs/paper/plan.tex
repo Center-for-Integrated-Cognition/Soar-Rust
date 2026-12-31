@@ -1,0 +1,149 @@
+\documentclass[letterpaper,11pt]{article}
+\usepackage[margin=0.95in]{geometry}\usepackage{times,enumitem,booktabs,array,xcolor,colortbl}\usepackage[hyphens]{url}
+\setlist{itemsep=2pt,topsep=3pt}\setcounter{secnumdepth}{1}\sloppy
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\y}{yes}\newcommand{\n}{no}\newcommand{\q}{?}
+\begin{document}
+\begin{center}{\LARGE\bfseries Plan for a paper on learning action models in Soar}\\[4pt]
+31 December 2026. Planning notes for John Laird; not text for the paper. No deadline, no venue yet.\end{center}
+
+\section{The paper in short}
+\textbf{Question.} How should an agent that is busy with its tasks learn what its own actions do: when, from what, and what should become of the result?
+
+\textbf{Answer to defend.} It should learn when a decision needs it. The need is an uncertain choice between operators, and an imagined operator whose effect is unknown. What it learns is general, is used at once to settle that choice, and is compiled when it has held up, in a form that experience can still overturn.
+
+\textbf{What is new is the combination and three mechanisms (section 3), not online learning as such.} Every system in Table 1 learns online from its own actions. Two older ones already learn only when knowledge fails: Shen's LIVE and Gil's EXPO, whose paper calls its learning ``selective and task-directed.'' Reviewers will know this, so the paper has to say precisely what differs.
+
+\section{Dimensions of learning}
+Table 1 places the work on the dimensions that separate it from others. Entries for other systems come from their papers or from summaries of them, read quickly; ``?'' means not established. Each needs a proper reading before it is printed.
+
+\begin{table}[h]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}L{2.55cm}L{2.0cm}L{3.0cm}L{1.55cm}L{1.6cm}L{1.75cm}L{2.0cm}@{}}
+\toprule
+System & Online, from own actions & What triggers model learning & Pursues its task while learning & Also learns values or a policy & Learns when actions are legal & Compiles the model, open to refutation \\
+\midrule
+\rowcolor{black!8}\textbf{This work} & \y & \textbf{an uncertain decision} that lacks a prediction & \y & \y & \textbf{no, given} & \textbf{\y} \\
+Xu and Laird 2010 (Soar) & \y & every action (stored as an instance) & \y & \y & \q & none found \\
+LIVE, Shen 1993 & \y & a failed prediction & \y & \n & \y & none found \\
+EXPO, Gil 1994 & \y & a failed expectation & \y & \n & \y & none found \\
+IRALe, Rodrigues et al. 2011 & \y & a wrong or missing prediction & \n & \n & \y & none found \\
+REX, Lang et al. 2012 & \y & every step & \y & \n & \y & none found \\
+GLIB, Chitnis et al. 2021 & \y & \q & no, sets its own goals & \n & \y & none found \\
+OLAM, Lamanna et al. 2021 & \y & every observation & \n & \n & \y & none found \\
+RAMP, Benyamin et al. 2026 & \y & end of each episode & \y & \y & \y & none found \\
+OHCAM, Jewett et al. 2026 & \y & every step & \n & \n & \y & none found \\
+\bottomrule
+\end{tabular}
+\caption{Where this work sits. ``None found'' is the result of a quick reading, not proof of absence.}
+\end{table}
+
+\noindent The dimensions, and where we stand on each:
+\begin{enumerate}
+\item \textbf{Online and incremental.} Learning from each episode while acting, with no training phase. Shared with all of the above.
+\item \textbf{Trigger.} The need of a decision. Others learn at every step, or when a prediction fails. A failed prediction says the model is wrong; an uncertain decision says the model matters. \emph{This is the clearest difference.}
+\item \textbf{What drives it.} The task. Exploration to improve the model happens only when imagining found nothing better.
+\item \textbf{What is learned.} Conditional effects of actions, lifted over objects, and sums of numbers. Values for operators are learned at the same time. Legality is given, which is a real weakness against most of the table.
+\item \textbf{Evidence.} Episodes are recorded by the architecture whether or not they will be needed, so learning can be put off without loss.
+\item \textbf{Use.} One decision at a time. The agent thinks only as long as the choice is open, where RAMP plans at the start of each episode and REX plans in its steps.
+\item \textbf{What becomes of it.} Deliberate knowledge turns into rules, for the model and for the values. Thinking should fade as a situation becomes familiar.
+\item \textbf{Generality.} The same rules for all tasks, with no setting for a task.
+\end{enumerate}
+RAMP is the nearest recent work: reinforcement learning, action model learning and planning in one online loop, for numeric domains. OHCAM learns conditional and also quantified effects, which ours cannot. Both must be discussed at length.
+
+\section{Mechanisms that may be new}
+\begin{enumerate}
+\item \textbf{Two nested impasses as the control of model learning.} Uncertainty about values starts imagining; a missing prediction inside that starts learning. No separate module decides when to learn.
+\item \textbf{Putting learning off, at no loss.} Episodic memory holds the evidence until a decision asks for it. The agent then reads only the episodes of that operator that are new.
+\item \textbf{Compiled knowledge that stays open to refutation.} Rules made from a model element test that the element still stands, and the model is looked at once in each uncertain impasse.
+\end{enumerate}
+Naming objects by their part in the action is needed but not new (Pasula et al.\ 2007 use such references). Deciding by uncertainty between habit and planning goes back to Daw et al.\ 2005.
+
+\section{Claims}
+Each claim comes with the result that would refute it. ``Now'' is what we have, from the present version or very near it.
+
+\begin{enumerate}
+\item \textbf{Fewer actions.} An agent that learns its model while doing its task needs far fewer actions than one that learns values alone, and comes near one with a correct model.\\
+\emph{Refuted if} the gain is absent on held-out tasks, or against a model-free learner with general features.\\
+\emph{Now:} 0.30 times the actions per goal of RL alone (standard error a factor of 1.22), 30 puzzles; 1.16 times (1.07) those with a correct model, 39 puzzles.
+\item \textbf{Learning on need is enough.} Learning only for uncertain decisions costs no more actions than learning from every action, and takes much less deliberation.\\
+\emph{Refuted if} eager learning needs clearly fewer actions, or about the same deliberation.\\
+\emph{Now:} not tested. This is the central claim, so it comes first.
+\item \textbf{The model carries over.} What is learned on one problem saves actions on another start, goal or size.\\
+\emph{Refuted if} keeping the model saves nothing on the first try at a new problem.\\
+\emph{Now:} weak, and from an earlier kernel: first try at another start with only the model kept, 0.86 times the actions (1.05), 0.50 times the decisions (1.10), 9 puzzles.
+\item \textbf{Compile, but stay open.} Compiling confirmed elements saves decisions; without refutation it locks in mistakes.\\
+\emph{Refuted if} compiling saves nothing, or refutation makes no difference beyond the one world tried.\\
+\emph{Now:} breaking blocks world 88\% of goals (5) with refutation, 51\% (11) without, 8 seeds. The saving in decisions has not been isolated. In puzzles tried with an earlier version, compiling made things worse.
+\item \textbf{One agent for many tasks.} The same rules and settings work across kinds of tasks never used in development.\\
+\emph{Refuted if} held-out results fall well below those on the development tasks.\\
+\emph{Now:} not tested. All tasks so far were used in development.
+\end{enumerate}
+\textbf{Not claimed:} being first to learn online or on need; learning when actions are legal; guarantees of correctness; chance outcomes or hidden state; low computing cost (49 times the decisions of RL alone per episode, a factor of 1.29).
+
+\section{Experimental design}
+\subsection*{Rules for all experiments}
+\begin{enumerate}
+\item \textbf{Freeze} one version of kernel and library. Write down hypotheses, conditions, measures and analysis before the first run, and commit them. A bug fix means running everything again.
+\item \textbf{Split the tasks.} Development: the 40 puzzles and three worlds. Test: tasks not yet run with a learned model, chosen by a written rule, run once. The PDDL domains already converted to Soar are the best candidates, with more from the planning competitions. Any task looked at before is listed as such.
+\item \textbf{Measures, in this order:} actions to reach a goal, counting failed tries; goals reached; decisions; computing time; quality of the model on held-out transitions. Learning curves as well as totals.
+\item \textbf{No limit by the clock.} The present 60-second limit cut off runs in 13 puzzles: the learned model reaches 91\% of goals in the tries it played, 85\% if the others count as lost. Use a limit on actions and on decisions, the same for all, and count what is cut as lost.
+\item \textbf{Same seeds and starts} for all agents, compared pair by pair. Over many tasks, the task is the unit of analysis; ratios on a log scale. Report effect sizes with 95\% intervals, and correct for the number of planned comparisons.
+\item \textbf{Enough seeds.} From the present spread, 55 to 130 seeds for each agent are needed to detect a difference of 5 points of goals in the breaking blocks world (two sets of runs differ in spread), and about 70 for 400 actions in the Workroom (80\% power, two-sided 5\%, unpaired). We have had 4 to 16.
+\end{enumerate}
+
+\subsection*{Experiments}
+\begin{enumerate}
+\item \textbf{When to learn (claim 2).} The same agent with four triggers: on an uncertain decision; after every action; after a failed prediction, as in LIVE and EXPO; never (a fixed empty model). All else equal, including how the model is used. \emph{To build:} the second and third trigger.
+\item \textbf{When to think (claims 1 and 2).} With the learned model: think only when uncertain; at every decision with the same budget; never. Separates the gain of the model from that of the arbitration. \emph{To build:} little, as settings exist for most of it.
+\item \textbf{Against other learners (claim 1), on test tasks.}
+ \begin{enumerate}
+ \item RL alone with whole-situation rules, and RL with general relational features. The first alone is too weak an opponent.
+ \item Dyna with a learned table of transitions: a model without generalization.
+ \item OLAM followed by planning. AMLGym, a public package, has OLAM and over 20 domains.
+ \item RAMP or REX, if code can be had. Otherwise a relational R-MAX agent that uses our model learner.
+ \item The same agent with a correct model, as the upper reference.
+ \end{enumerate}
+ All get the legal actions, since ours does. A second table gives the others' results with legality learned, so nobody is favored unseen.
+\item \textbf{Transfer (claim 3).} Learn on one problem, then a new start, a new goal, a bigger problem. Keep: nothing, the model, the values, both. The first try is the main measure.
+\item \textbf{Compiling (claim 4).} Two by two: compile or not, refutation or not, in at least three worlds where an early regularity is misleading, and in ordinary ones. Vary how many episodes precede the first exception.
+\item \textbf{Lesions of the model (claims 1 and 3).} Take out one at a time: names by role (one element for each exact situation); joining of episodes; sums; exploration at the model's edge. The older lesion studies are of a kernel that no longer exists and can't be used.
+\item \textbf{Where it breaks.} Chance outcomes at 0, 5, 10 and 20\%, and more irrelevant objects. A limits section with data is worth more than one with promises.
+\end{enumerate}
+
+\subsection*{Order, with points to stop and think}
+\begin{enumerate}
+\item Read the nine closest papers properly and correct Table 1.
+\item Experiment 1 as a pilot on development tasks. \textbf{If learning on need does not hold up, the paper needs another center}, probably claim 4.
+\item Decide whether to learn legality too. It would remove the largest objection, but it is new research.
+\item Freeze, write the hypotheses down, run experiments 1 to 7 on the test tasks.
+\item Pick the venue from what came out, then write.
+\end{enumerate}
+
+\section{Outline of the paper}
+\begin{enumerate}
+\item \textbf{Introduction:} an agent with work to do and actions it does not understand; the question; the claims.
+\item \textbf{Dimensions of learning action models,} with Table 1. Early, since it carries the argument.
+\item \textbf{Soar in brief:} impasses, the memories, RL, chunking.
+\item \textbf{The method:} one worked example (the drill and the charger) through both impasses, then the three mechanisms.
+\item \textbf{Experiments,} one section for each claim.
+\item \textbf{Where it breaks.}
+\item \textbf{Related work} in depth: LIVE, EXPO, Xu and Laird, RAMP, OHCAM, OLAM, GLIB, REX.
+\item \textbf{Discussion:} what this says about cognitive architectures; what is left.
+\end{enumerate}
+
+\section{Venues to keep in mind}
+\begin{enumerate}
+\item \textbf{A journal, with no deadline:} JAIR, or \emph{Advances in Cognitive Systems} (20 pages, submit at any time). Seven experiments fit a journal better than 7 pages. JAIR gives about three months for a review.
+\item \textbf{Advances in Cognitive Systems, the conference:} 16 pages. The 2026 meeting was in October. No dates found for 2027.
+\item \textbf{AAAI-28:} call not out; one site projects late July 2027. AAAI-27 allowed 7 pages plus 2 for references.
+\end{enumerate}
+\textbf{AI rules differ.} IJCAI bars text drafted by AI. AAAI allows AI use if its role is documented in the paper. I found no rule on the pages I read for JAIR and Advances in Cognitive Systems, so ask before choosing. Writing the text yourself is safe everywhere, and Claude's part in the library and the experiments should be stated in any case.
+
+\section{Sources}
+\begin{enumerate}
+\item Papers behind Table 1: Xu and Laird, AAAI 2010; Shen, \emph{Machine Learning} 12, 1993; Gil, ICML 1994; Rodrigues, G\'erard, Rouveirol and Soldano, ILP 2011; Lang, Toussaint and Kersting, JMLR 13, 2012; Chitnis et al., AAAI 2021; Lamanna et al., IJCAI 2021; Benyamin, Mordoch, Shperberg and Stern, arXiv 2604.08685; Jewett, Solow and Saisubramanian, arXiv 2608.30955. Also Pasula, Zettlemoyer and Kaelbling, JAIR 29, 2007; Daw, Niv and Dayan, \emph{Nature Neuroscience} 8, 2005.
+\item Still to read: ``Integrating Reinforcement Learning, Action Model Learning, and Numeric Planning for Tackling Complex Tasks,'' arXiv 2502.13006. The page could not be fetched. It looks close to RAMP.
+\item Our numbers: raw results in \path{tools/confidence/results}, worked out by \path{stats.py} and \path{seeds.py} in \path{docs/paper}. Transfer: \path{docs/confidence.md}, ``What carries over.''
+\end{enumerate}
+\end{document}
