@@ -18,6 +18,7 @@ retractions, in the same order, as Soar 9.6.6. Its speed is close to Soar's.
 
 The [Soar-Rust Manual](docs/manual/soar-rust-manual.md) (draft) is the companion to the Soar Manual: what Soar-Rust adds,
 what it corrects, and how to install it and connect it to environments and tools.
+Two short guides go with it: to the [rule libraries](docs/manual/libraries.md) and to the [World Conventions](docs/manual/conventions.md).
 
 Version 0.0.8 (downloads in [releases/](releases/README.md)). See [PLAN.md](PLAN.md) for the phases and their acceptance checks, and
 [docs/sessions.md](docs/sessions.md) for the work log.

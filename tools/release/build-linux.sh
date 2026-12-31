@@ -38,6 +38,8 @@ strip -o "$D/$CLI" "$T/release/soar-lite"
 strip -o "$D/python/soarlite/_soarlite.abi3.so" "$T/release/lib_soarlite.so"
 cp python/soarlite/__init__.py python/soarlite/sml.py "$D/python/soarlite/"
 cp python/README.md python/Python_sml_ClientInterface.py "$D/python/"
+# (Soar-Rust: the rule libraries, the manual and the two guides)
+if [ "$PRODUCT" = rust ]; then cp -r library "$D/library"; mkdir -p "$D/docs"; cp docs/manual/*.md "$D/docs/"; fi
 sed "${PNAME}s/soar-lite/$CLI/g; s/SoarLite/$DIR/g" "$HERE/README-linux.txt" > "$D/README.txt"
 # (Soar-Rust: how it connects to other programs and what differs from Soar 9.6.6)
 if [ "$PRODUCT" = rust ]; then cat "$HERE/GUIDE-rust.txt" >> "$D/README.txt"; fi

@@ -11,7 +11,6 @@ Draft of 31 December 2026, for the release planned for 1 January 2027.
 > | Section | Why it may change |
 > |---|---|
 > | [1.3 Versions](#13-versions) | The number of the new release is not chosen yet |
-> | [2.1 What is in a release](#21-what-is-in-a-release) | The rule libraries are not in the release archives yet |
 > | [4.4 Eligibility traces](#44-eligibility-traces-may-change) | They slow the first tries of one test agent; the cause is being looked for |
 > | [6 Learning with uncertainty](#6-learning-with-uncertainty-may-change) | Work on the learned action model continues |
 
@@ -74,7 +73,7 @@ Soar-Rust is not an official Soar release.
 
 ### 2.1 What is in a release
 
-**[MAY CHANGE]** There is one archive for Linux and one for Windows. Each unpacks to a folder named `SoarRust`:
+There is one archive for Linux and one for Windows. Each unpacks to a folder named `SoarRust`:
 
 | Linux | Windows | What it is |
 |---|---|---|
@@ -83,9 +82,9 @@ Soar-Rust is not an official Soar release.
 | `soar-rust-debugger.sh` | `SoarRustDebugger.bat` | Starts `soar-sml` and Soar's Java Debugger together |
 | `python/` | `python\` | The Python module |
 | `jfree/` | `jfree\` | A chart library that the Java Debugger needs for its chart view |
+| `library/` | `library\` | Rule libraries for learning with uncertainty (a pilot), described in [libraries.md](libraries.md) |
+| `docs/` | `docs\` | This manual, and the guides to the libraries and to the conventions |
 | `README.txt` | `README.txt` | Short instructions for the platform |
-
-The rule libraries of section 6 are not in the archives. They are in the `library/` folder of the repository.
 
 ### 2.2 Requirements
 
@@ -502,28 +501,12 @@ The evidence follows the value, separated by commas. Here the value is 0.3, from
 More numbers can follow; `docs/confidence.md` lists them. **Soar 9.6.6 is expected to load such a rule without an error but misread it**: it
 takes the extra numbers for operators. Use `decide confidence evidence off` before you save rules for Soar.
 
-### 6.7 The rule libraries
+The rule libraries that use these mechanisms have a guide of their own: [libraries.md](libraries.md).
 
-`library/` in the repository has rules that use these mechanisms for any task that is written in the right form. `source library/all.soar`
-before the task loads all but the experimental ones, with their settings.
-
-| File | What it does |
-|---|---|
-| `rewards.soar` | Passes `^reward` on the state to RL |
-| `lookahead.soar` | Tries operators in a copy of the state when there is a tie or an uncertain impasse; RL learns from the result |
-| `world.soar` | Copies and compares situations made of objects and relations |
-| `recall.soar` | Predicts an operator's effect from the last episode in the same situation |
-| `models.soar` | Learns general action models from episodes, keeps them in semantic memory, and compiles them into rules |
-| `explore.soar` | When no simulation reaches a reward, prefers operators that lead to what the model cannot predict |
-
-`library/README.md` says what a task must supply. `search.soar`, `elements.soar` and `progress.soar` are experimental and are not loaded by
-`all.soar`.
-
-### 6.8 Limits
+### 6.7 Limits
 
 1. A wrong model is not noticed: many simulated outcomes can outweigh a few real ones.
 2. A world that changes after much experience is not noticed.
-3. An agent with a learned model can need a lot of time and memory. In one task, peg solitaire, 1 of 16 test runs ran out of memory.
 
 ---
 

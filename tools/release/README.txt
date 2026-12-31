@@ -11,6 +11,10 @@ Files
   SoarLiteDebugger.bat  Starts soar-sml.exe and the Soar 9.6.6 Java Debugger connected to it.
   python\soarlite       Python module with the names of Soar's Python SML interface
                         (import soarlite.sml as sml); see python\README.md.
+#R   library               Rule libraries for learning with uncertainty (a pilot):
+#R                         source library/all.soar before your task.
+#R   docs                  The Soar-Rust manual, and short guides to the rule libraries and
+#R                         to the World Conventions (Markdown files).
 
 Set up (once)
   1. Unzip SoarSuite_9.6.6 (needs Java, as for Soar's own debugger).
