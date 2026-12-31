@@ -1,0 +1,195 @@
+Equal facts in an imagined world made one relation (docs/confidence.md; library/world.soar). Before: main 548ebaf. Raw output.
+Seeds 9 to 16 of the Workroom are printed as seed 1 to 8 where the tool counts from 1.
+
+## Peg solitaire (tasks.py's agent, learned model), 20 games, seeds 1 to 16, 60 s, 3.5 GB; old = before, new3 = after
+old seed 1 games 20 won 19 dec 8253 memory_failed 0
+old seed 2 games 20 won 16 dec 12861 memory_failed 0
+old seed 3 games 5 won 0 dec 3492 memory_failed 1
+old seed 4 games 20 won 18 dec 8913 memory_failed 0
+old seed 5 games 20 won 17 dec 11661 memory_failed 0
+old seed 6 games 20 won 18 dec 9832 memory_failed 0
+old seed 7 games 20 won 17 dec 10704 memory_failed 0
+old seed 8 games 17 won 16 dec 13871 memory_failed 1
+old seed 9 games 20 won 19 dec 9706 memory_failed 0
+old seed 10 games 20 won 18 dec 10692 memory_failed 0
+old seed 11 games 20 won 17 dec 12671 memory_failed 0
+old seed 12 games 20 won 17 dec 8317 memory_failed 0
+old seed 13 games 20 won 18 dec 12225 memory_failed 0
+old seed 14 games 20 won 16 dec 13208 memory_failed 0
+old seed 15 games 20 won 13 dec 8522 memory_failed 0
+old seed 16 games 20 won 18 dec 14158 memory_failed 0
+new3 seed 1 games 20 won 18 dec 16890 memory_failed 0
+new3 seed 2 games 20 won 18 dec 17731 memory_failed 0
+new3 seed 3 games 20 won 18 dec 9151 memory_failed 0
+new3 seed 4 games 20 won 17 dec 9092 memory_failed 0
+new3 seed 5 games 20 won 17 dec 13322 memory_failed 0
+new3 seed 6 games 20 won 16 dec 12315 memory_failed 0
+new3 seed 7 games 20 won 15 dec 11754 memory_failed 0
+new3 seed 8 games 20 won 19 dec 11792 memory_failed 0
+new3 seed 9 games 20 won 17 dec 15519 memory_failed 0
+new3 seed 10 games 20 won 18 dec 9120 memory_failed 0
+new3 seed 11 games 20 won 17 dec 9924 memory_failed 0
+new3 seed 12 games 20 won 16 dec 14765 memory_failed 0
+new3 seed 13 games 20 won 17 dec 14594 memory_failed 0
+new3 seed 14 games 20 won 16 dec 11752 memory_failed 0
+new3 seed 15 games 20 won 18 dec 17167 memory_failed 0
+new3 seed 16 games 20 won 17 dec 7395 memory_failed 0
+
+## together.py blocks world, after
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+seed 1 goals by 10: [6, 10, 10, 10, 10, 10] moves 240 dec 80426 wrong 30 none 1 chunks 4
+seed 2 goals by 10: [1, 7, 7, 8, 9, 10] moves 202 dec 80280 wrong 15 none 1 chunks 28
+seed 3 goals by 10: [5, 6, 9, 10, 10, 8] moves 250 dec 109014 wrong 10 none 1 chunks 2
+seed 4 goals by 10: [3, 8, 9, 10, 9, 9] moves 202 dec 86587 wrong 13 none 1 chunks 2
+seed 5 goals by 10: [6, 10, 10, 10, 10, 10] moves 233 dec 73673 wrong 3 none 2 chunks 12
+seed 6 goals by 10: [5, 10, 10, 10, 10, 10] moves 248 dec 88336 wrong 4 none 1 chunks 8
+seed 7 goals by 10: [6, 10, 10, 10, 10, 10] moves 271 dec 87668 wrong 3 none 1 chunks 12
+seed 8 goals by 10: [7, 10, 10, 10, 10, 10] moves 254 dec 96296 wrong 16 none 1 chunks 8
+blocks     explore                233     9 |     55.0     31.8 |   94    5    0 |  0.56  0.88  0.95  0.93 | 0.831 0.030 |    181     10 |   148 | 8 |  87
+
+## together.py maze, after
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+seed 1 goals by 10: [10, 10, 10, 10, 10, 10] moves 604 dec 59433 wrong 0 none 21 chunks 8
+seed 2 goals by 10: [10, 10, 10, 10, 10, 10] moves 603 dec 57720 wrong 0 none 19 chunks 12
+seed 3 goals by 10: [10, 10, 10, 10, 10, 10] moves 720 dec 57371 wrong 0 none 20 chunks 14
+seed 4 goals by 10: [10, 10, 10, 10, 10, 10] moves 689 dec 69993 wrong 0 none 22 chunks 16
+seed 5 goals by 10: [10, 10, 10, 10, 10, 10] moves 637 dec 56957 wrong 0 none 20 chunks 14
+seed 6 goals by 10: [10, 10, 10, 10, 10, 10] moves 625 dec 51781 wrong 0 none 20 chunks 8
+seed 7 goals by 10: [10, 10, 10, 10, 10, 10] moves 641 dec 56745 wrong 0 none 20 chunks 8
+seed 8 goals by 10: [10, 10, 10, 10, 10, 10] moves 624 dec 72342 wrong 0 none 21 chunks 10
+maze       explore                631    14 |     56.3      3.9 |   97    0    3 |  0.88  0.94  0.94  0.95 | 0.927 0.006 |    148     11 |    18 | 8 | 100
+
+## together.py Workroom, seeds 1 to 8, after
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+seed 1 goals by 10: [9, 10, 10, 10, 10, 10] moves 503 dec 108889 wrong 1 none 10 chunks 34
+seed 2 goals by 10: [6, 7, 9, 7, 7, 8] moves 3625 dec 338731 wrong 1195 none 11 chunks 51
+seed 3 goals by 10: [8, 10, 8, 9, 8, 9] moves 1949 dec 93053 wrong 15 none 10 chunks 52
+seed 4 goals by 10: [10, 10, 10, 10, 10, 10] moves 666 dec 101761 wrong 143 none 10 chunks 37
+seed 5 goals by 10: [8, 10, 10, 10, 10, 10] moves 1211 dec 250699 wrong 9 none 10 chunks 56
+seed 6 goals by 10: [7, 5, 7, 6, 7, 3] moves 5386 dec 153465 wrong 1549 none 11 chunks 44
+seed 7 goals by 10: [9, 4, 9, 7, 9, 8] moves 3060 dec 99190 wrong 1 none 10 chunks 23
+seed 8 goals by 10: [9, 6, 8, 8, 9, 6] moves 3087 dec 119895 wrong 1 none 10 chunks 24
+workroom   explore               2399   576 |    133.6     24.3 |   89   11    1 |  0.66  0.80  0.80  0.73 | 0.746 0.042 |    359     40 |   227 | 8 |  83
+
+## together.py Workroom, seeds 9 to 16, before
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+seed 1 goals by 10: [9, 10, 9, 10, 10, 10] moves 1031 dec 134011 wrong 205 none 10 chunks 49
+seed 2 goals by 10: [7, 9, 9, 7, 9, 8] moves 2764 dec 208046 wrong 1 none 10 chunks 22
+seed 3 goals by 10: [10, 10, 10, 10, 10, 10] moves 421 dec 67994 wrong 7 none 10 chunks 21
+seed 4 goals by 10: [10, 6, 1, 8, 7, 8] moves 4319 dec 86184 wrong 1901 none 10 chunks 27
+seed 5 goals by 10: [8, 7, 5, 5, 5, 5] moves 5682 dec 159031 wrong 1 none 10 chunks 31
+seed 6 goals by 10: [10, 10, 10, 10, 10, 10] moves 542 dec 104644 wrong 66 none 9 chunks 32
+seed 7 goals by 10: [10, 10, 10, 10, 10, 10] moves 437 dec 83096 wrong 1 none 10 chunks 26
+seed 8 goals by 10: [9, 10, 10, 10, 10, 10] moves 792 dec 114523 wrong 1 none 10 chunks 31
+workroom   explore               1946   698 |     97.2     21.6 |   89   10    1 |  0.67  0.73  0.78  0.80 | 0.746 0.057 |    283     30 |   162 | 8 |  88
+
+## together.py Workroom, seeds 9 to 16, after
+60 episodes. Moves in the world, standard error | thousands of decisions, first and second half | the model on the moves made, %: right, wrong, no prediction | score by quarter, over all, its standard error | uncertain impasses; rules learned | seconds | runs | goals reached, %
+seed 1 goals by 10: [7, 10, 10, 10, 10, 10] moves 847 dec 211275 wrong 1 none 10 chunks 37
+seed 2 goals by 10: [10, 10, 10, 10, 10, 10] moves 934 dec 182122 wrong 1 none 10 chunks 40
+seed 3 goals by 10: [7, 10, 10, 10, 10, 10] moves 1133 dec 247456 wrong 2 none 10 chunks 49
+seed 4 goals by 10: [8, 9, 10, 10, 10, 10] moves 922 dec 259906 wrong 3 none 10 chunks 45
+seed 5 goals by 10: [9, 10, 10, 10, 10, 10] moves 791 dec 190806 wrong 1 none 10 chunks 35
+seed 6 goals by 10: [8, 7, 6, 7, 8, 9] moves 3535 dec 292549 wrong 4 none 10 chunks 37
+seed 7 goals by 10: [9, 10, 10, 10, 10, 10] moves 546 dec 108152 wrong 1 none 10 chunks 23
+seed 8 goals by 10: [10, 10, 10, 10, 10, 10] moves 414 dec 57971 wrong 1 none 9 chunks 22
+workroom   explore               1133   352 |    188.3      5.3 |   99    0    1 |  0.70  0.83  0.89  0.87 | 0.820 0.036 |    434     36 |   303 | 8 |  95
+
+## tasks.py, learned model, 4 seeds, 60 s, before
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 all     20.0     85  100     4.2     6.4    4 | 6 5 4 4.2 100
+king-stacking-frogs          all     20.0    270   90    15.0    17.5    3 | 52 54 4 13.5 90
+lazy-stacking-frogs          all     19.2    158   95     8.7    12.6    3 | 4 52 52 8.2 95
+sorting                      all     20.0     80  100     4.0    21.4    3 | 12 4 4 4.0 100
+stacking-frogs               all      6.5    172   88    30.0    10.9    3 | 4 5 3 26.5 88
+tower-of-hanoi               all     20.0    160  100     8.0     7.0    7 | 8 8 8 8.0 100
+tower-of-hanoi-4             all     20.0    363  100    18.2    17.2   15 | 30 19 18 18.2 100
+tower-of-hanoi-5             all     20.0   1673   78   108.0    43.7   35 | 184 172 135 83.7 78
+knights-tour                 all     20.0    220   99    11.1     7.3   11 | 10 11 11 11.0 99
+n-kings                      all     19.8     79  100     4.0    34.2    4 | 4 4 4 4.0 100
+n-knights                    all      7.8     61   90     8.7    26.9    8 | 8 8 8 7.8 90
+n-queens                     all     19.5     78   99     4.0    29.1    4 | 4 4 4 4.0 99
+n-rooks                      all     20.0     80   99     4.0    31.8    4 | 4 4 4 4.0 99
+eight-puzzle                 all     20.0     62  100     3.1     2.4    3 | 5 3 3 3.1 100
+fifteen-puzzle               all     20.0     22  100     1.1     1.7    1 | 3 1 1 1.1 100
+five-puzzle                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+pushing-maze                 all     20.0     89  100     4.5     8.7    4 | 12 4 4 4.5 100
+simple-maze                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+sokoban                      all     20.0    596   89    33.6    30.5    8 | 200 200 59 29.8 89
+traveling-salesman           all     17.2    190   99    11.2    13.6   11 | 11 11 11 11.0 99
+four-map-coloring            all     20.0     58   95     3.1     8.7    3 | 1 3 3 2.9 95
+kakuro                       all     19.5     72   87     4.2    26.1    4 | 1 3 4 3.7 87
+killer-sudoku                all     20.0     76   94     4.1    17.4    4 | 1 3 4 3.8 94
+shuffle                      all     20.0     58   95     3.1    10.5    3 | 1 3 3 2.9 95
+sudoku                       all     20.0     76   94     4.1    18.0    4 | 1 3 4 3.8 94
+sujiko                       all     20.0     76   94     4.1    30.8    4 | 2 3 4 3.8 94
+suko                         all     20.0     74   88     4.3    30.5    4 | 2 2 3 3.7 88
+survo                        all     19.2     64   69     4.8    25.0    4 | 1 2 2 3.3 69
+family-crossing              all     20.0    288   99    14.6     4.0    9 | 99 22 9 14.4 99
+fox-goose-bean               all     20.0    130   91     7.2     3.7    7 | 2 2 7 6.5 91
+jealous-husbands             all      4.2    131   47    65.5    26.3   11 | 2 25 121 30.8 47
+jealous-wives                all      7.0    139   75    26.5    36.0   11 | 44 8 44 19.9 75
+missionaries-and-cannibals   all     20.0   3455    0     nan     8.2    - | 1 2 52 172.8 0
+4-corner-knights             all     20.0     84  100     4.2    13.4    4 | 8 4 4 4.2 100
+8-men-on-a-raft              all     20.0    464   96    24.1     9.8   24 | 14 24 19 23.2 96
+frogs-and-toads              all     20.0    160  100     8.0     2.5    8 | 8 8 8 8.0 100
+golf-solitaire               all     20.0    171   94     9.1     5.5    9 | 3 7 7 8.5 94
+mahjong                      all     20.0     79   95     4.2    10.4    4 | 3 4 4 4.0 95
+peg-solitaire                all     16.2    127   82     9.6     8.4    8 | 7 7 8 7.8 82
+tri-peaks-solitaire          all     20.0    141   70    10.1    11.1    9 | 6 8 6 7.0 70
+
+## tasks.py, learned model, 4 seeds, 60 s, after
+task                         agent  episodes, moves in all, goals %, moves for each goal, thousand decisions, shortest | episodes 1, 2, 3, last 20: moves, goals %
+blocks-world                 all     20.0     80  100     4.0     4.3    4 | 4 4 4 4.0 100
+king-stacking-frogs          all     20.0    270   90    15.0    17.5    3 | 52 54 4 13.5 90
+lazy-stacking-frogs          all     18.8    156   95     8.8    12.0    3 | 4 52 52 8.3 95
+sorting                      all     20.0     80  100     4.0    21.4    3 | 12 4 4 4.0 100
+stacking-frogs               all      5.8    121   91    23.0     9.8    3 | 4 5 3 21.0 91
+tower-of-hanoi               all     20.0    160  100     8.0     7.0    7 | 8 8 8 8.0 100
+tower-of-hanoi-4             all     20.0    339  100    16.9    20.1   15 | 23 18 17 16.9 100
+tower-of-hanoi-5             all     16.8   1432   78   110.2    47.6   31 | 188 198 124 85.5 78
+knights-tour                 all     20.0    220   99    11.1     7.3   11 | 10 11 11 11.0 99
+n-kings                      all     19.8     79   99     4.0    32.4    4 | 4 4 4 4.0 99
+n-knights                    all      6.5     50   88     8.8    22.6    8 | 8 7 8 7.8 88
+n-queens                     all     18.0     72  100     4.0    28.9    4 | 4 4 4 4.0 100
+n-rooks                      all     19.8     78   99     4.0    30.9    4 | 4 4 4 4.0 99
+eight-puzzle                 all     20.0     62  100     3.1     2.4    3 | 6 3 3 3.1 100
+fifteen-puzzle               all     20.0     22  100     1.1     1.6    1 | 4 1 1 1.1 100
+five-puzzle                  all     20.0     62  100     3.1     1.7    3 | 4 3 3 3.1 100
+pushing-maze                 all     20.0     89  100     4.5     8.6    4 | 12 4 4 4.5 100
+simple-maze                  all     20.0     62  100     3.1     2.2    3 | 5 4 3 3.1 100
+sokoban                      all     17.2    576   87    38.4    27.8    8 | 200 200 57 33.4 87
+traveling-salesman           all     17.8    195   99    11.2    14.3   11 | 11 11 11 11.0 99
+four-map-coloring            all     20.0     58   95     3.1     8.7    3 | 1 3 3 2.9 95
+kakuro                       all     19.5     72   87     4.2    26.3    4 | 1 3 4 3.7 87
+killer-sudoku                all     20.0     76   94     4.1    17.4    4 | 1 3 4 3.8 94
+shuffle                      all     20.0     58   95     3.1    10.5    3 | 1 3 3 2.9 95
+sudoku                       all     20.0     76   94     4.1    18.0    4 | 1 3 4 3.8 94
+sujiko                       all     20.0     76   94     4.1    30.8    4 | 2 3 4 3.8 94
+suko                         all     20.0     74   88     4.3    30.5    4 | 2 2 3 3.7 88
+survo                        all     17.5     57   66     5.0    23.3    4 | 1 2 2 3.3 66
+family-crossing              all     20.0    403   99    20.4     3.7    9 | 156 64 18 20.2 99
+fox-goose-bean               all     20.0    132   91     7.2     3.7    7 | 2 3 8 6.6 91
+jealous-husbands             all      8.5    135   71    22.5    37.1   11 | 2 4 53 15.9 71
+jealous-wives                all     10.8    143   88    15.0    36.1   11 | 18 22 8 13.3 88
+missionaries-and-cannibals   all     20.0   3455    0     nan     7.8    - | 1 2 52 172.8 0
+4-corner-knights             all     20.0     82  100     4.1    11.3    4 | 6 4 4 4.1 100
+8-men-on-a-raft              all     20.0    454   92    24.6    12.1   24 | 10 15 22 22.7 92
+frogs-and-toads              all     20.0    160  100     8.0     2.7    8 | 8 8 8 8.0 100
+golf-solitaire               all     20.0    171   94     9.1     5.0    9 | 3 7 7 8.5 94
+mahjong                      all     20.0     79   95     4.2    10.4    4 | 3 4 4 4.0 95
+peg-solitaire                all     20.0    158   89     8.9    13.2    8 | 7 7 7 7.9 89
+tri-peaks-solitaire          all     20.0    176   96     9.1    10.6    9 | 6 8 9 8.8 96
+
+Before, blocks world, maze and Workroom seeds 1 to 8: compiled-2026-12-31.txt.
+
+## The kernel against Soar 9.6.6, after
+inscope: TOTAL 3193 / 3194 programs match
+chunk: TOTAL 151 / 152 programs match
+epmem: TOTAL 1418 / 1419 programs match
+rl: TOTAL 151 / 151 programs match
+svs: TOTAL 131 / 131 programs match
+cli: TOTAL 834 / 836 commands match
+explain: TOTAL 120 same (12527 commands), 3 differ, 11 crash Soar and are the same until then, of 134
+xml: TOTAL 3194 / 3194 programs match
+The one in-scope difference is testNegQuery (an accepted operator name); the kernel before the change has it too.

@@ -66,8 +66,10 @@ For `progress`, set `^part-value` (1.0) and `^part-discount` (0.9) on the state.
 ## Weaknesses of the whole
 
 1. **Thinking is expensive.** With a learned model, 40 test puzzles took about 20 times the decisions of RL alone, for about 90% of goals instead of 48%. It pays when real actions cost much more than decisions.
-2. **A learned model is not always a good one.** In one small blocks world it reached only 51% of the goals (8 runs, which varied a lot).
+2. **A learned model is not always a good one.** In one small blocks world it reached 87% of the goals (8 runs, which varied), and in the Workroom some
+   runs miss a quarter of the goals or more.
 3. **A wrong model, or a world that changes late, is not noticed.**
-4. **Memory.** Peg solitaire with a learned model ran out of memory in 1 of 16 runs, because of one rule that is costly to match.
+4. **Relations with three arguments.** When several learned rules predict the same one, an imagined world holds a copy for each, and the
+   copies can multiply until memory is full. Relations with one or two arguments no longer do this.
 5. **Tasks are assumed to have no chance** in parts 4 and 5.
 6. **The goal form differs from the Soar library** (`^reward` and `^done` here; `^desireds` with `^success` there).

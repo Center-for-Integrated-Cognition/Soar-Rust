@@ -550,6 +550,13 @@ have been a poor one, so that row may look too good.
   impasse, and an element that was wrong needs twice as many new confirmations. Blocks world, 8 seeds: goals 88% (51% before, 84% before
   2026-12-29), score 0.84 (0.05) against 0.49 (0.11). Only asking for more confirmations: 69% with 6, 78% with 12. Maze 100%, 631 (14)
   actions; Workroom 89%, 1,877 (604) actions (88%, 2,062 (824) with 4 seeds before). The 40 tasks: goals -0.4 (1.0).
+- **Equal facts in an imagined world** (corrected 2026-12-31). Compiled rules that say the same each added a relation of their own, and a rule
+  added one for each of its matches. The next move imagined matched every copy, so their number multiplied at each step of a walk: peg solitaire
+  with a learned model ran out of memory (3.5 GB) in 2 of 16 runs. Now a rule leaves a mark that is the same however many say it, and one relation
+  is made from it (world.soar, section 3). Taking the copies away afterwards is too late, as the change that makes them also ends the operator.
+  Peg solitaire, 16 runs of 20 games: all finish, 86% won (86% in the 14 that finished before), 12,600 decisions a run against 10,800 (standard
+  errors about 800). Blocks world 87% of goals (88%), maze the same moves, Workroom 89% in 16 runs (88.5%), the 40 tasks
+  91.3% (89.8%, difference 1.6, standard error 0.95). Relations with three arguments are still added one for each match.
 - **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
 - **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
   (A likely reason, not traced case by case.)
