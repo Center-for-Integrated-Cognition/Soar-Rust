@@ -222,7 +222,7 @@ impl Kernel {
     // ---- backtracing ----
 
     #[allow(clippy::too_many_arguments)]
-    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 3]) {
+    fn backtrace_through_instantiation(&mut self, pref: u32, bt: u64, gtc: u64, goal_level: i32, grounds: &mut Vec<CRef>, locals: &mut Vec<CRef>, negs: &mut Vec<RC>, flags: &mut [bool; 4]) {
         let inst = self.prefs.get(pref).inst;
         if inst == NIL || self.insts.get(inst).freed {
             return;
@@ -242,6 +242,9 @@ impl Kernel {
         }
         if self.insts.get(inst).tested_ltm {
             flags[2] = true;
+        }
+        if self.insts.get(inst).ltm_unsure {
+            flags[3] = true;
         }
         // (`backtrace_through_OSK`: the selection knowledge first, then the conditions)
         let ok = self.insts.get(inst).osk_prefs.clone();
@@ -362,7 +365,7 @@ impl Kernel {
         let mut grounds: Vec<CRef> = vec![];
         let mut locals: Vec<CRef> = vec![];
         let mut negs: Vec<RC> = vec![];
-        let mut flags = [false; 3];
+        let mut flags = [false; 4];
         for &p in &res {
             self.tr_bt_pref(p, false);
             self.backtrace_through_instantiation(p, bt, gtc, goal_level, &mut grounds, &mut locals, &mut negs, &mut flags);
@@ -515,6 +518,7 @@ impl Kernel {
             x.tested_quiescence = tq || flags[0];
             x.tested_local_negation = tl || flags[1];
             x.tested_ltm = flags[2];
+            x.ltm_unsure = flags[3];
         }
         self.find_match_goal(ci);
         // clones of the results

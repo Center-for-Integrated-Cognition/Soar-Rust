@@ -826,6 +826,31 @@ impl SMemDB {
         found
     }
 
+    /// No memory but `found` matches the query, so that activation had nothing to choose. With
+    /// `max` or `min`: none has the same extreme value.
+    pub fn only_match(&self, els: &[CueEl], prohibit: &[u64], found: u64) -> bool {
+        let best = |m: u64, el: &CueEl, max: bool| self.nums_of(m, &el.attr).into_iter().reduce(|a, b| if (a < b) == max { b } else { a });
+        let ends: Vec<(&CueEl, bool)> = els
+            .iter()
+            .filter_map(|e| match e.kind {
+                CueKind::Math(MathCond::Max) => Some((e, true)),
+                CueKind::Math(MathCond::Min) => Some((e, false)),
+                _ => None,
+            })
+            .collect();
+        let rest: Vec<CueEl> = els
+            .iter()
+            .map(|e| match e.kind {
+                CueKind::Math(MathCond::Max | MathCond::Min) => CueEl { kind: CueKind::Any, ..e.clone() },
+                _ => e.clone(),
+            })
+            .collect();
+        let mut pro = prohibit.to_vec();
+        pro.push(found);
+        let limit = if ends.is_empty() { 1 } else { usize::MAX };
+        !self.query_n(&rest, &pro, false, limit).into_iter().any(|m| ends.iter().all(|&(e, max)| best(m, e, max) == best(found, e, max)))
+    }
+
     /// `candElem`.
     pub fn cand_elem(&self, els: &[CueEl]) -> Option<CueEl> {
         let sorted = self.weighted(els);

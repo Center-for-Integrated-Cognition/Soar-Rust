@@ -308,6 +308,8 @@ pub struct Inst {
     /// `prod_naming_depth`, `tested_LTM`, `creates_deep_copy`.
     pub naming_depth: u64,
     pub tested_ltm: bool,
+    /// It rests on a recall that is not certain (`chunk allow-opaque confident`).
+    pub ltm_unsure: bool,
     pub creates_deep_copy: bool,
 }
 

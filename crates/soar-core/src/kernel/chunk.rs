@@ -347,6 +347,9 @@ pub struct EbcSettings {
     pub add_ltm_links: bool,
     pub allow_local_negations: bool,
     pub allow_opaque: bool,
+    /// Soar-Rust setting (`chunk allow-opaque confident`, not in Soar): with `allow_opaque`, no
+    /// chunks over recalls that are not certain.
+    pub opaque_confident: bool,
     pub numbered: bool,
     pub max_chunks: u64,
     /// Soar-Rust setting (not in Soar): drop a justification's repeated positive tests of one
@@ -372,6 +375,7 @@ impl Default for EbcSettings {
             add_ltm_links: cfg!(feature = "chunking") && std::env::var("KLTMLINKS").map_or(true, |v| v != "0"),
             allow_local_negations: true,
             allow_opaque: true,
+            opaque_confident: false,
             numbered: false,
             max_chunks: 50,
             // on by default in Soar-Rust (John 2026-12-11); KJMERGE=0 turns it off for comparisons with Soar
@@ -433,6 +437,9 @@ pub struct Ebc {
     tested_quiescence: bool,
     tested_local_negation: bool,
     tested_ltm: bool,
+    ltm_unsure: bool,
+    /// Chunks not learned because a recall was not certain.
+    pub opaque_refused: u64,
     tested_deep_copy: bool,
     correctness_issue: bool,
     /// `var->instantiated_sym` of the variables made for this rule.
@@ -1644,7 +1651,7 @@ impl Kernel {
             if x.match_goal_level == TOP_GOAL_LEVEL {
                 self.ebc.correctness_issue = true;
             }
-            let (q, l, ltm, dc) = (x.tested_quiescence, x.tested_local_negation, x.tested_ltm, x.creates_deep_copy);
+            let (q, l, ltm, unsure, dc) = (x.tested_quiescence, x.tested_local_negation, x.tested_ltm, x.ltm_unsure, x.creates_deep_copy);
             if q {
                 self.ebc.tested_quiescence = true;
             }
@@ -1654,6 +1661,7 @@ impl Kernel {
             if ltm {
                 self.ebc.tested_ltm = true;
             }
+            self.ebc.ltm_unsure |= unsure;
             if dc {
                 self.ebc.tested_deep_copy = true;
             }
@@ -2520,6 +2528,7 @@ impl Kernel {
         self.ebc.tested_deep_copy = false;
         self.ebc.tested_local_negation = false;
         self.ebc.tested_ltm = false;
+        self.ebc.ltm_unsure = false;
         self.ebc.tested_quiescence = false;
         self.conf.seen.clear();
         // `perform_dependency_analysis`
@@ -2563,6 +2572,12 @@ impl Kernel {
             }
         }
         if (self.ebc.tested_local_negation && !self.ebc.s.allow_local_negations) || (self.ebc.tested_ltm && !self.ebc.s.allow_opaque) || self.ebc.tested_quiescence {
+            self.ebc.correctness_issue = true;
+        }
+        if self.ebc.ltm_unsure && self.ebc.s.opaque_confident {
+            if chunk && !self.ebc.correctness_issue {
+                self.ebc.opaque_refused += 1;
+            }
             self.ebc.correctness_issue = true;
         }
         if self.dbg_ebc {
@@ -2708,7 +2723,7 @@ impl Kernel {
         }
         {
             let (tq, tl) = (self.ebc.tested_quiescence, self.ebc.tested_local_negation);
-            let (ltm, dc) = (self.ebc.tested_ltm, self.ebc.tested_deep_copy);
+            let (ltm, unsure, dc) = (self.ebc.tested_ltm, self.ebc.ltm_unsure, self.ebc.tested_deep_copy);
             let conds: Vec<ICond> = chunk_ec
                 .iter()
                 .map(|c| {
@@ -2732,6 +2747,7 @@ impl Kernel {
             x.tested_quiescence = tq;
             x.tested_local_negation = tl;
             x.tested_ltm = ltm;
+            x.ltm_unsure = unsure;
             x.creates_deep_copy = dc;
             x.naming_depth = naming_depth;
         }

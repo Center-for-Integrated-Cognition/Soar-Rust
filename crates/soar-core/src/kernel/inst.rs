@@ -760,6 +760,7 @@ impl Kernel {
             ec: Default::default(),
             naming_depth: if prod != NIL { self.prods[prod as usize].learned.naming_depth } else { 0 },
             tested_ltm: false,
+            ltm_unsure: false,
             creates_deep_copy: false,
         })
     }

@@ -281,6 +281,8 @@ impl Kernel {
         let linked = self.smem_cue_links(path, &cue, a_ret, a_pro, query, negq);
         let mut meta: Vec<Triple> = vec![];
         let mut retr: Vec<Triple> = vec![];
+        // (a store, or a recall by link, whose memory the chunk tests, is certain)
+        let mut unsure = matches!(path, Path::Query | Path::Bad);
         let (s_success, s_failure, s_bad) = (self.s_str("success"), self.s_str("failure"), self.s_str("bad-cmd"));
         if path != Path::Bad {
             self.lti_to_sti.clear();
@@ -297,7 +299,7 @@ impl Kernel {
                 }
                 Path::Query => {
                     let ps: Vec<u64> = prohibit.iter().map(|&x| self.syms.get(x).lti).collect();
-                    self.smem_process_query(state, result_id, query, negq, math, &ps, &mut cue, &mut meta, &mut retr, depth);
+                    unsure = !self.smem_process_query(state, result_id, query, negq, math, &ps, &mut cue, &mut meta, &mut retr, depth);
                 }
                 Path::StoreNew | Path::Store => {
                     let lookup = path == Path::StoreNew;
@@ -319,8 +321,8 @@ impl Kernel {
         if meta.is_empty() && retr.is_empty() {
             return false;
         }
-        self.smem_install_list(state, &cue, &linked, &meta, true, false);
-        self.smem_install_list(state, &cue, &linked, &retr, false, !link_to_ltm);
+        self.smem_install_list(state, &cue, &linked, &meta, true, false, unsure);
+        self.smem_install_list(state, &cue, &linked, &retr, false, !link_to_ltm, unsure);
         true
     }
 
@@ -588,7 +590,8 @@ impl Kernel {
 
     /// `process_query` (one result, full query level).
     #[allow(clippy::too_many_arguments)]
-    fn smem_process_query(&mut self, state: Sym, result_id: Sym, q: Sym, neg: Sym, math: Sym, prohib: &[u64], cue: &mut Vec<u32>, meta: &mut Vec<Triple>, retr: &mut Vec<Triple>, depth: u64) {
+    /// Whether the memory found is the only one that matches (`chunk allow-opaque confident`).
+    fn smem_process_query(&mut self, state: Sym, result_id: Sym, q: Sym, neg: Sym, math: Sym, prohib: &[u64], cue: &mut Vec<u32>, meta: &mut Vec<Triple>, retr: &mut Vec<Triple>, depth: u64) -> bool {
         self.db().mark_prohibits(prohib);
         for x in [q, neg] {
             if x != NIL {
@@ -633,6 +636,11 @@ impl Kernel {
             Some(e) => self.smem_db.as_ref().unwrap().query(e, prohib, full),
             None => None,
         };
+        // (looked for only where a chunk may be refused for it)
+        let sure = match (&els, found) {
+            (Some(e), Some(n)) if self.ebc.s.opaque_confident && self.level(state) > 1 => self.smem_db.as_ref().unwrap().only_match(e, prohib, n),
+            _ => false,
+        };
         let (s_success, s_failure) = (self.s_str("success"), self.s_str("failure"));
         match found {
             Some(n) => {
@@ -650,13 +658,14 @@ impl Kernel {
                 }
             }
         }
+        sure
     }
 
     // ---------------------------------------------------------------- results
 
     /// `install_buffered_triple_list` with
     /// `make_architectural_instantiation_for_memory_system`.
-    fn smem_install_list(&mut self, state: Sym, cue: &[u32], linked: &[(u32, u64)], list: &[Triple], meta: bool, strip: bool) {
+    fn smem_install_list(&mut self, state: Sym, cue: &[u32], linked: &[(u32, u64)], list: &[Triple], meta: bool, strip: bool, unsure: bool) {
         if list.is_empty() {
             return;
         }
@@ -667,6 +676,7 @@ impl Kernel {
             x.match_goal = state;
             x.match_goal_level = gl;
             x.tested_ltm = true;
+            x.ltm_unsure = unsure;
         }
         let mut conds = vec![];
         let sw = self.idd(state).smem_w;

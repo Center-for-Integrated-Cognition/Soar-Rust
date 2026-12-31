@@ -85,7 +85,7 @@ impl Agent {
             "add-osk" => onoff(self.k.add_osk).into(),
             "add-ltm-links" => onoff(s.add_ltm_links).into(),
             "allow-local-negations" => onoff(s.allow_local_negations).into(),
-            "allow-opaque" => onoff(s.allow_opaque).into(),
+            "allow-opaque" => if s.opaque_confident { "confident" } else { onoff(s.allow_opaque) }.into(),
             "merge-justifications" => onoff(s.merge_justifications).into(),
             CUE_TESTS => onoff(s.smem_cue_tests).into(),
             UNCERTAIN => match self.k.conf.filter {
@@ -116,6 +116,9 @@ impl Agent {
         o.push_str(&format!("{}\n", just("Chunks learned", &k.ebc.stat_chunks.to_string(), 55)));
         o.push_str(&format!("{}\n", just("Justifications learned", &k.stat_justifications.to_string(), 55)));
         o.push_str(&format!("{}\n", just("Substates analyzed", &k.stat_chunks_attempted.to_string(), 55)));
+        if s.opaque_confident {
+            o.push_str(&format!("{}\n", just("Chunks not learned over uncertain recalls", &k.ebc.opaque_refused.to_string(), 55)));
+        }
         if s.mode == 2 {
             o.push_str("Only Learning In States\n");
             if k.ebc.chunky.is_empty() {
@@ -193,7 +196,7 @@ impl Agent {
         }
         o.push_str(&format!("{}\n", col("---------- Correctness Guarantee Filters ----------", &["Allow rules to form that..."])));
         o.push_str(&format!("{}\n", col("allow-local-negations          ", &[cap_onoff(s.allow_local_negations), "...used local negative reasoning"])));
-        o.push_str(&format!("{}\n", col("allow-opaque                   ", &[cap_onoff(s.allow_opaque), "...used knowledge from a LTM recall"])));
+        o.push_str(&format!("{}\n", col("allow-opaque                   ", &[if s.opaque_confident { "[ CONFIDENT ]" } else { cap_onoff(s.allow_opaque) }, "...used knowledge from a LTM recall"])));
         o.push_str("---------------------------------------------------\n");
         o.push_str(&format!("{}\n", col("\nTo change a setting: ", &["", " chunk <setting> [<value>]"])));
         o.push_str(&format!("{}\n", col("For a detailed explanation of these settings:  ", &["", "help chunk"])));
@@ -326,6 +329,15 @@ impl Agent {
                                 _ => return bad(),
                             }
                         }
+                        // (`confident`: Soar-Rust only, no chunks over recalls that are not certain)
+                        "allow-opaque" => {
+                            let confident = v == "confident" && cfg!(feature = "chunking");
+                            if b.is_none() && !confident {
+                                return bad();
+                            }
+                            s.opaque_confident = confident;
+                            s.allow_opaque = b.unwrap_or(true);
+                        }
                         "naming-style" => match v {
                             "rule" => s.numbered = false,
                             "numbered" => s.numbered = true,
@@ -358,7 +370,6 @@ impl Agent {
                                 "add-osk" => k.add_osk = b,
                                 "add-ltm-links" => s.add_ltm_links = b,
                                 "allow-local-negations" => s.allow_local_negations = b,
-                                "allow-opaque" => s.allow_opaque = b,
                                 "merge-justifications" => s.merge_justifications = b,
                                 CUE_TESTS => s.smem_cue_tests = b,
                                 _ => {}

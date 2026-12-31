@@ -933,9 +933,13 @@ impl Kernel {
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
         let mut meta: Vec<(Sym, Sym, Sym)> = vec![];
         let mut retr: Vec<(Sym, Sym, Sym)> = vec![];
+        // for `chunk allow-opaque confident`: an episode that exists never changes, and an exact
+        // match is taken as certain (a newer one may still come); nothing else is
+        let mut unsure = true;
         if good {
             match path {
                 1 => {
+                    unsure = !self.ep.db.as_ref().unwrap().valid_ep(retrieve as i64);
                     self.ep_install_memory(state, retrieve, &mut meta, &mut retr, None);
                     self.ep.st.retrievals += 1;
                 }
@@ -966,7 +970,7 @@ impl Kernel {
                     meta.push((result, s, if next != NIL { next } else { previous }));
                 }
                 _ => {
-                    self.ep_process_query(state, query, negq, &prohibit, &require, before, after, &mut cue, &mut meta, &mut retr);
+                    unsure = !self.ep_process_query(state, query, negq, &prohibit, &require, before, after, &mut cue, &mut meta, &mut retr);
                     self.ep.st.queries += 1;
                 }
             }
@@ -977,13 +981,13 @@ impl Kernel {
         if meta.is_empty() && retr.is_empty() {
             return false;
         }
-        self.ep_install_list(state, &cue, &meta, true);
-        self.ep_install_list(state, &cue, &retr, false);
+        self.ep_install_list(state, &cue, &meta, true, unsure);
+        self.ep_install_list(state, &cue, &retr, false, unsure);
         true
     }
 
     /// `_epmem_process_buffered_wme_list`.
-    fn ep_install_list(&mut self, state: Sym, cue: &[u32], list: &[(Sym, Sym, Sym)], meta: bool) {
+    fn ep_install_list(&mut self, state: Sym, cue: &[u32], list: &[(Sym, Sym, Sym)], meta: bool, unsure: bool) {
         use super::core::{ICond, ACCEPTABLE};
         use super::list as dl;
         use super::wm::PrefAG;
@@ -997,6 +1001,7 @@ impl Kernel {
             x.match_goal = state;
             x.match_goal_level = gl;
             x.tested_ltm = true;
+            x.ltm_unsure = unsure;
         }
         let mut conds = vec![];
         let lw = self.ep.info.get(&state).map(|d| [d.link_w, d.cmd_w, d.result_w]).unwrap_or([NIL; 3]);
@@ -1472,14 +1477,14 @@ impl Kernel {
         lits
     }
 
-    /// `epmem_process_query`.
+    /// `epmem_process_query`. Whether the episode found matches the cue exactly.
     #[allow(clippy::too_many_arguments)]
-    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) {
+    fn ep_process_query(&mut self, state: Sym, pos: Sym, neg: Sym, prohibit: &[i64], require: &[Sym], before: i64, after: i64, cue_w: &mut Vec<u32>, meta: &mut Vec<(Sym, Sym, Sym)>, retr: &mut Vec<(Sym, Sym, Sym)>) -> bool {
         let result = self.ep.info.get(&state).map(|d| d.result).unwrap_or(NIL);
         if pos == NIL || (before != 0 && after != 0 && before <= after) {
             let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
             meta.push((result, s, b));
-            return;
+            return false;
         }
         self.ep.st.qry_pos = 0;
         self.ep.st.qry_neg = 0;
@@ -1531,7 +1536,7 @@ impl Kernel {
                 // not a node of the query cue
                 let (s, b) = (self.s_ep("status"), self.s_ep("bad-cmd"));
                 meta.push((result, s, b));
-                return;
+                return false;
             }
             while let Some(i) = stack.pop() {
                 if lits[i].is_leaf {
@@ -1560,7 +1565,7 @@ impl Kernel {
             for x in std::iter::once(pos).chain(negl) {
                 meta.push((result, f, x));
             }
-            return;
+            return false;
         }
         self.ep.st.qry_ret = r.best as i64;
         self.ep.st.qry_card = r.card;
@@ -1621,6 +1626,7 @@ impl Kernel {
                 }
             }
         }
+        r.gm
     }
 }
 

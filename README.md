@@ -70,6 +70,17 @@ A chunk's conditions with such a test are also matched as early as they can be. 
 same answer next time (it may have changed, or another memory may have become more active). Turn the setting off (or `KSMEMCUE=0`, as the comparison tools do) for
 Soar 9.6.6's chunks.
 
+`chunk allow-opaque confident` (`on` is the default, as in Soar; `off` refuses all chunks over recalls) learns chunks only over recalls that
+are certain:
+
+1. Semantic memory: a recall by link (`^retrieve`), or a query that only one memory matches. With several, activation picks one, and a
+   chunk would fix that pick. For `max` and `min`, no other memory may have the same extreme value.
+2. Episodic memory: a recall by number, or a query that the episode matches exactly.
+3. Never certain: a recall that fails, a partial match, `^next` and `^previous`.
+
+Where a chunk is refused the agent goes into the substate again next time; `chunk` prints how many were refused. A chunk that was certain when it
+was learned can still go out of date: a memory is added that matches too, or a newer episode matches. `tools/surerecalls/ask.py` measures both.
+
 `chunk add-ltm-links` is Soar's own setting, off there and on by default here: a chunk's actions link the identifiers it makes to
 the memories they stood for (`(link-stm-to-ltm <n> 12)`). Without it, an agent that follows links from one memory to the next gets
 stuck once a chunk has replaced a recall (`tools/smemcue/walk.py`). A chunk makes its link even if that memory has changed since.
