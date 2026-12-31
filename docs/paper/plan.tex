@@ -10,7 +10,7 @@
 \section{The paper in short}
 \textbf{Question.} How should an agent that is busy with its tasks learn what its own actions do: when, from what, and what should become of the result?
 
-\textbf{Answer to defend.} It should learn when a decision needs it. The need is an uncertain choice between operators, and an imagined operator whose effect is unknown. What it learns is general, is used at once to settle that choice, and is compiled when it has held up, in a form that experience can still overturn.
+\textbf{Answer to defend.} It should let episodic memory record everything as it happens, and learn from it when a decision needs it. The need is an uncertain choice between operators, and an imagined operator whose effect is unknown. What it learns is general, is used at once to settle that choice, and is compiled when it has held up, in a form that experience can still overturn.
 
 \textbf{What is new is the combination and three mechanisms (section 3), not online learning as such.} Every system in Table 1 learns online from its own actions. Two older ones already learn only when knowledge fails: Shen's LIVE and Gil's EXPO, whose paper calls its learning ``selective and task-directed.'' Reviewers will know this, so the paper has to say precisely what differs.
 
@@ -19,20 +19,20 @@ Table 1 places the work on the dimensions that separate it from others. Entries 
 
 \begin{table}[h]
 \centering\footnotesize\setlength{\tabcolsep}{3.5pt}\renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}L{2.55cm}L{2.0cm}L{3.0cm}L{1.55cm}L{1.6cm}L{1.75cm}L{2.0cm}@{}}
+\begin{tabular}{@{}L{2.3cm}L{1.35cm}L{2.45cm}L{2.45cm}L{1.35cm}L{1.35cm}L{1.35cm}L{1.6cm}@{}}
 \toprule
-System & Online, from own actions & What triggers model learning & Pursues its task while learning & Also learns values or a policy & Learns when actions are legal & Compiles the model, open to refutation \\
+System & Online, from own actions & What triggers model learning & Experience it keeps & Pursues its task while learning & Also learns values or a policy & Learns when actions are legal & Compiles the model, open to refutation \\
 \midrule
-\rowcolor{black!8}\textbf{This work} & \y & \textbf{an uncertain decision} that lacks a prediction & \y & \y & \textbf{no, given} & \textbf{\y} \\
-Xu and Laird 2010 (Soar) & \y & every action (stored as an instance) & \y & \y & \q & none found \\
-LIVE, Shen 1993 & \y & a failed prediction & \y & \n & \y & none found \\
-EXPO, Gil 1994 & \y & a failed expectation & \y & \n & \y & none found \\
-IRALe, Rodrigues et al. 2011 & \y & a wrong or missing prediction & \n & \n & \y & none found \\
-REX, Lang et al. 2012 & \y & every step & \y & \n & \y & none found \\
-GLIB, Chitnis et al. 2021 & \y & \q & no, sets its own goals & \n & \y & none found \\
-OLAM, Lamanna et al. 2021 & \y & every observation & \n & \n & \y & none found \\
-RAMP, Benyamin et al. 2026 & \y & end of each episode & \y & \y & \y & none found \\
-OHCAM, Jewett et al. 2026 & \y & every step & \n & \n & \y & none found \\
+\rowcolor{black!8}\textbf{This work} & \y & \textbf{an uncertain decision} that lacks a prediction & \textbf{every episode, stored by the architecture} & \y & \y & \textbf{no, given} & \textbf{\y} \\
+Xu and Laird 2010 (Soar) & \y & every action (stored as an instance) & every transition, in episodic memory & \y & \y & \q & none found \\
+LIVE, Shen 1993 & \y & a failed prediction & ? & \y & \n & \y & none found \\
+EXPO, Gil 1994 & \y & a failed expectation & ? & \y & \n & \y & none found \\
+IRALe, Rodrigues et al. 2011 & \y & a wrong or missing prediction & only counter-examples & \n & \n & \y & none found \\
+REX, Lang et al. 2012 & \y & every step & all experiences & \y & \n & \y & none found \\
+GLIB, Chitnis et al. 2021 & \y & \q & \q & no, sets its own goals & \n & \y & none found \\
+OLAM, Lamanna et al. 2021 & \y & every observation & \q & \n & \n & \y & none found \\
+RAMP, Benyamin et al. 2026 & \y & end of each episode & all trajectories & \y & \y & \y & none found \\
+OHCAM, Jewett et al. 2026 & \y & every step & \q & \n & \n & \y & none found \\
 \bottomrule
 \end{tabular}
 \caption{Where this work sits. ``None found'' is the result of a quick reading, not proof of absence.}
@@ -44,7 +44,7 @@ OHCAM, Jewett et al. 2026 & \y & every step & \n & \n & \y & none found \\
 \item \textbf{Trigger.} The need of a decision. Others learn at every step, or when a prediction fails. A failed prediction says the model is wrong; an uncertain decision says the model matters. \emph{This is the clearest difference.}
 \item \textbf{What drives it.} The task. Exploration to improve the model happens only when imagining found nothing better.
 \item \textbf{What is learned.} Conditional effects of actions, lifted over objects, and sums of numbers. Values for operators are learned at the same time. Legality is given, which is a real weakness against most of the table.
-\item \textbf{Evidence.} Episodes are recorded by the architecture whether or not they will be needed, so learning can be put off without loss.
+\item \textbf{Evidence: episodic memory.} The architecture records every episode, with no decision by the agent and no idea of what it will be for. So learning can wait until it is needed, and can go back to what happened before anyone knew it mattered. Others keep experience too (RAMP and REX all of it, IRALe the counter-examples), but as the training set of the learner. \emph{This is what makes the trigger in item 2 possible.}
 \item \textbf{Use.} One decision at a time. The agent thinks only as long as the choice is open, where RAMP plans at the start of each episode and REX plans in its steps.
 \item \textbf{What becomes of it.} Deliberate knowledge turns into rules, for the model and for the values. Thinking should fade as a situation becomes familiar.
 \item \textbf{Generality.} The same rules for all tasks, with no setting for a task.
@@ -54,7 +54,7 @@ RAMP is the nearest recent work: reinforcement learning, action model learning a
 \section{Mechanisms that may be new}
 \begin{enumerate}
 \item \textbf{Two nested impasses as the control of model learning.} Uncertainty about values starts imagining; a missing prediction inside that starts learning. No separate module decides when to learn.
-\item \textbf{Putting learning off, at no loss.} Episodic memory holds the evidence until a decision asks for it. The agent then reads only the episodes of that operator that are new.
+\item \textbf{Episodic memory as the source of the model.} It holds the evidence until a decision asks for it. The agent then reads the episodes of that operator that are new to it, at most the 20 newest, and extracts what they have in common. So experience passes through three memories: episodes (what happened), semantic memory (what is general), rules (what is automatic). Xu and Laird 2010 is the starting point: it predicts from single episodes by analogy. It also uses the predictions for look-ahead in RL. New here are the general elements, consulting them only when a decision is uncertain, and compiling them.
 \item \textbf{Compiled knowledge that stays open to refutation.} Rules made from a model element test that the element still stands, and the model is looked at once in each uncertain impasse.
 \end{enumerate}
 Naming objects by their part in the action is needed but not new (Pasula et al.\ 2007 use such references). Deciding by uncertainty between habit and planning goes back to Daw et al.\ 2005.
@@ -66,7 +66,7 @@ Each claim comes with the result that would refute it. ``Now'' is what we have, 
 \item \textbf{Fewer actions.} An agent that learns its model while doing its task needs far fewer actions than one that learns values alone, and comes near one with a correct model.\\
 \emph{Refuted if} the gain is absent on held-out tasks, or against a model-free learner with general features.\\
 \emph{Now:} 0.30 times the actions per goal of RL alone (standard error a factor of 1.22), 30 puzzles; 1.16 times (1.07) those with a correct model, 39 puzzles.
-\item \textbf{Learning on need is enough.} Learning only for uncertain decisions costs no more actions than learning from every action, and takes much less deliberation.\\
+\item \textbf{Learning on need is enough.} Learning only for uncertain decisions costs no more actions than learning from every action, and takes much less deliberation, because episodic memory keeps what was not yet learned from.\\
 \emph{Refuted if} eager learning needs clearly fewer actions, or about the same deliberation.\\
 \emph{Now:} not tested. This is the central claim, so it comes first.
 \item \textbf{The model carries over.} What is learned on one problem saves actions on another start, goal or size.\\
@@ -107,7 +107,7 @@ Each claim comes with the result that would refute it. ``Now'' is what we have, 
  All get the legal actions, since ours does. A second table gives the others' results with legality learned, so nobody is favored unseen.
 \item \textbf{Transfer (claim 3).} Learn on one problem, then a new start, a new goal, a bigger problem. Keep: nothing, the model, the values, both. The first try is the main measure.
 \item \textbf{Compiling (claim 4).} Two by two: compile or not, refutation or not, in at least three worlds where an early regularity is misleading, and in ordinary ones. Vary how many episodes precede the first exception.
-\item \textbf{Lesions of the model (claims 1 and 3).} Take out one at a time: names by role (one element for each exact situation); joining of episodes; sums; exploration at the model's edge. The older lesion studies are of a kernel that no longer exists and can't be used.
+\item \textbf{Lesions of the model (claims 1 and 3).} \textbf{Episodic memory first:} predict from single episodes without general elements; learn general elements from the latest action only, with no episodes to go back to; read at most 1, 5, 20 or all new episodes. Then take out one at a time: names by role (one element for each exact situation); joining of episodes; sums; exploration at the model's edge. The older lesion studies are of a kernel that no longer exists and can't be used.
 \item \textbf{Where it breaks.} Chance outcomes at 0, 5, 10 and 20\%, and more irrelevant objects. A limits section with data is worth more than one with promises.
 \end{enumerate}
 
