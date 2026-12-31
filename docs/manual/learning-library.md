@@ -1,6 +1,6 @@
 # The Soar-Rust Learning Library
 
-31 December 2026. A short guide: when to use each part, what it does, its flags, and its weaknesses.
+For Soar-Rust 0.1.0, 1 January 2027. A short guide: when to use each part, what it does, its flags, and its weaknesses.
 
 **NEW in this release, and a pilot: the rules may change.** The rules in `library/` run on Soar-Rust only. They let an agent think before it acts when its values are uncertain, and learn what its own actions do.
 They work inside impasses, so the agent makes no extra decisions while it is sure.
@@ -66,8 +66,8 @@ For `progress`, set `^part-value` (1.0) and `^part-discount` (0.9) on the state.
 ## Weaknesses of the whole
 
 1. **Thinking is expensive.** With a learned model, 40 test puzzles took about 20 times the decisions of RL alone, for about 90% of goals instead of 48%. It pays when real actions cost much more than decisions.
-2. **A learned model is not always a good one.** In one small blocks world it reached 88% of the goals, and 1 of 8 runs stayed at about half.
-3. **A wrong model, or a world that changes late, can go unnoticed.** Compiled rules stop when their model proves wrong, but the model is checked only in an uncertain impasse.
+2. **A learned model is not always a good one.** In one small blocks world it reached only 51% of the goals (8 runs, which varied a lot).
+3. **A wrong model, or a world that changes late, is not noticed.**
 4. **Memory.** Peg solitaire with a learned model ran out of memory in 1 of 16 runs, because of one rule that is costly to match.
 5. **Tasks are assumed to have no chance** in parts 4 and 5.
 6. **The goal form differs from the Soar library** (`^reward` and `^done` here; `^desireds` with `^success` there).

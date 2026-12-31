@@ -2,15 +2,14 @@
 
 **A companion to the Soar Manual**
 
-Draft of 31 December 2026, for the release planned for 1 January 2027.
+Version 0.1.0, 1 January 2027 (draft)
 
-> **Draft status.** This draft describes the `main` branch at commit `379c5bd`, which still reports version 0.0.8.
+> **Draft status.** This draft describes the `main` branch at commit `379c5bd`, and the correction of substates in section 7.1 (PR 53). `version` says 0.0.8 until the release is built.
 > Sections marked **[MAY CHANGE]** cover features that are still being worked on before the release. The marks and
 > this note come out when the release is settled.
 >
 > | Section | Why it may change |
 > |---|---|
-> | [1.3 Versions](#13-versions) | The number of the new release is not chosen yet |
 > | [6 Learning with uncertainty](#6-learning-with-uncertainty-may-change) | Work on the learned action model continues |
 
 ## Contents
@@ -55,12 +54,12 @@ not describe the additions in this manual either. "Soar" below means Soar 9.6.6.
 
 ### 1.3 Versions
 
-**[MAY CHANGE]** `version` tells you what you are running:
+`version` tells you what you are running:
 
 ```
 Soar-Rust
-version 0.0.8
-Build date: Dec 31 2026 13:44:06
+version 0.1.0
+Build date: Jan  1 2027 12:00:00
 Mirrors Soar 9.6.6 (C version)
 ```
 
@@ -524,6 +523,9 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
    is linked or linked anew, keeps its first link in later episodes, as in Soar. *No switch.*
 3. **Chunks over semantic memory that are too general** (section 4.1). *`chunk smem-cue-tests off` gives Soar's.*
 4. **Eligibility traces** (section 4.4). *`rl --set eligibility-trace-mode soar` gives Soar's.*
+5. **Values that lose their support when a substate ends.** When a value that goes away ends a substate, and that substate also supported another
+   value of the same attribute, Soar's source does not look at that attribute again. The other value stays with nothing to support it, and the
+   program can hang. Here the attribute is decided again. This was found in Soar's source and not reproduced in Soar itself. *No switch.*
 
 ### 7.2 Corrections in commands and tools
 
