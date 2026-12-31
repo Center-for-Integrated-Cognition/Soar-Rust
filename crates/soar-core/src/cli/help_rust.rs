@@ -43,7 +43,9 @@ Description
 Speeds up rules in which a condition introduces a new identifier but its value
 is already known, such as (<r> ^argument1 <o>) where <o> is bound and <r> is
 not. The condition is joined through an index on the value, and can be placed
-earlier in the rule. The default is on.
+earlier in the rule. When a later condition links <r> to something already
+matched, such as (<d> ^relation <r>), only the linked <r> are joined, so a value
+that many elements share costs no more than the links do. The default is on.
 
 It applies to rules loaded after the command. In a file, it applies to all the
 rules loaded with that file. The matches are the same, but rules that fire in

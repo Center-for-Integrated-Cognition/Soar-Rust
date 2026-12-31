@@ -684,7 +684,8 @@ pub mod reorder {
     /// the cheapest other condition that would bind `<r>` as its value, when that one has a
     /// variable attribute (64) or a declared multi-attribute of 8 or more (64 and up). It so
     /// takes that condition's place in the order and goes ahead of nothing else. Without such
-    /// a condition it keeps Soar's cost (never first).
+    /// a condition it keeps Soar's cost (never first). The declared cost can be far from the
+    /// number of links there are; the join's guard (kernel/rete.rs) makes up for that.
     pub const VALUE_JOIN_MIN_BINDER: u64 = 64;
     /// Whether the reorderer places value joins (process-wide; set by the environment
     /// variables SOAR_RETE_VALUE_HASH and SOAR_RETE_VALUE_ORDER at the first use, or by the
