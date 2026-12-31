@@ -460,17 +460,14 @@ The substate ends in one of three ways:
 
 1. **The comparison is settled.** What the agent learned in the substate has made the best operator clearly better than the others, or
    clearly as good. An operator that is at work in the substate is finished first.
-2. **Nothing is left to do.** No operator is left to select in the substate: none is proposed, and the rules have nothing more to add. In
-   Soar this would be a state no-change impasse, one more level down. Here the uncertain substate ends instead, at the next decision. An
-   agent with no rules for the uncertain substate therefore loses only one decision. An operator that has been selected but
-   not yet finished is still something to do, also when it has a substate of its own.
-3. **The budget of decisions runs out.** The budget is the number of decisions that one uncertain impasse may last. It is **500** by default,
-   and you set it with `decide confidence budget <n>`. It is one setting for the whole agent, and each new uncertain impasse starts
-   counting from 0. Decisions in substates below the uncertain one count too. When the budget is used up, the substate ends, also in the
-   middle of an operator. With `budget 0`, no uncertain impasse is made.
+2. **Nothing is left to do.** The uncertain substate has no operator left to select and the rules add nothing more, which would be a state
+   no-change impasse in Soar. The substate ends at the next decision, and the exploration policy picks. An operator that is selected but
+   not finished is still something to do.
+3. **The budget runs out.** The budget is how many decisions one uncertain impasse may last, substates included. The default is **500**. It is
+   set for the whole agent with `decide confidence budget <n>`, and the count restarts at 0 for each impasse. When it runs out, the
+   exploration policy picks, even if an operator is unfinished. With `budget 0`, no uncertain impasse is made.
 
-In the last two cases the choice is still open, and the exploration policy picks. `decide confidence` prints the budget, and how many
-impasses ended better, equivalent or undecided.
+`decide confidence` prints the budget, and how many impasses ended better, equivalent or undecided (cases 2 and 3).
 
 While this is on, the policy never explores an operator that is clearly worse than the best one, and a
 clearly better operator is taken without exploring. There is no uncertain impasse inside another one.
