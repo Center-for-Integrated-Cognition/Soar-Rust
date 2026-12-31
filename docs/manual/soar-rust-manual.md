@@ -524,6 +524,10 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
    is linked or linked anew, keeps its first link in later episodes, as in Soar. *No switch.*
 3. **Chunks over semantic memory that are too general** (section 4.1). *`chunk smem-cue-tests off` gives Soar's.*
 4. **Eligibility traces** (section 4.4). *`rl --set eligibility-trace-mode soar` gives Soar's.*
+5. **A value that takes other support with it.** A value leaves an attribute, and that ends a substate which also supported another
+   value of the same attribute. Soar's source clears the attribute's change mark only after the decision, so the attribute is not
+   decided again, and the other value can stay with no support. In Soar-Rust this order made one long run hang; it has not been
+   reproduced in Soar. Here the attribute is decided again. *No switch.*
 
 ### 7.2 Corrections in commands and tools
 
