@@ -4,14 +4,13 @@
 
 Draft of 31 December 2026, for the release planned for 1 January 2027.
 
-> **Draft status.** This draft describes the `main` branch at commit `c99a015`, which still reports version 0.0.8.
+> **Draft status.** This draft describes the `main` branch at commit `379c5bd`, which still reports version 0.0.8.
 > Sections marked **[MAY CHANGE]** cover features that are still being worked on before the release. The marks and
 > this note come out when the release is settled.
 >
 > | Section | Why it may change |
 > |---|---|
 > | [1.3 Versions](#13-versions) | The number of the new release is not chosen yet |
-> | [4.4 Eligibility traces](#44-eligibility-traces-may-change) | They slow the first tries of one test agent; the cause is being looked for |
 > | [6 Learning with uncertainty](#6-learning-with-uncertainty-may-change) | Work on the learned action model continues |
 
 ## Contents
@@ -330,7 +329,7 @@ learning is off, so that an agent can stop storing and go on using what it has. 
 In Soar, `init-soar` empties an episodic memory that is not in a file. With `append memory` the episodes are kept, so an agent that is
 restarted for each trial can learn from the last step of the trial before. `on` and `off` are as in Soar.
 
-### 4.4 Eligibility traces **[MAY CHANGE]**
+### 4.4 Eligibility traces
 
 Read with the Soar Manual's chapter on reinforcement learning, and `help rl`.
 
@@ -344,7 +343,7 @@ They are also corrected. Soar's traces have two flaws:
 2. With `temporal-extension off`, traces are not cleared when a sequence of RL operators ends, so a later try changes the
    values of the one before.
 
-In the corrected form, one use of an operator is one outcome, and traces end with the sequence. With Q-learning, a step that
+In the corrected form, one use of an operator is one outcome, and traces end with the sequence. A step that
 went worse than expected is passed back only as far as no other operator would have done better there.
 
 | Command | Default | Meaning |
@@ -354,8 +353,9 @@ went worse than expected is passed back only as far as no other operator would h
 
 **When to turn them off.** They help most where reward comes at the end of a long sequence. In 40 puzzles, RL alone reached the
 goal in 53% of the tries instead of 33%. They can do harm where outcomes are a matter of chance, or
-where the agent learns from a wrong model. They also slow the first try of the test agent `water-jug-rl`: its median is
-616 decisions, against 86 without traces.
+where the agent learns from a wrong model. A first try can also take
+much longer now and then: in 3% of runs, the test agent `water-jug-rl` had not solved its problem after 3,000 decisions. Over 15 tries it needed
+about half the decisions that it needs without traces.
 
 ### 4.5 Reinforcement learning: other settings
 
