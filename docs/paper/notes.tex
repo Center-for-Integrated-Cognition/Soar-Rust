@@ -1,5 +1,5 @@
 \documentclass[letterpaper,11pt]{article}
-\usepackage[margin=1in]{geometry}\usepackage{graphicx,booktabs,amsmath}\newcommand{\se}[1]{{\scriptsize\,(#1)}}\usepackage{times,enumitem,textcomp}\setlist{itemsep=1pt,topsep=2pt}\setcounter{secnumdepth}{0}\pagestyle{plain}
+\usepackage[margin=1in]{geometry}\usepackage{graphicx,booktabs,amsmath}\newcommand{\se}[1]{{\scriptsize\,(#1)}}\usepackage[hyphens]{url}\sloppy\usepackage{times,enumitem,textcomp}\setlist{itemsep=1pt,topsep=2pt}\setcounter{secnumdepth}{0}\pagestyle{plain}
 \begin{document}
 \begin{center}{\Large\bfseries Notes for an IJCAI-27 paper on learning action models}\\[2pt] 31 December 2026. Facts, numbers and sources to write from; not text for the paper\end{center}
 \subsection{The argument}
@@ -16,7 +16,7 @@ An agent should learn what its actions do when a decision needs it. In Soar that
 \subsection{IJCAI-27 rules (from its call, submission and AI policy pages, 31 December 2026)}
 \begin{enumerate}
 \item \textbf{Dates}, each at 23:59 anywhere on Earth: abstract 4 January (6:59 AM Eastern on 5 January); author information and full paper with appendix 11 January (6:59 AM Eastern on 12 January); decisions 21 April. Kyoto, 7--13 August 2027.
-\item \textbf{Length:} 7 pages and up to 2 more for references. Double blind. Kit: \texttt{www.ijcai.org/authors\_kit}.
+\item \textbf{Length:} 7 pages and up to 2 more for references. Double blind. Kit: \path{www.ijcai.org/authors_kit}.
 \item \textbf{AI and text:} authors write the text themselves. AI may not generate it, ``even as a first draft that they then revise.'' It may correct grammar, spelling and style of text the authors wrote.
 \item \textbf{AI and research:} AI may write code, run experiments and analyse data. Those parts must be labelled, and a Use of AI statement names the tools, what they did and how the authors checked it. AI may not create or alter images that represent primary experimental data; whether that covers a chart drawn by an AI-written script is not said, so ask the chairs or draw the charts yourself.
 \item \textbf{References:} the authors must check every one against the work it cites.
@@ -45,7 +45,7 @@ All & 40 & 50\se{6} & 91\se{3} & 95\se{3} & 0.30\se{$\times$1.22} \\
 \begin{enumerate}
 \item Learned against RL alone: +41 points of goals (5); +34 (6) with cut episodes lost; 49 times ($\times$1.29) the decisions per episode.
 \item Learned against given: $-4$ points (1); $-11$ (3) with cut episodes lost; 1.16 times ($\times$1.07) the actions per goal; 1.7 times ($\times$1.09) the decisions.
-\item Sources in \texttt{tools/confidence/results}: \texttt{overnight-2026-12-31.txt} (RL, given), \texttt{imagined-relations-2026-12-31.txt} (learned). Worked out by \texttt{docs/paper/stats.py}.
+\item Sources in \path{tools/confidence/results}: \path{overnight-2026-12-31.txt} (RL, given), \path{imagined-relations-2026-12-31.txt} (learned). Worked out by \path{docs/paper/stats.py}.
 \end{enumerate}
 \begin{center}\small \begin{tabular}{@{}llrrr@{}}
 \toprule
@@ -64,7 +64,7 @@ blocks & Learned & 87 & --- & 87k \\
 & Given & 98 & --- & 65k \\
 \bottomrule
 \end{tabular}\end{center}
-\noindent Three worlds, 60 episodes. Learned: 8 seeds, Workroom 16. Others: 4 seeds. Sources: \texttt{places-2026-12-31.txt} (learned), \texttt{overnight-2026-12-31.txt}. Predictions right, wrong, none (\%): maze 97, 0, 3; Workroom 98, 0, 1; breaking blocks 94, 5, 0.
+\noindent Three worlds, 60 episodes. Learned: 8 seeds, Workroom 16. Others: 4 seeds. Sources: \path{places-2026-12-31.txt} (learned), \path{overnight-2026-12-31.txt}. Predictions right, wrong, none (\%): maze 97, 0, 3; Workroom 98, 0, 1; breaking blocks 94, 5, 0.
 \begin{center}\small \begin{tabular}{@{}lrr@{}}
 \toprule
 Variant & Goals (\%) & Actions \\
@@ -80,7 +80,7 @@ Place named only by its role & 89\se{3} & 1,788\se{372} \\
 Place itself also recorded & 95\se{2} & 1,083\se{211} \\
 \bottomrule
 \end{tabular}\end{center}
-\noindent Two design choices. Sources: \texttt{compiled-2026-12-31.txt}, \texttt{imagined-relations}, \texttt{places}; \texttt{docs/paper/seeds.py}.
+\noindent Two design choices. Sources: \path{compiled-2026-12-31.txt}, \path{imagined-relations}, \path{places}; \path{docs/paper/seeds.py}.
 \begin{enumerate}
 \item Planning benchmark, model given, 18 problems, 3 seeds: agent 0.40 (0.06), UCT 100 0.49 (0.08), UCT 10 0.28 (0.05), Dyna 0.20 (0.08). On the 9 not used in development: 0.33, 0.44, 0.23, 0.09.
 \end{enumerate}
@@ -93,5 +93,5 @@ Place itself also recorded & 95\se{2} & 1,083\se{211} \\
 \item \textbf{One version, more seeds, no time limit.} The learned-model results on the puzzles are from the library after PR 53, those for RL alone and the given model from main earlier the same day. In 13 puzzles some learned-model runs were cut at 60 seconds. The 91\% leaves out the episodes not played; it is 85\% if they count as lost. 
 \end{enumerate}
 \subsection{References}
-The list is in \texttt{docs/paper/refs.bib}. Page numbers filled in from memory: Aineto 2019, Chitnis 2021, Daw 2005, Derbinsky 2009, Gil 1994, Kocsis 2006, Laird 1986, Nason 2005, Sutton 1990, Yang 2007.
+The list is in \path{docs/paper/refs.bib}. Page numbers filled in from memory: Aineto 2019, Chitnis 2021, Daw 2005, Derbinsky 2009, Gil 1994, Kocsis 2006, Laird 1986, Nason 2005, Sutton 1990, Yang 2007.
 \end{document}
