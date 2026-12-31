@@ -1,13 +1,14 @@
 //! The guard of value joins (kernel/rete.rs, "guarded value joins"): random rules in random orders
 //! of their conditions, over a random working memory that changes, have the same matches, each
-//! once, as in a network without value joins. And the join of a value that many elements share gives no
+//! once, as in a network without value joins and in the model of Soar's network (rete.rs). And the join of a value that many elements share gives no
 //! tokens for the elements that nothing links to the match.
 //! (One test: the reorderer's setting is the process's.)
 
 use soar_core::kernel::rete::Kind;
 use soar_core::kernel::Kernel;
 use soar_core::matching::{self, reorder::set_value_order};
-use soar_core::sym::Sym;
+use soar_core::rete::Net;
+use soar_core::sym::{Sym, Wme};
 use soar_core::syntax::*;
 
 struct Rng(u64);
@@ -124,8 +125,10 @@ fn guarded_joins_lose_nothing_and_make_little() {
     for seed in 1..=400u64 {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let (mut plain, mut with) = (kernel(false), kernel(true));
+        let mut net = Net::default();
+        net.goals = vec![1];
         let mut texts = vec![];
-        let mut add = |r: &mut Rng, plain: &mut Kernel, with: &mut Kernel| {
+        let add = |r: &mut Rng, texts: &mut Vec<String>, plain: &mut Kernel, with: &mut Kernel, net: &mut Net| {
             let t = rule(r);
             let cs = conds(&t);
             let name = format!("r{}", texts.len());
@@ -133,12 +136,13 @@ fn guarded_joins_lose_nothing_and_make_little() {
             let ordered: Vec<_> = cs.iter().map(|c| (matches!(c, Cond::Pos(_)).then(|| { n += 1; n - 1 }), c.clone())).collect();
             set_value_order(false);
             plain.add_prod(&name, &ordered);
+            net.add_prod(&name, &ordered);
             set_value_order(true);
             with.add_prod(&name, &shuffled(r, &cs));
             texts.push(t);
         };
         for _ in 0..3 {
-            add(&mut r, &mut plain, &mut with);
+            add(&mut r, &mut texts, &mut plain, &mut with, &mut net);
         }
         let mut wm: Vec<(u64, u64, usize, Sym, bool, u32, u32)> = vec![];
         for tt in 1..=120u64 {
@@ -146,6 +150,7 @@ fn guarded_joins_lose_nothing_and_make_little() {
                 let x = wm.swap_remove(r.below(wm.len()));
                 plain.remove_wme(x.5);
                 with.remove_wme(x.6);
+                net.remove_wme(x.0);
             } else {
                 let (i, a) = (1 + r.below(5) as u64, r.below(3));
                 let v = if r.below(5) == 0 { Sym::Str(["x", "y"][r.below(2)].into()) } else { Sym::Id(1 + r.below(5) as u64) };
@@ -158,13 +163,17 @@ fn guarded_joins_lose_nothing_and_make_little() {
                 let w = with.make_wme_s(&Sym::Id(i), &at, &v, acc, tt);
                 plain.add_wme(p);
                 with.add_wme(w);
+                net.add_wme(tt, Wme { id: i, attr: at, val: v.clone(), acc, dup: 0 });
                 wm.push((tt, i, a, v, acc, p, w));
             }
             if tt == 60 {
-                add(&mut r, &mut plain, &mut with);
+                add(&mut r, &mut texts, &mut plain, &mut with, &mut net);
             }
             let (a, b) = (matches(&plain), matches(&with));
             assert_eq!(a, b, "seed {} step {}\n{:?}", seed, tt, wm);
+            let mut m: Vec<(u32, Vec<u64>)> = net.live.keys().map(|k| (k.0[1..].parse().unwrap(), k.1.clone())).collect();
+            m.sort();
+            assert_eq!(a, m, "against the model: seed {} step {}\n{:?}", seed, tt, texts);
             found += a.len();
         }
         guards += with.nodes.iter().filter(|n| n.kind == Kind::Guard).count();

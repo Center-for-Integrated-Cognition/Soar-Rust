@@ -766,16 +766,32 @@ impl Kernel {
         items[left as usize].negrm = h;
     }
 
-    fn cn_left(&mut self, node: u32, tok: u32, w: u32) {
-        let mut t = self.nodes[node as usize].tokens.first;
+    /// The key of a conjunctive-negation node's token in the token table: its parent and element,
+    /// as Soar hashes it, in place of a referent.
+    #[inline]
+    fn cn_key(tok: u32, w: u32) -> u32 {
+        let k = tok.wrapping_mul(0x9E37_79B9) ^ w.rotate_left(16);
+        if k == NIL { 0 } else { k }
+    }
+
+    /// The token of (`tok`, `w`) at a conjunctive-negation node, or NIL.
+    fn cn_find(&self, node: u32, tok: u32, w: u32) -> u32 {
+        let mut t = self.first_tok(node, true, Self::cn_key(tok, w));
         while t != NIL {
             let y = self.toks.get(t);
             if y.parent == tok && y.w == w {
-                return;
+                break;
             }
-            t = y.nlink.next;
+            t = self.next_tok(t, true);
         }
-        let t = self.new_tok(node, tok, w, NIL);
+        t
+    }
+
+    fn cn_left(&mut self, node: u32, tok: u32, w: u32) {
+        if self.cn_find(node, tok, w) != NIL {
+            return;
+        }
+        let t = self.new_tok(node, tok, w, Self::cn_key(tok, w));
         self.children_add(node, t, NIL);
     }
 
@@ -801,17 +817,8 @@ impl Kernel {
             ww = y.w;
             tk = if y.parent == NIL { 0 } else { y.parent };
         }
-        let mut left = NIL;
-        let mut t = self.nodes[partner as usize].tokens.first;
-        while t != NIL {
-            let y = self.toks.get(t);
-            if y.parent == tk && y.w == ww {
-                left = t;
-                break;
-            }
-            t = y.nlink.next;
-        }
-        let l = if left != NIL { left } else { self.new_tok(partner, tk, ww, NIL) };
+        let left = self.cn_find(partner, tk, ww);
+        let l = if left != NIL { left } else { self.new_tok(partner, tk, ww, Self::cn_key(tk, ww)) };
         self.toks.get_mut(negrm_tok).left = l;
         {
             let items = &mut self.toks.items;
