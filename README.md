@@ -16,6 +16,9 @@ The kernel follows Soar 9.6.6's C design: its Rete, working memory, slots, prefe
 link-count garbage collection and decider. Agents run with the same decisions, rule firings and
 retractions, in the same order, as Soar 9.6.6. Its speed is close to Soar's.
 
+The [Soar-Rust Manual](docs/manual/soar-rust-manual.md) (draft) is the companion to the Soar Manual: what Soar-Rust adds,
+what it corrects, and how to install it and connect it to environments and tools.
+
 Version 0.0.8 (downloads in [releases/](releases/README.md)). See [PLAN.md](PLAN.md) for the phases and their acceptance checks, and
 [docs/sessions.md](docs/sessions.md) for the work log.
 
