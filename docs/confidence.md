@@ -526,6 +526,8 @@ have been a poor one, so that row may look too good.
   alone takes about 40 to 200, because a goal many steps away is rarely found by random simulations.
 - **Exploring first is not worth its actions by these numbers**, except perhaps in the blocks world, where mistakes are final (0.12 higher, 1.9 standard errors).
   In the maze it costs 32 more actions than it saves, within chance.
+- **Rerun on 2026-12-31** (4 seeds, kernel and library of that day): maze 639 (18) actions, after a correction, as the learned model had been stuck there
+  since the sums were added; blocks world 51% of goals (8 seeds), 84% before the kernel's hidden memory was taken out. See docs/sessions.md.
 - **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
 - **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
   (A likely reason, not traced case by case.)

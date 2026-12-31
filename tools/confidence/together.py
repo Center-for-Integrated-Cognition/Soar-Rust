@@ -419,7 +419,7 @@ def config(name, task, seed, n):
         if p not in parts:
             src = "\n".join(l for l in src.splitlines() if not any(w in l for w in ws))
     # (what all.soar leaves out)
-    src += "".join("\n" + l for p, l in (("elements", "source elements.soar")) if p in parts)
+    src += "".join("\n" + l for p, l in (("elements", "source elements.soar"),) if p in parts)
     src = re.sub(r"^source ", f"source {LIB}/", src, flags=re.M)
     c = [f"decide srand {seed}", "trace 0", "soar max-elaborations 1000", src, f"rl --set discount-rate {GAMMA}",
          f"decide indifferent-selection --epsilon {os.environ.get('EPS', '0.1')}", *more, *os.environ.get("MORE", "").split(";"),
