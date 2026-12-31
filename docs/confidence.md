@@ -544,6 +544,12 @@ have been a poor one, so that row may look too good.
   In the maze it costs 32 more actions than it saves, within chance.
 - **Rerun on 2026-12-31** (4 seeds, kernel and library of that day): maze 639 (18) actions, after a correction, as the learned model had been stuck there
   since the sums were added; blocks world 51% of goals (8 seeds), 84% before the kernel's hidden memory was taken out. See docs/sessions.md.
+- **Compiled too early** (corrected 2026-12-31). An element with 3 confirmations was compiled to rules for good. Where the first three moves broke
+  nothing, the agent compiled "a move only moves", never looked at its model again, and broke blocks to the end of the run (4 of 8 runs under a
+  half of the goals, 1 of 8 before 2026-12-29). Now such rules test that the element is still good, the model is looked at once in each uncertain
+  impasse, and an element that was wrong needs twice as many new confirmations. Blocks world, 8 seeds: goals 88% (51% before, 84% before
+  2026-12-29), score 0.84 (0.05) against 0.49 (0.11). Only asking for more confirmations: 69% with 6, 78% with 12. Maze 100%, 631 (14)
+  actions; Workroom 89%, 1,877 (604) actions (88%, 2,062 (824) with 4 seeds before). The 40 tasks: goals -0.4 (1.0).
 - **The price in decisions** is 40 to 170 times that of RL alone, nearly all in the first half of a run. A decision takes 1 to 6 ms here.
 - **What is wrong in the blocks world**: elements name what is directly on or under an argument, and moving a block breaks all that is above it.
   (A likely reason, not traced case by case.)
