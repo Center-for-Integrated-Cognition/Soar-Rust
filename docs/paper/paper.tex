@@ -1,0 +1,270 @@
+\documentclass[letterpaper,twocolumn,10pt]{article}
+% To submit: replace the next line with the author kit's own, e.g. \usepackage[submission]{aaai2028}
+\usepackage{standin}
+\usepackage{graphicx,booktabs,amsmath,amssymb,url,microtype}
+\usepackage{tikz}\usetikzlibrary{arrows.meta,positioning}
+\newcommand{\se}[1]{{\scriptsize\,(#1)}}
+\newcommand{\src}[1]{} % where a number comes from; hidden in the PDF
+\title{\bfseries Learning Action Models on Demand in a Cognitive Architecture}
+\author{Anonymous submission}
+\date{}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+An agent that acts in a new domain often knows which actions are legal but not what they do. We describe an agent, built in the Soar cognitive architecture, that learns relational action models from its own experience while it learns to solve its tasks. Learning is on demand. The architecture records episodes automatically, but the agent builds and consults a model only when a decision is uncertain and an imagined action has no known outcome. It then compares recorded episodes, forms lifted model elements that name objects by their role in the action, and uses them to simulate the available actions. Elements that have been confirmed are compiled into rules, and those rules stay open to refutation. The method is a fixed set of domain-independent rules. On 40 puzzles whose rules were generated from English descriptions, the agent reaches 91\% of its goals (85\% if episodes cut off by a time limit count as lost), against 50\% for reinforcement learning alone and 95\% for the same agent given a correct model. Where both succeed, it takes 0.30 times as many actions per goal as reinforcement learning alone. The price is deliberation, about 49 times as many internal decisions per episode. We also show that compiling confirmed elements without a way to retract them is harmful: it cuts success in a world with irreversible failures from 88\% to 51\%.
+\end{abstract}
+
+\section{Introduction}
+
+Consider an agent placed in a workshop. It knows that it can go to a place, pick up a drill, and put it down, and it knows when each of these is allowed. It does not know that putting the drill down at the charger charges it. To plan, it must learn what its actions do. If real actions are slow, costly, or irreversible, it should learn this from few of them.
+
+Learning action models has a long history in planning \citep{arora2018}. Most of that work treats model learning as a problem of its own: collect transitions or plan traces, induce a model, and hand it to a planner. Work on online learning closes the loop by choosing actions that improve the model \citep{lamanna2021,chitnis2021}. In both cases the model is the product, and it covers the domain.
+
+We take a different view, which follows from asking how model learning fits in a complete agent. An agent does not need a model of everything. It needs a prediction when it is about to choose, does not know which choice is better, and cannot tell what one of them would do. In a cognitive architecture this situation has a precise form. In Soar \citep{laird2012} an agent that lacks the knowledge to proceed reaches an \emph{impasse}, and deliberate reasoning happens in the substate that the impasse creates. We use two nested impasses. The first arises when learned values do not settle which operator is best. The agent responds by imagining the operators' consequences. The second arises when an imagined operator has no known effect. The agent responds by consulting, and if need be extending, its action model.
+
+This yields an agent in which episodic memory, semantic memory, reinforcement learning, and rule compilation each have a distinct part in model learning, and in which no deliberation is spent on the model when it is not needed. Our contributions are:
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item A method for learning lifted, deterministic action models on demand, inside the impasses of a cognitive architecture, with a fixed set of domain-independent rules.
+\item A representation of model elements that names objects by their role relative to the action, so that what one object did predicts what another will do, together with a simple rule for generalizing and for summing quantities.
+\item A scheme for compiling confirmed elements into rules that can still be refuted by later experience, and evidence that this matters.
+\item An evaluation on 40 puzzles generated from English and on three small worlds with changing goals. We report actions in the world first, then the cost in internal decisions, with a correct model as the upper reference.
+\end{enumerate}
+
+\section{Background}
+
+\subsection{Soar}
+Soar represents the current situation as a graph in working memory. Rules propose, evaluate, and apply \emph{operators}, and one operator is selected at each decision. If the rules do not determine a selection or an application, an impasse creates a substate in which other operators can be used to resolve it. When a substate returns a result, \emph{chunking} compiles the reasoning behind it into a new rule \citep{laird1986}. Reinforcement learning (RL) tunes numeric preferences that rules give to operators \citep{nason2005}. Episodic memory records snapshots of the top state automatically and retrieves them by partial cue \citep{derbinsky2009}, and semantic memory holds long-term facts that the agent stores deliberately. \citet{laird2022} gives an overview.
+
+\subsection{Problem}
+A situation $s$ is a finite set of facts: relations between objects, such as $\mathit{on}(b_1,b_2)$, and properties of objects, such as $\mathit{state}(\mathit{drawer},\mathit{open})$. An operator $o$ has a name and arguments that are objects. The world is deterministic and fully observable, and objects keep stable identities. The agent is given (i) which operators are legal in $s$, (ii) a test for its goal and for failure, and (iii) one RL rule template per operator. It is not given the effects of any operator. Its aim is to reach its goals with few actions in the world.
+
+Learning when operators are legal is a central part of most work on action models. We assume it here. What we learn is the \emph{conditional effects} of legal operators: under which conditions an operator changes which facts.
+
+\section{Learning Models on Demand}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,node distance=3.6mm,
+ b/.style={draw=black!55,rounded corners=2pt,align=center,text width=5.7cm,inner sep=3pt},
+ m/.style={draw=black!55,fill=black!6,align=center,text width=1.35cm,inner sep=3pt},
+ a/.style={-{Stealth[length=4pt]},black!75}]
+\node[b](d){\textbf{Decision.} Is one operator clearly best?};
+\node[b,below=of d](u){\textbf{Uncertain impasse.} Imagine an operator, then follow the current policy; learn values from the imagined reward};
+\node[b,below=of u](n){\textbf{No-change impasse.} The imagined operator has no known effect};
+\node[b,below=of n](r){\textbf{Update.} Read new episodes of this operator; join them to elements or add new ones};
+\node[b,below=of r](p){\textbf{Predict.} Apply the most specific element that holds; if there is none, abandon the simulation};
+\node[m,right=3mm of u](e){Episodic memory};
+\node[m,right=3mm of r](s){Semantic memory};
+\draw[a](d)--node[right,font=\scriptsize]{no}(u);\draw[a](u)--(n);\draw[a](n)--(r);\draw[a](r)--(p);
+\draw[a](e.south) to[out=-90,in=20](r.north east);\draw[a,{Stealth[length=4pt]}-{Stealth[length=4pt]}](r)--(s);
+\draw[a](p.west)--++(-3mm,0)|-(u.west);
+\end{tikzpicture}
+\caption{Model learning happens in the lower three boxes, which are reached only when a decision is uncertain and an imagined operator has no known effect. Confirmed elements are compiled into rules that make the prediction directly, so the no-change impasse no longer arises.}
+\label{fig:flow}
+\end{figure}
+
+Figure~\ref{fig:flow} shows the process. We describe it from the top.
+
+\subsection{When to deliberate}
+Each RL rule keeps, beside its value, the variance of its updates and an effective sample size, which together give a standard error. When a decision rests on numeric preferences, the best operator is compared with each other candidate. The comparison is settled if the interval around the difference (two standard errors) excludes zero, or lies within a margin of 0.1. Otherwise the decision is \emph{uncertain}, and an impasse arises. Arbitrating between habit and planning by uncertainty follows \citet{daw2005}.
+
+In the substate the agent copies the situation, applies a candidate operator to the copy, and continues with its own current policy until the task ends or the simulation is given up. RL learns from the imagined reward, as in Dyna \citep{sutton1990}, but evidence from imagined and real outcomes is averaged separately and combined by precision. The impasse ends when the comparison is settled or after 500 decisions. As values become certain, the impasse stops arising and the agent acts from its RL rules alone.
+
+\subsection{Episodes}
+The architecture stores the top state at each decision, when the selected operator is present. An action is therefore recorded with the situation in which it was taken, and the next episode holds its outcome. Nothing else is recorded, and imagined states are never stored. What the agent derives for itself, such as that its goal is reached, is excluded; otherwise it would return as part of an effect.
+
+\subsection{Model elements}
+A model of operator $o$ is a set of elements $m = (C, E, k)$ in semantic memory: conditions $C$, effects $E$ (facts added and removed), and a count $k$ of confirmations since the element was last wrong.
+
+Conditions and effects do not mention objects directly. A naming function $\nu_{s,o}$ maps each object that matters to a description relative to the operator:
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item an argument of the operator: \emph{argument\,1};
+\item an object one relation away: \emph{on of argument\,1} (what argument 1 is on), \emph{on to argument\,1} (the one thing on it);
+\item an object reached by a relation that never changes: \emph{step of argument\,2};
+\item the only object of which something holds: \emph{the at}.
+\end{itemize}
+If several names fit, a fixed order prefers the closest. An object that has no name of this kind keeps its own identity. Such relative, or deictic, reference has been used for learning probabilistic rules \citep{pasula2007}. Its effect here is that one episode of moving a block describes the movement of any block. In a blocks world generated from English, a single element covers the whole \emph{move} operator, including what becomes clear and what is no longer clear.\src{docs/confidence.md, english.py}
+
+A description such as \emph{the at} says that the robot is somewhere without saying where. In that case the element also records the place itself. Without this, putting the drill down at the charger and putting it down elsewhere have identical conditions and different effects (Table~\ref{tab:ablate}).
+
+\subsection{Learning from an episode}
+The first time an operator comes up in an uncertain impasse, the agent reads the episodes of that operator recorded since it last did so, newest first and at most 20. Let $F$ be the facts that held, written with $\nu$, and $D$ the observed changes. Then:
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item \textbf{Join.} If an element has $E = D$, set $C \leftarrow C \cap F$ and add one to $k$. The join is refused if the conditions that remain would also all be conditions of an element with other effects.
+\item \textbf{Add.} If no element can be joined, store a new one with $C = F$, $E = D$, and $k = 0$.
+\item \textbf{Refute.} Any element with $C \subseteq F$ and $E \neq D$ was wrong: set $k \leftarrow 0$ and double the number of confirmations it needs before it is compiled again.
+\end{enumerate}
+Joining is specific-to-general learning. An element starts as the complete description of one episode, as in instance-based prediction \citep{xu2010}, and is then reduced to what its episodes have in common. Conditions are only ever removed when an episode shows that the effect does not depend on them.
+
+\textbf{Quantities.} When a number changes, equality of effects is too strict: adding 2 and adding 3 would give different elements. The effect instead holds a set of candidate expressions for the new number: a constant, the number of a named object, or the old number plus or minus either. Joining intersects these sets. After a few episodes, ``the count of the destination grows by the count of argument~1'' is typically what is left.
+
+\subsection{Prediction and exploration}
+In an imagined situation, an element \emph{applies} if its conditions hold, and is \emph{possible} if its named objects exist and what it removes is present. The most specific applicable element predicts. If none applies, a possible one does, because early elements carry many accidental conditions. If none is possible there is no prediction, and the simulation is abandoned with no effect on values.
+
+An abandoned simulation still tells the agent something, namely where its model ends. If no simulation in an impasse reached a reward, the agent prefers, once, the operator that led soonest to an action it could not predict. This drives exploration toward the edge of the model without a separate exploration phase.
+
+\subsection{Compiling elements, and taking them back}
+Deliberate prediction takes several decisions per imagined step. After three confirmations with no refutation, chunking compiles the element into rules with variables for the objects. These change the imagined situation directly, and no impasse arises.
+
+Compilation creates a problem. A compiled rule removes the impasse in which the model would have been examined, so an error compiled early is never revisited. We address this in two ways. Compiled rules test that their element has not been refuted since, and in each uncertain impasse the first imagined use of an operator goes through the element rather than the rule, so that new episodes are read. A refuted element's rules stop matching at once, and the element must earn twice as many new confirmations.
+
+\section{Experiments}
+
+We ask three questions. Does learning a model on demand reduce the actions an agent needs? How close does it come to having a correct model? What does it cost in deliberation?
+
+\subsection{Agents}
+All agents have the same task rules, RL templates, and learning settings: Q-learning with discount 0.9, step size $1/n$, eligibility traces (rate 0.8), and $\epsilon$-greedy exploration with $\epsilon = 0.1$. The RL rules test the whole situation, so values do not generalize between situations.
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \textbf{RL alone} has no impasse for uncertainty, no simulation, and no model.
+\item \textbf{Learned model} is the full agent. It starts with an empty model.
+\item \textbf{Given model} is the full agent, but the task's own rules apply operators in imagined situations.
+\end{itemize}
+The learning method is the same set of rules in every task, with no setting changed between tasks.
+
+\subsection{Domains}
+\textbf{Forty puzzles from English.} The first set has puzzles and games that were taught to a Soar agent in English \citep{kirk2019} and whose rules were generated from those descriptions: block puzzles, chess problems, sliding and maze puzzles, number logic, river crossings, side-swapping puzzles, and solitaires. A script adds the same elements to each: a reward of 1 for the goal and $-1$ for failure or a dead end, and one RL template per operator. An agent plays 20 episodes of a puzzle, each from the same start and of at most 200 actions, with four seeds per puzzle and 60 seconds of computation per run. One further puzzle, knight swapping, is left out because no agent solved it reliably, not even with a given model. Hand-written search control that states the result of an action was removed from four river crossings for all agents.
+
+\textbf{Three worlds with changing goals.} In these, the goal differs from episode to episode, there is a reward only at the goal, and an agent has 60 episodes. \emph{Maze} is the $9\times 6$ Dyna maze with six goals. \emph{Workroom} has five places, three things to carry, a drawer, and four goals that need up to five actions, such as charging a drill. \emph{Breaking blocks}, after \citet{xu2010}, is a blocks world in which moving a block breaks every block above it. A broken block ends the episode in failure.
+
+\subsection{Measures}
+We report goals reached, then actions per goal reached (all actions taken, including those of failed episodes, divided by goals), then decisions, which count every operator selection, internal ones included. Over the puzzles, errors are standard errors over the 40 tasks; ratios are geometric means, whose standard error is given as a factor. In the three worlds, errors are over seeds.
+
+\section{Results}
+
+\subsection{Forty puzzles}
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+& & \multicolumn{3}{c}{Goals reached (\%)} & Actions \\
+\cmidrule(lr){3-5}
+Puzzles & $n$ & RL & Learned & Given & ratio \\
+\midrule
+Blocks & 8 & 74 & 94 (84) & 95 & 0.34 \\
+Chess & 5 & 44 & 97 (83) & 99 & 0.62 \\
+Sliding, mazes & 7 & 74 & 98 (95) & 100 & 0.13 \\
+Number logic & 8 & 11 & 89 (88) & 95 & 0.17 \\
+River crossing & 5 & 25 & 70 (54) & 80 & 0.31 \\
+Side swapping & 3 & 55 & 97 (97) & 100 & 0.34 \\
+Solitaire & 4 & 75 & 94 (94) & 100 & 0.77 \\
+\midrule
+All & 40 & 50\se{6} & 91\se{3} & 95\se{3} & 0.30\se{$\times$1.22} \\
+\bottomrule
+\end{tabular}
+\caption{Forty puzzles, 20 episodes, four seeds. In parentheses after \emph{Learned}: the same with episodes that were not reached within the time limit counted as lost (85\% over all puzzles). The other two agents finished every episode. \emph{Actions ratio}: actions per goal, learned model over RL alone, for the 30 puzzles in which both reach a goal.}
+\label{tab:puzzles}
+\end{table}
+\src{RL, given: tools/confidence/results/overnight-2026-12-31.txt (c99a015). Learned: imagined-relations-2026-12-31.txt, "after" (PR 53); PR 56 makes the same moves with seed 1.}
+
+Table~\ref{tab:puzzles} gives the results. With a learned model the agent reaches 91\% of its goals (standard error 3), 41 points (5) more than RL alone. It is ahead in 34 of the 40 puzzles, and behind in one by one point. In the 30 puzzles where both agents reach a goal, it needs 0.30 times the actions per goal (Figure~\ref{fig:scatter}). The remaining ten include sudoku and the jealous husbands crossing, where RL alone never succeeds.
+
+The learned-model agent is close to the one given a correct model: 4 points (1) fewer goals, and 1.16 times (standard error a factor of 1.07) the actions per goal. The gap includes the cost of finding out what the actions do.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{scatter.pdf}
+\caption{Actions per goal reached, for the 30 puzzles in which both agents reach a goal. Below the line, the learned model needs fewer actions.}
+\label{fig:scatter}
+\end{figure}
+
+\textbf{Time limit.} In 13 puzzles some runs of the learned-model agent were stopped at 60 seconds, before all 20 episodes. If every episode not played is counted as lost, it reaches 85\% of goals, still 34 points (6) above RL alone and 11 (3) below the given model. The shortfall is largest in stacking frogs, n-knights, and the jealous husbands and wives.
+
+\textbf{Where it falls short.} No agent solves missionaries and cannibals within 20 episodes, not even with a correct model, so its difficulty is not one of model learning.
+
+\textbf{Decisions.} The learned-model agent makes 49 times (standard error a factor of 1.29) as many decisions per episode as RL alone, and 1.7 times (1.09) as many as the agent with a given model. More than half of the deliberation is thus simulation that a correct model would need as well.
+
+\subsection{Three worlds with changing goals}
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+World & Agent & Goals (\%) & Actions & Decisions \\
+\midrule
+Maze & RL alone & 85 & 3,027\se{268} & 3.2k \\
+& Learned & 100 & 631\se{14} & 60k \\
+& Given & 100 & 586\se{29} & 57k \\
+\addlinespace
+Workroom & RL alone & 85 & 3,144\se{526} & 3.2k \\
+& Learned & 95 & 1,076\se{211} & 167k \\
+& Given & 100 & 296\se{26} & 36k \\
+\addlinespace
+Breaking & RL alone & 10 & --- & 0.4k \\
+blocks & Learned & 87 & --- & 87k \\
+& Given & 98 & --- & 65k \\
+\bottomrule
+\end{tabular}
+\caption{Sixty episodes with changing goals: actions and decisions per run. Learned model: 8 seeds (Workroom 16). Others: 4 seeds. In breaking blocks a mistake ends the episode, so fewer actions are not better and none are given.}
+\label{tab:worlds}
+\end{table}
+\src{Learned: places-2026-12-31.txt. RL and given: overnight-2026-12-31.txt.}
+
+Table~\ref{tab:worlds} shows the same pattern when goals change. In the maze the learned model needs about a fifth of the actions of RL alone, close to the given model. In the Workroom it needs about a third, but still 3.6 times those of the given model. That mean is raised by 2 of 16 runs in which the agent circles between the same few actions; the median run takes 845 actions. In these runs the model is nearly always right, and the fault lies in the values, which are averages over hundreds of outcomes and change slowly.
+
+We also scored the model from outside the agent by asking, before each real action, what it would predict. In the maze it was right for 97\% of the actions, silent for 3\%, and never wrong. In the Workroom it was right for 98\% and wrong for less than 1\%. In breaking blocks it was right for 94\% and wrong for 5\%. A likely reason for the last figure is that an element can name the block on top of the one moved, but has no way to say ``everything above it.''
+
+\subsection{Refutable compilation and naming}
+
+\begin{table}[t]
+\centering\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Variant & Goals (\%) & Actions \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Breaking blocks, 8 seeds}}\\
+Compiled after 3, never retracted & 51\se{11} & --- \\
+Compiled after 6, never retracted & 69\se{11} & --- \\
+Compiled after 12, never retracted & 78\se{5} & --- \\
+Compiled after 3, refutable & 88\se{5} & --- \\
+\addlinespace
+\multicolumn{3}{@{}l}{\emph{Workroom, 16 seeds}}\\
+Place named only by its role & 89\se{3} & 1,788\se{372} \\
+Place itself also recorded & 95\se{2} & 1,083\se{211} \\
+\bottomrule
+\end{tabular}
+\caption{Two design choices, each changed alone. Actions here count the unfinished last episode, hence the small difference from Table~\ref{tab:worlds}.}
+\label{tab:ablate}
+\end{table}
+\src{compiled-2026-12-31.txt; imagined-relations (before) and places (after).}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{validate.pdf}
+\caption{Breaking blocks: goals reached in each ten episodes, when compiled elements are kept for good and when they stay open to refutation. Mean and standard error over 8 seeds.}
+\label{fig:validate}
+\end{figure}
+
+In breaking blocks, an agent whose first three moves happen to break nothing concludes that moving a block only moves it. If that element is compiled for good, the agent never consults its model again and keeps breaking blocks. Success stays near half throughout the run (Figure~\ref{fig:validate}). Asking for more confirmations helps only in part. With refutable rules, success rises to 88\% (Table~\ref{tab:ablate}), 37 points (13) more than without. The problem is a general one for agents that compile what they have learned by induction: compilation removes the occasion for noticing the mistake.
+
+Recording the place itself, beside its role, removes a systematic error in the Workroom. The mean difference is 6 points of goals (3) and 705 fewer actions (381), just under two standard errors in each case.
+
+\subsection{Deliberation with a given model}
+The benefit of a learned model depends on how well the agent uses any model. We tested that part alone on 18 problems from nine domains of the International Probabilistic Planning Competitions of 2011 and 2014, small enough to solve exactly, with the correct model given. Scores are 1 for optimal play and 0 for the better of random play and doing nothing, averaged over all 30 episodes. With a single setting, the agent scores 0.40 (0.06). UCT \citep{kocsis2006} scores 0.49 (0.08) with 100 simulations per step, using 14 times as many simulations in all, and 0.28 (0.05) with 10. Dyna scores 0.20 (0.08), and a standard Soar agent with the same model $-0.13$ (0.08). The agent does poorly where reward lies many costly steps away, as in academic advising, where its score is 0. Nine of these problems were examined during development; on the other nine the agent scores 0.33 (0.08) and UCT 0.44 (0.11) and 0.23 (0.06).\src{ippc/results/traces-0.8-2026-12-30.jsonl; baselines first/fresh-b32d046.jsonl}
+
+\section{Related Work}
+
+\textbf{Learning action models.} \citet{arora2018} survey the field. Many methods learn from given traces: ARMS \citep{yang2007} from plans with partial states, FAMA \citep{aineto2019} from minimal observations, SAM \citep{juba2021} with a guarantee that plans made with the model are safe, and recent work from action sequences alone \citep{gosgens2024}. \citet{mourao2012} learn from noisy, incomplete observations, and \citet{pasula2007} learn probabilistic rules with deictic references. These methods learn preconditions as well as effects, and several come with guarantees that ours lacks. Our interest is in when an acting agent should learn, and in what becomes of the model.
+
+\textbf{Learning while acting.} LIVE \citep{shen1993} and EXPO \citep{gil1994} revised operator descriptions when predictions failed. OLAM \citep{lamanna2021} plans to states in which an action would refine its model, and has been extended to partial observability \citep{lamanna2026}. GLIB \citep{chitnis2021} sets itself goals that exercise the model, and \citet{lang2012} extend the exploration of model-based RL to relational worlds. In all of these, exploration serves the model. Here the model serves a decision, and the agent explores the model's edge only if simulation found nothing better to do. The approaches could be combined.
+
+\textbf{Soar.} \citet{xu2010} predict the outcome of an action in Soar from the most similar episode. We build on that work and differ from it in three ways: we extract general elements rather than reason by analogy to one episode, we use predictions to choose actions within deliberation, and we compile them.
+
+\textbf{Language models} can write action models from text \citep{guan2023}. Such a model could be the starting point for an agent like ours, which would then refute the parts that do not hold in its world. We have not tried this.
+
+\section{Limitations}
+
+The agent assumes determinism, full observability, stable object identities, and knowledge of which operators are legal. An outcome of chance that repeats a few times would be taken for a rule until refuted. Elements describe objects within a short distance of the arguments and cannot quantify, so an action that affects a whole pile is learned block by block.
+
+The evaluation has limits as well. The method was developed on these puzzles and worlds, and none were held out. In the puzzles every episode starts from the same situation, so they test how fast an agent learns to solve a problem, not transfer to new ones. The main comparison is with tabular RL in the same architecture; we have not yet compared with other learners of action models or with relational model-based RL. The task files of 13 of the 40 puzzles turn compilation off, so results there are without compiled elements. When we enabled compilation in seven of these, in an earlier version, results were worse overall, because some compiled rules were expensive to match. Four seeds per puzzle support conclusions about the set, not about single puzzles.
+
+Finally, deliberation is expensive. A decision takes a few milliseconds, so the exchange is favorable when an action in the world costs much more than that, as it does for a robot, and unfavorable in a fast simulator.
+
+\section{Conclusion}
+
+We have shown an agent that learns action models as a by-product of trying to decide. The parts of a cognitive architecture divide the work: episodic memory keeps what happened, semantic memory what is common to it, impasses decide when either is needed, and compilation removes the need. With domain-independent rules and no model to start from, the agent comes within a few points of one that is given a correct model, in a varied set of puzzles, for a fraction of the actions of RL alone. The experiments also showed that what is learned by induction must stay open to refutation after it has been compiled. Next steps are to learn legality as well as effects, to use learned values that generalize as the model does, and to test transfer to new problems.
+
+\bibliographystyle{plainnat}
+{\small\bibliography{refs}}
+\end{document}

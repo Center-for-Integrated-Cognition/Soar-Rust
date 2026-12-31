@@ -1,0 +1,36 @@
+\documentclass[letterpaper,11pt]{article}
+\usepackage[margin=1in]{geometry}\usepackage{times,enumitem,textcomp}\setlist{itemsep=1pt,topsep=2pt}\setcounter{secnumdepth}{0}\pagestyle{plain}
+\begin{document}
+\begin{center}{\Large\bfseries Outline: Learning Action Models on Demand in a Cognitive Architecture}\\[2pt] 31 December 2026, goes with the first draft\end{center}
+\subsection{The argument}
+An agent should learn what its actions do when a decision needs it. In Soar that moment is a pair of impasses: learned values do not settle a choice, and then an imagined operator has no known effect. The agent takes far fewer actions than RL alone and comes close to an agent given a correct model. It pays in decisions.
+\subsection{Sections}
+\begin{enumerate}
+\item \textbf{Introduction.} The workshop example, the two impasses, four contributions.
+\item \textbf{Background.} Soar in one paragraph. What the agent is given (legal operators, goal test, RL templates) and what it is not (effects).
+\item \textbf{Method.} When to deliberate; episodes; elements that name objects by their role; join, add, refute; quantities; prediction and exploration; compiled rules that can be refuted.
+\item \textbf{Experiments.} RL alone, learned model, given model. Forty puzzles from English, and three worlds with changing goals.
+\item \textbf{Results.} Goals and actions first, then decisions, with standard errors. Two design choices tested. Deliberation with a given model on the planning benchmark, in one paragraph.
+\item \textbf{Related work, limitations, conclusion.}
+\end{enumerate}
+\subsection{AAAI rules}
+\begin{enumerate}
+\item AAAI-27 is closed (papers were due 28 July 2026), so the target is AAAI-28. Its call is not out. One events site projects abstracts on 20 July and papers on 27 July 2027, unconfirmed.
+\item AAAI-27 allowed 7 pages of content and 2 more for references only, two columns, double blind, with a reproducibility checklist. The draft has about 5\textonehalf{} pages of content in a stand-in for the AAAI style, so about 1\textonehalf{} pages are free for new results.
+\end{enumerate}
+\subsection{What reviewers will ask for, in order of importance}
+\begin{enumerate}
+\item \textbf{A stronger comparison.} The only learning baseline is tabular RL in Soar. Add another action-model learner (OLAM is the closest) or a relational model-based RL agent on the same tasks.
+\item \textbf{Held-out tasks.} The library was developed on these puzzles and worlds. Freeze it, then run tasks it has never seen.
+\item \textbf{Transfer.} Puzzle episodes all start from the same situation. Vary the start or the size, which is where a lifted model should pay most.
+\item \textbf{Lesions on the present version.} Only two design choices have been tested on (nearly) the present code. The full lesion studies, on the puzzles and on the planning benchmark, date from before 29 December, when the one-step records and four other mechanisms were removed. I left them out. Most useful now: single episodes in place of general elements, no exploration rule, no compilation.
+\item \textbf{One version, more seeds, no time limit.} The learned-model results on the puzzles are from the library after PR 53, those for RL alone and the given model from main earlier the same day. In 13 puzzles some learned-model runs were cut at 60 seconds. The 91\% leaves out the episodes not played; it is 85\% if they count as lost. The draft reports both.
+\end{enumerate}
+\subsection{Choices made in the draft that you may want to change}
+\begin{enumerate}
+\item The planning benchmark is only a paragraph, because the model is given there and not learned. The present score is 0.40, against 0.49 for UCT with 100 simulations. The earlier 0.51 to 0.53 belongs to the removed mechanisms.
+\item Your work from 14 to 17 December (prediction from episodes in the Workroom and the breaking blocks world) is not used, as it was a separate library and a test of prediction only.
+\item Authors are left out for double-blind review. Soar-Rust is not named for the same reason.
+\item Page numbers of these references were filled in from memory and need a check: Aineto 2019, Chitnis 2021, Daw 2005, Derbinsky 2009, Gil 1994, Kocsis 2006, Laird 1986, Nason 2005, Sutton 1990, Yang 2007.
+\end{enumerate}
+\end{document}
