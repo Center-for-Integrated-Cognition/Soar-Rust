@@ -627,7 +627,9 @@ impl Kernel {
                         self.ep.enc.insert(w, wi);
                         al_set(&mut self.ep.edge_rem, wi, false);
                         let db = self.ep.db.as_mut().unwrap();
-                        if db.wis[wi].maxed {
+                        // (also when the edge goes on for another object, linked to another memory:
+                        // 9.6.6 keeps the old object's link in the later episodes)
+                        if db.wis[wi].maxed || db.wis[wi].lti != lti {
                             db.wis[wi].maxed = false;
                             edges_q.push((wi, lti));
                         }
