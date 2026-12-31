@@ -278,6 +278,7 @@ impl Kernel {
         if (path == Path::Query && query == NIL) || path == Path::Blank {
             path = Path::Bad;
         }
+        let linked = self.smem_cue_links(path, &cue, a_ret, a_pro, query, negq);
         let mut meta: Vec<Triple> = vec![];
         let mut retr: Vec<Triple> = vec![];
         let (s_success, s_failure, s_bad) = (self.s_str("success"), self.s_str("failure"), self.s_str("bad-cmd"));
@@ -318,9 +319,31 @@ impl Kernel {
         if meta.is_empty() && retr.is_empty() {
             return false;
         }
-        self.smem_install_list(state, &cue, &meta, true, false);
-        self.smem_install_list(state, &cue, &retr, false, !link_to_ltm);
+        self.smem_install_list(state, &cue, &linked, &meta, true, false);
+        self.smem_install_list(state, &cue, &linked, &retr, false, !link_to_ltm);
         true
+    }
+
+    /// The elements of a retrieval's command whose value names a memory, with its number (0: an
+    /// identifier with no memory, which matches any value), for `chunk smem-cue-tests`. The answer
+    /// depends on them, and Soar's stand-in instantiation does not test them.
+    fn smem_cue_links(&mut self, path: Path, cmds: &[u32], a_ret: Sym, a_pro: Sym, q: Sym, neg: Sym) -> Vec<(u32, u64)> {
+        let mut ws: Vec<u32> = vec![];
+        if !self.ebc.s.smem_cue_tests || !matches!(path, Path::Retrieve | Path::Query) {
+            return vec![];
+        }
+        ws.extend(cmds.iter().copied().filter(|&w| self.wmes.get(w).attr == a_ret || self.wmes.get(w).attr == a_pro));
+        for x in [q, neg] {
+            if x != NIL {
+                ws.extend(self.direct_augs(x, 0));
+            }
+        }
+        ws.into_iter()
+            .filter_map(|w| {
+                let v = self.wmes.get(w).val;
+                self.is_id(v).then(|| (w, self.syms.get(v).lti))
+            })
+            .collect()
     }
 
     // ---------------------------------------------------------------- storing
@@ -576,6 +599,16 @@ impl Kernel {
                 }
             }
         }
+        if math != NIL && self.ebc.s.smem_cue_tests {
+            for w in self.direct_augs(math, 0) {
+                let v = self.wmes.get(w).val;
+                for x in std::iter::once(w).chain(self.direct_augs(v, 0)) {
+                    if !cue.contains(&x) {
+                        cue.push(x);
+                    }
+                }
+            }
+        }
         let els = self.smem_cue_elements(q, neg, math);
         if let Some(e) = &els {
             let pre = self.wma_spread_sources();
@@ -623,7 +656,7 @@ impl Kernel {
 
     /// `install_buffered_triple_list` with
     /// `make_architectural_instantiation_for_memory_system`.
-    fn smem_install_list(&mut self, state: Sym, cue: &[u32], list: &[Triple], meta: bool, strip: bool) {
+    fn smem_install_list(&mut self, state: Sym, cue: &[u32], linked: &[(u32, u64)], list: &[Triple], meta: bool, strip: bool) {
         if list.is_empty() {
             return;
         }
@@ -652,7 +685,9 @@ impl Kernel {
         }
         self.finalize_instantiation(inst, false);
         #[cfg(feature = "chunking")]
-        self.ebc_arch_identities(inst);
+        self.ebc_arch_identities_linked(inst, linked);
+        #[cfg(not(feature = "chunking"))]
+        let _ = linked;
         for p in self.inst_prefs(inst) {
             if self.add_pref_to_tm(p) {
                 let mut h = self.idd(state).prefs_from_goal;

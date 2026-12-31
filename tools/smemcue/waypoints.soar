@@ -1,0 +1,197 @@
+# Walking a map that is held in semantic memory: the 21 waypoints and the mission of SoarGroup/Agents'
+# graph-search-smem (which was written for an older smem and stops at its first recall in 9.6), with a simpler search:
+# from each waypoint, look at the neighbors and go to the one nearest to the goal.
+#
+# A neighbor is known only as a link to its memory. Its substate asks for that memory (`^retrieve <w>`) and returns
+# what it holds. A chunk can take the substate's place only if it tests which memory was asked for
+# (`chunk smem-cue-tests on`), and the neighbors it returns are links again only with `chunk add-ltm-links on`
+# (both are on by default).
+#
+# Expected: "AT id" for each of the 24 places of the mission, then DONE. Compare tools/smemcue/walk.py.
+
+smem --set learning on
+
+smem --add {
+   (<w1>  ^x  0.0  ^y  0.00 ^id 1   ^type waypoint ^next <w2>  <w3>  <w13>)
+   (<w2>  ^x  4.3  ^y  0.34 ^id 2   ^type waypoint ^next <w1>  <w3>  <w5> <w8> <w11> <w13>)
+   (<w3>  ^x  3.46 ^y  3.78 ^id 3   ^type waypoint ^next <w1>  <w4>  <w5> <w8> <w2>)
+   (<w4>  ^x  5.3  ^y  7.38 ^id 4   ^type waypoint ^next <w3>  <w5>)
+   (<w5>  ^x  8.02 ^y  3.72 ^id 5   ^type waypoint ^next <w2>  <w3>  <w4>  <w6>  <w7> <w8>)
+   (<w6>  ^x 10.76 ^y  7.50 ^id 6   ^type waypoint ^next <w5>  <w7>)
+   (<w7>  ^x 11.80 ^y  3.60 ^id 7  ^type waypoint  ^next <w5>  <w6>  <w8>)
+   (<w8>  ^x  9.56 ^y  0.22 ^id 8   ^type waypoint ^next <w2>  <w3>  <w5>  <w7>  <w14> <w9> <w11>)
+   (<w9>  ^x 11.42 ^y -3.10 ^id 9   ^type waypoint ^next <w8>  <w11> <w10>)
+   (<w10> ^x  8.84 ^y -5.38 ^id 10  ^type waypoint ^next <w11> <w9>)
+   (<w11> ^x  6.30 ^y -3.58 ^id 11  ^type waypoint ^next <w12> <w13> <w2>  <w8>  <w9>  <w10>)
+   (<w12> ^x  3.24 ^y -6.50 ^id 12  ^type waypoint ^next <w13> <w11>)
+   (<w13> ^x  2.66 ^y -3.04 ^id 13  ^type waypoint ^next <w1>  <w2>  <w8>  <w11> <w12>)
+   (<w14> ^x 14.44 ^y  0.26 ^id 14  ^type waypoint ^next <w8>  <w15> <w21>)
+   (<w15> ^x 14.72 ^y  6.64 ^id 15  ^type waypoint ^next <w14> <w16>)
+   (<w16> ^x 19.52 ^y  6.58 ^id 16  ^type waypoint ^next <w15> <w17>)
+   (<w17> ^x 24.26 ^y  6.48 ^id 17  ^type waypoint ^next <w16> <w18>)
+   (<w18> ^x 24.48 ^y  0.02 ^id 18  ^type waypoint ^next <w17> <w19>)
+   (<w19> ^x 24.74 ^y -7.18 ^id 19  ^type waypoint ^next <w18> <w20>)
+   (<w20> ^x 19.82 ^y -6.98 ^id 20  ^type waypoint ^next <w19> <w21>)
+   (<w21> ^x 14.84 ^y -7.02 ^id 21  ^type waypoint ^next <w14> <w20>)
+}
+
+sp {walk*init
+    (state <s> ^superstate nil)
+-->
+    (<s> ^name walk ^mission <m1>)
+    (<m1> ^id 10 ^then <m2>)
+    (<m2> ^id 14 ^then <m3>)
+    (<m3> ^id 11 ^then <m4>)
+    (<m4> ^id 5 ^then <m5>)
+    (<m5> ^id 6 ^then <m6>)
+    (<m6> ^id 7 ^then <m7>)
+    (<m7> ^id 8 ^then <m8>)
+    (<m8> ^id 9 ^then <m9>)
+    (<m9> ^id 10 ^then <m10>)
+    (<m10> ^id 11 ^then <m11>)
+    (<m11> ^id 12 ^then <m12>)
+    (<m12> ^id 13 ^then <m13>)
+    (<m13> ^id 8 ^then <m14>)
+    (<m14> ^id 14 ^then <m15>)
+    (<m15> ^id 15 ^then <m16>)
+    (<m16> ^id 16 ^then <m17>)
+    (<m17> ^id 17 ^then <m18>)
+    (<m18> ^id 18 ^then <m19>)
+    (<m19> ^id 19 ^then <m20>)
+    (<m20> ^id 20 ^then <m21>)
+    (<m21> ^id 21 ^then <m22>)
+    (<m22> ^id 14 ^then <m23>)
+    (<m23> ^id 1 ^then nil)}
+
+# --- the start and the goal of each leg, by a query in the top state
+sp {walk*propose*start
+    (state <s> ^name walk ^mission -^at)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name start)}
+
+sp {walk*apply*start*ask
+    (state <s> ^operator.name start ^smem.command <c>)
+-->
+    (<c> ^query <q>)
+    (<q> ^type waypoint ^id 1)}
+
+sp {walk*apply*start*at
+    (state <s> ^operator.name start ^smem <m>)
+    (<m> ^command <c> ^result.retrieved <w>)
+    (<c> ^query <q>)
+    (<w> ^id 1)
+-->
+    (<s> ^at <w>)
+    (<c> ^query <q> -)}
+
+sp {walk*propose*aim
+    (state <s> ^name walk ^at ^mission <m> -^goal)
+    (<m> ^id)
+-->
+    (<s> ^operator <o> + =)
+    (<o> ^name aim)}
+
+sp {walk*apply*aim*ask
+    (state <s> ^operator.name aim ^mission.id <i> ^smem.command <c>)
+-->
+    (<c> ^query <q>)
+    (<q> ^type waypoint ^id <i>)}
+
+sp {walk*apply*aim*goal
+    (state <s> ^operator.name aim ^mission.id <i> ^smem <m>)
+    (<m> ^command <c> ^result.retrieved <w>)
+    (<w> ^id <i> ^x <x> ^y <y>)
+    (<c> ^query <q>)
+-->
+    (<s> ^goal <g>)
+    (<g> ^id <i> ^x <x> ^y <y>)
+    (<c> ^query <q> -)}
+
+# --- look at each neighbor
+sp {walk*propose*look
+    (state <s> ^name walk ^goal ^at.next <w>)
+   -(<w> ^id)
+-->
+    (<s> ^operator <o> + =, >)
+    (<o> ^name look ^waypoint <w>)}
+
+sp {look*elaborate
+    (state <s> ^superstate.operator <o>)
+    (<o> ^name look ^waypoint <w>)
+-->
+    (<s> ^name look ^waypoint <w>)}
+
+sp {look*ask
+    (state <s> ^name look ^waypoint <w> ^smem.command <c>)
+-->
+    (<c> ^retrieve <w>)
+    (write (crlf) |RECALL|)}
+
+sp {look*result
+    (state <s> ^name look ^waypoint <w> ^smem.result.retrieved <r>)
+    (<r> ^{ << id x y next >> <a> } <v>)
+-->
+    (<w> ^<a> <v>)}
+
+# --- go to the neighbor nearest to the goal, not back where this leg has been
+sp {walk*propose*go
+    (state <s> ^name walk ^goal ^at.next <w>)
+    (<w> ^id <i>)
+   -(<s> ^been <i>)
+-->
+    (<s> ^operator <o> +)
+    (<o> ^name go ^waypoint <w>)}
+
+sp {walk*elaborate*distance
+    (state <s> ^goal <g> ^operator <o> +)
+    (<g> ^x <gx> ^y <gy>)
+    (<o> ^name go ^waypoint <w>)
+    (<w> ^x <x> ^y <y>)
+-->
+    (<o> ^distance (compute-range <x> <y> <gx> <gy>))}
+
+sp {walk*prefer*nearer
+    (state <s> ^operator <o> + ^operator <p> +)
+    (<o> ^name go ^distance <d>)
+    (<p> ^name go ^distance > <d>)
+-->
+    (<s> ^operator <o> > <p>)}
+
+sp {walk*apply*go
+    (state <s> ^operator <o> ^at <a>)
+    (<o> ^name go ^waypoint <w>)
+    (<a> ^id <i>)
+-->
+    (<s> ^at <a> - ^at <w> ^been <i>)}
+
+# (nowhere new to go)
+sp {walk*propose*turn-back
+    (state <s> ^superstate nil ^goal ^been)
+-->
+    (<s> ^operator <o> + <)
+    (<o> ^name turn-back)}
+
+sp {walk*apply*forget-been
+    (state <s> ^operator.name << turn-back arrive >> ^been <i>)
+-->
+    (<s> ^been <i> -)}
+
+sp {walk*propose*arrive
+    (state <s> ^goal.id <i> ^at.id <i>)
+-->
+    (<s> ^operator <o> + !)
+    (<o> ^name arrive)}
+
+sp {walk*apply*arrive
+    (state <s> ^operator.name arrive ^goal <g> ^mission <m>)
+    (<m> ^id <i> ^then <n>)
+-->
+    (write (crlf) |AT | <i>)
+    (<s> ^goal <g> - ^mission <m> - ^mission <n>)}
+
+sp {walk*done
+    (state <s> ^superstate nil ^mission nil)
+-->
+    (write (crlf) |DONE| (crlf))
+    (halt)}

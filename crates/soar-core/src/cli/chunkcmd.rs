@@ -53,12 +53,15 @@ fn sg_type(s: &str) -> Option<u8> {
 const PARAMS: &[&str] = &[
     "learn", "naming-style", "always", "never", "only", "except", "stats", "help", "?", "singleton", "zxElementType", "max-chunks",
     "max-dupes", "bottom-only", "interrupt", "warning-interrupt", "explain-interrupt", "automatically-create-singletons", "add-osk",
-    "add-ltm-links", "allow-local-negations", "allow-opaque", "merge-justifications", UNCERTAIN,
+    "add-ltm-links", "allow-local-negations", "allow-opaque", "merge-justifications", CUE_TESTS, UNCERTAIN,
 ];
 
 /// Soar-Rust pilot setting (not in Soar 9.6.6, where it is documented but not accepted): no
 /// abbreviation finds it, so that other commands answer as before.
 const UNCERTAIN: &str = "allow-uncertain-operators";
+
+/// Soar-Rust setting (not in Soar 9.6.6); no abbreviation finds it either.
+const CUE_TESTS: &str = "smem-cue-tests";
 
 impl Agent {
     fn chunk_set_mode(&mut self, m: u8) {
@@ -84,6 +87,7 @@ impl Agent {
             "allow-local-negations" => onoff(s.allow_local_negations).into(),
             "allow-opaque" => onoff(s.allow_opaque).into(),
             "merge-justifications" => onoff(s.merge_justifications).into(),
+            CUE_TESTS => onoff(s.smem_cue_tests).into(),
             UNCERTAIN => match self.k.conf.filter {
                 ChunkFilter::On => "on",
                 ChunkFilter::Off => "off",
@@ -185,6 +189,7 @@ impl Agent {
         if cfg!(feature = "chunking") {
             // Soar-Rust setting (not in Soar 9.6.6)
             o.push_str(&format!("{}\n", col("merge-justifications       ", &[cap_onoff(s.merge_justifications), "Drop repeated conditions from justifications"])));
+            o.push_str(&format!("{}\n", col("smem-cue-tests             ", &[cap_onoff(s.smem_cue_tests), "Test which memory an smem cue names, and its math"])));
         }
         o.push_str(&format!("{}\n", col("---------- Correctness Guarantee Filters ----------", &["Allow rules to form that..."])));
         o.push_str(&format!("{}\n", col("allow-local-negations          ", &[cap_onoff(s.allow_local_negations), "...used local negative reasoning"])));
@@ -243,7 +248,7 @@ impl Agent {
         let mut a1 = args[0].as_str();
         let mut amb = String::new();
         if !PARAMS.contains(&a1) {
-            let mut m: Vec<&str> = PARAMS.iter().copied().filter(|p| p.starts_with(a1) && *p != UNCERTAIN).collect();
+            let mut m: Vec<&str> = PARAMS.iter().copied().filter(|p| p.starts_with(a1) && *p != UNCERTAIN && *p != CUE_TESTS).collect();
             if m.len() == 1 {
                 a1 = m[0];
             } else if m.len() > 1 {
@@ -355,6 +360,7 @@ impl Agent {
                                 "allow-local-negations" => s.allow_local_negations = b,
                                 "allow-opaque" => s.allow_opaque = b,
                                 "merge-justifications" => s.merge_justifications = b,
+                                CUE_TESTS => s.smem_cue_tests = b,
                                 _ => {}
                             }
                         }

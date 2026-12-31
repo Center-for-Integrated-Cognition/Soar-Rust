@@ -352,6 +352,10 @@ pub struct EbcSettings {
     /// Soar-Rust setting (not in Soar): drop a justification's repeated positive tests of one
     /// WME (learning on keeps them, as Soar does; merge_conditions runs only for chunks).
     pub merge_justifications: bool,
+    /// Soar-Rust setting (not in Soar): a retrieval's stand-in instantiation also tests which
+    /// memory a cue named (`@ 12`, or `@-` for an identifier with none) and a math query's
+    /// contents, so that chunks do too.
+    pub smem_cue_tests: bool,
 }
 
 impl Default for EbcSettings {
@@ -364,13 +368,16 @@ impl Default for EbcSettings {
             interrupt_warning: false,
             interrupt_watched: false,
             auto_singletons: true,
-            add_ltm_links: false,
+            // on by default in Soar-Rust (John 2026-12-30; off in Soar); KLTMLINKS=0 turns it off for comparisons with Soar
+            add_ltm_links: cfg!(feature = "chunking") && std::env::var("KLTMLINKS").map_or(true, |v| v != "0"),
             allow_local_negations: true,
             allow_opaque: true,
             numbered: false,
             max_chunks: 50,
             // on by default in Soar-Rust (John 2026-12-11); KJMERGE=0 turns it off for comparisons with Soar
             merge_justifications: cfg!(feature = "chunking") && std::env::var("KJMERGE").map_or(true, |v| v != "0"),
+            // on by default in Soar-Rust; KSMEMCUE=0 turns it off for comparisons with Soar
+            smem_cue_tests: cfg!(feature = "chunking") && std::env::var("KSMEMCUE").map_or(true, |v| v != "0"),
         }
     }
 }
@@ -1003,6 +1010,12 @@ impl Kernel {
     /// The identities of an architectural instantiation (`add_cond_to_arch_inst`,
     /// `add_pref_to_arch_inst`, then `finalize_instantiation`'s identity part) with learning on.
     pub fn ebc_arch_identities(&mut self, inst: u32) {
+        self.ebc_arch_identities_linked(inst, &[]);
+    }
+
+    /// The same, where the values of the conditions on the elements `linked` also get a test of
+    /// their link to semantic memory: `@ 12`, or `@-` with none.
+    pub fn ebc_arch_identities_linked(&mut self, inst: u32, linked: &[(u32, u64)]) {
         if !self.ebc_ids_on() || self.insts.get(inst).match_goal_level <= TOP_GOAL_LEVEL {
             return;
         }
@@ -1016,6 +1029,14 @@ impl Kernel {
             e.f[0].push(ETest::new(TT::Eq, Rf::S(c.id), ii));
             e.f[1].push(ETest::new(TT::Eq, Rf::S(c.attr), ai));
             e.f[2].push(ETest::new(TT::Eq, Rf::S(c.val), vi));
+            if let Some(&(_, l)) = linked.iter().find(|x| x.0 == c.w) {
+                e.f[2].push(if l == 0 {
+                    ETest::new(TT::Lti(false), Rf::None, LIT)
+                } else {
+                    let n = self.syms.intern(&SSym::int(l as i128));
+                    ETest::new(TT::LtiRel(true), Rf::S(n), LIT)
+                });
+            }
             ec.push(e);
         }
         self.insts.get_mut(inst).ec = EConds::new(ec);
@@ -3075,7 +3096,7 @@ impl Kernel {
         let ord = self.tmpl_ord.take()?;
         let o = crate::agent::matchglue::place_goals(crate::cli::prodprint::OrdView { ord: &ord }.soar_net_order_kept(&mut self.ord_shapes, &p));
         self.tmpl_ord = Some(ord);
-        Some((p, o))
+        Some((p, if chunk && self.ebc.s.smem_cue_tests { memory_tests_early(o) } else { o }))
     }
 
     /// The rule as conditions and actions in the built order (`make_production`'s input).
@@ -3455,6 +3476,42 @@ fn cond_same(a: &ECond, b: &ECond) -> bool {
         }
     }
     a.ncc.iter().zip(b.ncc.iter()).all(|(x, y)| cond_same(x, y))
+}
+
+/// A learned rule's conditions, with each that only tests which memory a value names moved up to where
+/// its identifier is bound. Soar's order counts such a test for nothing, so a chunk over several
+/// memories, as `(<d> ^digit <x> ^digit <y> ...) (<x> ^next { <a> @ 5 }) (<y> ^next { <b> @ 7 }) ...`,
+/// makes every combination of the digits before it looks at one of them.
+fn memory_tests_early(o: Vec<(Option<usize>, Cond)>) -> Vec<(Option<usize>, Cond)> {
+    fn var(t: &Test) -> Option<&crate::sym::IStr> {
+        t.iter().find_map(|x| if let STest::Var(v) = x { Some(v) } else { None })
+    }
+    // (its identifier's variable)
+    fn early(c: &Cond) -> Option<&crate::sym::IStr> {
+        let Cond::Pos(p) = c else { return None };
+        let link = |x: &STest| matches!(x, STest::LtiRel(true, Term::Sym(_)) | STest::Lti(false));
+        let ok = !p.goal
+            && matches!(p.id[..], [STest::Var(_)])
+            && matches!(p.attr[..], [STest::Const(_)])
+            && p.val.iter().any(link)
+            && p.val.iter().all(|x| link(x) || matches!(x, STest::Var(_) | STest::Rel(_, Term::Sym(_)) | STest::Disj(_)));
+        if ok { var(&p.id) } else { None }
+    }
+    if !o.iter().any(|(_, c)| early(c).is_some()) {
+        return o;
+    }
+    let mut rest: std::collections::VecDeque<_> = o.into();
+    let mut out = Vec::with_capacity(rest.len());
+    let mut bound: FxSet<crate::sym::IStr> = Default::default();
+    while !rest.is_empty() {
+        let k = rest.iter().position(|(_, c)| early(c).is_some_and(|v| bound.contains(v))).unwrap_or(0);
+        let c = rest.remove(k).unwrap();
+        if let Cond::Pos(p) = &c.1 {
+            bound.extend([&p.id, &p.attr, &p.val].into_iter().filter_map(var).cloned());
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `remove_contradictory_tests_from_chunk`: in a positive condition's field, a `<>`, `<` or `>`
