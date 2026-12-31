@@ -1,7 +1,8 @@
 # Libraries for learning with uncertainty
 
 Rules that work for any task (Soar-Rust only; pilots). They answer impasses, so an agent makes no decisions
-for them otherwise. The design, results and limits are in [docs/confidence.md](../docs/confidence.md).
+for them otherwise. For when to use each, flags and weaknesses, read the guide: `docs/learning-library.md` in a release,
+`docs/manual/learning-library.md` in the repository. The design and the results are in `docs/confidence.md`, and the examples in `tools/`; both are in the repository only.
 
 | File | Answers | What it does | What the task needs |
 |---|---|---|---|
