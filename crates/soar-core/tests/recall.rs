@@ -189,7 +189,9 @@ fn one_general_element_for_all_places() {
 #[test]
 fn elements_name_the_next_place_and_a_value() {
     // (places never change, and each has a next one and a color; `go` to a place ends at the next one; a robot with no paint takes the color)
-    let moves = |r: &&String| r.contains("^next") && r.contains("- ^second <");
+    // (with one confirmation a rule for the first place is learned as well. The robot has no paint only at `one`, so that may be a condition
+    // of what paints it: no episode tells that the place does not matter)
+    let moves = |r: &&String| r.contains("^next") && r.contains("- ^second <") && !r.contains("object-handle one");
     let paints = |r: &&String| r.contains("^color <") && r.contains("^paint <");
     let rules = places(&[
         "excise models*elaborate*confirmations",
@@ -212,10 +214,10 @@ fn elements_name_the_next_place_and_a_value() {
          --> (<b> ^paint none - <c>)}",
         "sp {p*again*paint (state <s> ^superstate nil ^operator.name again ^world.objects.object <b>) (<b> ^paint { <> none <c> }) --> (<b> ^paint <c> - none)}",
     ], |rules| rules.iter().any(|r| moves(&r)) && rules.iter().any(|r| paints(&r)));
-    for r in [rules.iter().find(moves), rules.iter().find(paints)] {
+    for (r, start) in [(rules.iter().find(moves), "-"), (rules.iter().find(paints), "one")] {
         let r = r.unwrap_or_else(|| panic!("{rules:#?}"));
         for p in ["one", "two", "three", "four", "red", "blue", "green", "gray"] {
-            assert!(!r.contains(&format!("object-handle {p}")) && !r.contains(&format!("^color {p}")) && !r.contains(&format!("^{p} <")), "{r}");
+            assert!((p == start || !r.contains(&format!("object-handle {p}"))) && !r.contains(&format!("^color {p}")) && !r.contains(&format!("^{p} <")), "{r}");
         }
     }
 }
@@ -265,15 +267,19 @@ fn equal_predictions_make_one_relation() {
     for c in [
         "trace 0".to_string(),
         format!("source {lib}"),
-        "sp {q*init (state <s> ^superstate nil) --> (<s> ^imagined yes ^name q ^problem-space.copy-relation clear ^world <w> ^operator <o> +) \
-         (<o> ^name move) (<w> ^objects <os> ^on <r>) (<os> ^object <a> <b> <c>) (<a> ^object-handle a) (<b> ^object-handle b) \
+        "sp {q*init (state <s> ^superstate nil) --> (<s> ^imagined yes ^name q ^problem-space <ps> ^world <w> ^operator <o> +) \
+         (<o> ^name move) (<ps> ^copy-relation clear between) (<w> ^objects <os> ^on <r> ^between <q>) (<q> ^argument1 <c> ^argument2 <b> ^argument3 <a>) (<os> ^object <a> <b> <c>) (<a> ^object-handle a) (<b> ^object-handle b) \
          (<c> ^object-handle c) (<r> ^argument1 <a> ^argument2 <b>)}".to_string(),
         "sp {q*predict (state <s> ^superstate <t>) (<t> ^superstate nil) --> (<s> ^imagined-state <t> ^operator <o> +) (<o> ^predict <p>) \
-         (<p> ^effect <e1> <e2> <e3> <e4>) \
+         (<p> ^effect <e1> <e2> <e3> <e4> <e5> <e6> <e7> <e8>) \
          (<e1> ^change add ^kind relation ^name clear ^argument1 b ^argument2 none ^argument3 none) \
          (<e2> ^change add ^kind relation ^name clear ^argument1 b ^argument2 none ^argument3 none) \
          (<e3> ^change add ^kind relation ^name on ^argument1 c ^argument2 b ^argument3 none) \
-         (<e4> ^change add ^kind relation ^name on ^argument1 c ^argument2 b ^argument3 none)}".to_string(),
+         (<e4> ^change add ^kind relation ^name on ^argument1 c ^argument2 b ^argument3 none) \
+         (<e5> ^change add ^kind relation ^name between ^argument1 a ^argument2 b ^argument3 c) \
+         (<e6> ^change add ^kind relation ^name between ^argument1 a ^argument2 b ^argument3 c) \
+         (<e7> ^change remove ^kind relation ^name between ^argument1 c ^argument2 b ^argument3 a) \
+         (<e8> ^change add ^kind relation ^name between ^argument1 a ^argument2 c ^argument3 b)}".to_string(),
     ] {
         a.execute(&c).unwrap();
     }
@@ -282,5 +288,5 @@ fn equal_predictions_make_one_relation() {
         let (x, y) = a.execute("print -i w1").unwrap();
         format!("{x}{y}").matches(&format!("W1 ^{n} ")).count()
     };
-    assert_eq!((count("clear"), count("on")), (1, 2));
+    assert_eq!((count("clear"), count("on"), count("between")), (1, 2, 2));
 }
