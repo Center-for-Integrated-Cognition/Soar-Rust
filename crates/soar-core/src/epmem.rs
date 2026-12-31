@@ -87,7 +87,39 @@ impl EEdge {
             self.lti = l;
             return true;
         }
+        if self.lti != l {
+            self.relink(t, l);
+        }
         false
+    }
+    /// Still present at episode `t`, but its value now stands for another long-term memory (or
+    /// none): the earlier episodes keep the old one. The two intervals adjoin, which `spans`
+    /// undoes, so queries see no change.
+    fn relink(&mut self, t: u64, l: u64) {
+        if let Some(s) = self.now {
+            if s < t {
+                self.closed.insert(0, (s, t - 1));
+                self.closed_lti.insert(0, self.lti);
+                self.now = Some(t);
+            }
+        }
+        self.lti = l;
+    }
+    /// The closed intervals and the start of the open one, those joined that only a change of
+    /// memory parts.
+    fn spans(&self) -> (Vec<(u64, u64)>, Option<u64>) {
+        let mut out: Vec<(u64, u64)> = Vec::with_capacity(self.closed.len());
+        let mut now = self.now;
+        for &(a, b) in &self.closed {
+            if out.is_empty() && now == Some(b + 1) {
+                now = Some(a);
+            } else if let Some(x) = out.last_mut().filter(|x| x.0 == b + 1) {
+                x.0 = a;
+            } else {
+                out.push((a, b));
+            }
+        }
+        (out, now)
     }
     fn close_lti(&mut self, t: u64, l: u64) -> bool {
         self.maxed = true;
@@ -743,13 +775,14 @@ fn iv_times(db: &EpDB, is_id: bool, k: usize, cur: i64) -> (Vec<i64>, Vec<i64>) 
     let e = if is_id { &db.wis[k - 1] } else { &db.wcs[k - 1] };
     let mut st: Vec<i64> = vec![];
     let mut en: Vec<i64> = vec![];
-    for &(s, f) in &e.closed {
+    let (closed, now) = e.spans();
+    for &(s, f) in &closed {
         if (s as i64) <= cur {
             st.push(s as i64 - 1);
             en.push(f as i64);
         }
     }
-    if let Some(s) = e.now {
+    if let Some(s) = now {
         if (s as i64) <= cur {
             st.push(s as i64 - 1);
             en.push(cur);

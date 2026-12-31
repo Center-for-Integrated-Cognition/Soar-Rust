@@ -37,9 +37,13 @@ On purpose, where 9.6.6 has a slip:
   `(state <s> ^top-state <s>)`: 9.6.6 puts a negated condition that needs only `<s>` before the state
   condition, where it is tested against every state, and the rule can miss matches; here the state
   comes first (John, 2026-12-30)
+- episodes, when an object linked to a long-term memory gives way to another object under the same
+  attribute between two episodes: 9.6.6 goes on recording the first one's link (`@1` where working
+  memory has `@2`); here each episode has the link of its own object (John, 2026-12-31). An object
+  that stays and is linked, or linked anew, keeps its first link in the episodes, as in 9.6.6
 - `save chunks` to a file that can't be written is an error; 9.6.6 says it was written
 
 Files: episodic and semantic memory files (so also `epmem --backup` and `smem --backup`) are in
 Soar-Rust's own format, not SQLite. Percept files are 9.6.6's, and each program replays the other's.
 
-On purpose: product name and version lines, and the extra settings (`chunk merge-justifications` etc.). Chunks over semantic memory test which memory a cue named and a math query's values (`chunk smem-cue-tests`, on by default; README.md; `KSMEMCUE=0` for Soar's). `chunk add-ltm-links` is on by default (`KLTMLINKS=0` for Soar's default, off). Eligibility traces are on by default and corrected (README.md; `KETRACE=0` for Soar's).
+On purpose: product name and version lines, and the extra settings (`chunk merge-justifications` etc.). Chunks over semantic memory test which memory a cue named and a math query's values (`chunk smem-cue-tests`, on by default; README.md; `KSMEMCUE=0` for Soar's). `chunk add-ltm-links` is on by default (`KLTMLINKS=0` for Soar's default, off). `chunk allow-opaque confident` (off by default; README.md) learns only over recalls that are certain. Eligibility traces are on by default and corrected (README.md; `KETRACE=0` for Soar's).
