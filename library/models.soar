@@ -3,7 +3,8 @@
 # What an operator does is kept in semantic memory, in a few elements per operator:
 #
 #   (<m> ^element-type operator-model ^operator-test <word> ... ^newest N ^element <e> ...)
-#   (<e> ^element-type model-element ^operator-test <word> ... ^condition <word> ... ^effect <g> ... ^called <name> ... ^confirmed N ^violated N)
+#   (<e> ^element-type model-element ^operator-test <word> ... ^condition <word> ... ^effect <g> ... ^called <name> ... ^confirmed N ^violated N
+#        ^since N ^needs N ^key <word>)
 #   (<g> ^word <word> ^fact <word> ^change add|remove ^kind .. ^name .. ^argument1 .. ^argument2 .. ^argument3 ..)
 #
 # Conditions and effects are facts (world.soar) that name an object by its part in the operator, where it has one:
@@ -20,7 +21,8 @@
 #     all of the situation as its conditions. (Nor are two joined if what is left is also so in an element with other effects.)
 #   - The most specific element whose conditions hold predicts. If none holds, one whose effects are possible here does.
 #   - If there is none, lookahead gives up, as in recall.soar.
-#   - An element with 3 confirmations and no violation is compiled to rules, which then answer without the impasse.
+#   - An element with 3 confirmations in a row is compiled to rules, which then answer without the impasse. If it turns out wrong
+#     later, those rules no longer apply, and it needs twice as many confirmations as before to be compiled again.
 
 smem --set learning on
 
@@ -625,9 +627,9 @@ sp {models*apply*join*number
 sp {models*apply*join*confirmed
     (state <s> ^operator <o> -^learned)
     (<o> ^name model-learn ^element <e>)
-    (<e> ^confirmed <n>)
+    (<e> ^confirmed <n> ^since <m>)
 -->
-    (<e> ^confirmed <n> - ^confirmed (+ <n> 1))
+    (<e> ^confirmed <n> - ^confirmed (+ <n> 1) ^since <m> - ^since (+ <m> 1))
     (<s> ^learned <e> ^to-store <e>)}
 
 sp {models*apply*violated
@@ -642,8 +644,14 @@ sp {models*apply*new
     (<o> ^name model-learn ^new yes)
 -->
     (<m> ^element <e>)
-    (<e> ^element-type model-element ^confirmed 0 ^violated 0)
+    (<e> ^element-type model-element ^confirmed 0 ^violated 0 ^since 0)
     (<s> ^learned <e> ^to-store <e>)}
+
+sp {models*apply*new*needs
+    (state <s> ^operator <o> ^learned <e> ^confirmations <k>)
+    (<o> ^name model-learn ^new yes)
+-->
+    (<e> ^needs <k>)}
 
 sp {models*apply*new*operator
     (state <s> ^operator <o> ^learned <e> ^model-cue.operator-test <w>)
@@ -683,6 +691,13 @@ sp {models*apply*new*effect*number*part
 -->
     (<g> ^<a> <y>)}
 
+# (a name for the element that the rules compiled from it can test)
+sp {models*apply*new*key
+    (state <s> ^operator <o> ^learned <e> ^episode <n> ^imagined-operator.name <x>)
+    (<o> ^name model-learn ^new yes)
+-->
+    (<e> ^key (concat |model-| <x> |-| <n>))}
+
 # (which of these names are parts in the operator)
 sp {models*apply*new*effect*called
     (state <s> ^operator <o> ^learned <e> ^seen <x> ^was.called.as <a>)
@@ -690,6 +705,19 @@ sp {models*apply*new*effect*called
     (<x> ^effect.<< part1 part2 part3 >> <a>)
 -->
     (<e> ^called <a>)}
+
+# (one that was wrong needs twice as many confirmations as before, all of them new, and goes by another name)
+sp {models*apply*violated*again
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned ^episode <n>)
+    (<e> ^needs <k> ^key <y>)
+-->
+    (<e> ^needs <k> - ^needs (* <k> 2) ^key <y> - ^key (concat <y> |-| <n>))}
+
+sp {models*apply*violated*since
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned)
+    (<e> ^since { <m> <> 0 })
+-->
+    (<e> ^since <m> - ^since 0)}
 
 # (one more, as the parts of a new effect need that one)
 sp {models*apply*settled
@@ -768,6 +796,58 @@ sp {models*apply*store*unquery
     (<c> ^{ << query depth >> <a> } <v>)
 -->
     (<c> ^<a> <v> -)}
+
+# --- 4b. rules compiled from an element that was wrong later
+# Rules can't be taken back, so they test that their element is still good (^outdated on the state of the uncertain impasse has
+# the keys of those that are not; semantic memory keeps them), and that the newest episodes were looked at in this impasse
+# (^models-read). So the first move imagined with an operator goes through the model once, and a rule that was wrong in the world
+# is found out. All of it happens in the impasse.
+sp {models*elaborate*outdated*ask
+    (state <p> ^impasse uncertain ^smem.command <c>)
+-->
+    (<c> ^query <q>)
+    (<q> ^element-type outdated-models)}
+
+sp {models*elaborate*outdated
+    (state <p> ^impasse uncertain ^smem.result.retrieved <l>)
+    (<l> ^element-type outdated-models ^key <k>)
+-->
+    (<p> ^outdated <k>)}
+
+sp {models*apply*store*read
+    (state <s> ^operator.name model-store ^imagined-operator.name <x> ^imagined-state.superstate <p>)
+-->
+    (<p> ^models-read <x>)}
+
+sp {models*apply*violated*outdated
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned ^imagined-state.superstate <p>)
+    (<e> ^key <k>)
+-->
+    (<p> ^outdated <k>)}
+
+sp {models*apply*violated*outdated*list
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned ^imagined-state.superstate.smem.result.retrieved <l>)
+    (<l> ^element-type outdated-models)
+    (<e> ^key <k>)
+-->
+    (<l> ^key <k>)
+    (<s> ^to-store <l>)}
+
+sp {models*apply*violated*outdated*list*first
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned ^imagined-state.superstate <p>)
+    (<p> -^smem.result.retrieved -^outdated-list)
+    (<e> ^key <k>)
+-->
+    (<p> ^outdated-list <l>)
+    (<l> ^element-type outdated-models ^key <k>)
+    (<s> ^to-store <l>)}
+
+sp {models*apply*violated*outdated*list*more
+    (state <s> ^operator.name model-learn ^unlike <e> -^missing <e> -^learned ^imagined-state.superstate.outdated-list <l>)
+    (<e> ^key <k>)
+-->
+    (<l> ^key <k>)
+    (<s> ^to-store <l>)}
 
 # --- 5. predict
 # (an effect on a part that no object plays here, or that removes what is not so, is not possible)
@@ -1034,7 +1114,7 @@ sp {models*elaborate*predict*effect*number
     (<f> ^change <t> ^kind property ^name <n> ^argument1 <h> ^by <y>)}
 
 # --- 6. compile
-# An element with 3 confirmations and no violation becomes rules that make its changes with no impasse. Use `chunk only`: the
+# An element with 3 confirmations since it was new or wrong (6, 12, .. after it was wrong) becomes rules that make its changes with no impasse. Use `chunk only`: the
 # library marks just these substates (force-learn). What is compiled must not depend on the model that the impasse above
 # keeps, so the model is fetched again here, and then the element by its conditions: the result of a query depends on its cue, so
 # the rules test the operator and those conditions.
@@ -1045,8 +1125,8 @@ sp {models*elaborate*confirmations
     (<s> ^confirmations 3)}
 
 sp {models*elaborate*proven
-    (state <s> ^name recall ^confirmations <k> ^model-current yes ^model.element <e> -^fails <e>)
-    (<e> ^confirmed >= <k> ^violated 0)
+    (state <s> ^name recall ^model-current yes ^model.element <e> -^fails <e>)
+    (<e> ^needs <k> ^since >= <k>)
 -->
     (<s> ^proven <e>)}
 
@@ -1095,17 +1175,17 @@ sp {models*elaborate*fetched
 # (its cue is put together first, as semantic memory answers at once)
 sp {models*propose*find
     (state <s> ^name recall ^own ^model-current yes ^now ^proven <e> -^impossible <e>)
-    (<e> ^confirmed <n>)
+    (<e> ^confirmed <n> ^key <k>)
 -->
     (<s> ^operator <o> + =)
-    (<o> ^name model-find ^element <e> ^confirmed <n>)}
+    (<o> ^name model-find ^element <e> ^confirmed <n> ^key <k>)}
 
 sp {models*apply*find
     (state <s> ^operator <o>)
-    (<o> ^name model-find ^confirmed <n>)
+    (<o> ^name model-find ^key <k>)
 -->
     (<s> ^element-cue <q>)
-    (<q> ^element-type model-element ^violated 0 ^confirmed <n>)}
+    (<q> ^element-type model-element ^key <k>)}
 
 sp {models*apply*find*operator
     (state <s> ^operator.name model-find ^element-cue <q> ^model-cue.operator-test <w>)
@@ -1135,6 +1215,10 @@ sp {models*elaborate*found*more
 sp {models*propose*compile
     (state <s> ^name recall ^element-cue <q> ^smem.result <r> ^imagined-operator <io> ^imagined-state <t> -^element-tests-more)
     (<r> ^success <q> ^retrieved <e>)
+    (<e> ^key <k>)
+    (<io> ^name <x>)
+    (<t> ^superstate <up>)
+    (<up> ^models-read <x> -^outdated <k>)
    -(<t> ^predicted <io>)
 -->
     (<s> ^operator <o> +)
