@@ -95,6 +95,13 @@ impl Rcs {
             Rcs::Packed(p) => p.n as usize,
         }
     }
+    /// The memory the conditions take (unpacked: their patterns, not what those point to).
+    pub fn bytes(&self) -> usize {
+        match self {
+            Rcs::Packed(p) => p.b.len(),
+            Rcs::Open(v) => std::mem::size_of_val(&v[..]),
+        }
+    }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

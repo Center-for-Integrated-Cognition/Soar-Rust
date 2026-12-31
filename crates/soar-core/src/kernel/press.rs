@@ -71,6 +71,10 @@ impl Pressed {
         Pressed { base: None, b: r.into() }
     }
 
+    /// How long the record is (without the sample it may refer to).
+    pub fn len(&self) -> usize {
+        self.b.len()
+    }
     pub fn get(&self) -> Cow<'_, [u8]> {
         let Some(base) = &self.base else { return Cow::Borrowed(&self.b) };
         let mut out: Vec<u8> = Vec::with_capacity(self.b.len() * 4 + 64);

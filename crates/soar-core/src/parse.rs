@@ -132,7 +132,12 @@ pub fn tokenize_of<T: Ch>(cs: &[T]) -> Vec<Tok> {
             TokRef::Sym(x) => Tok::Sym(is(x)),
             TokRef::SymOwned(x) => Tok::Sym(IStr::intern(&x)),
             TokRef::Quoted(x) => Tok::Quoted(x),
-            TokRef::Str(x) => Tok::Str(T::text(x)),
+            TokRef::Str(x) => {
+                let t = T::text(x);
+                // (a backslash gives the next character as it is)
+                let mut cs = t.chars();
+                Tok::Str(std::iter::from_fn(|| cs.next().and_then(|c| if c == '\\' { cs.next() } else { Some(c) })).collect())
+            }
         })
     });
     acc
@@ -195,7 +200,7 @@ pub fn tokenize_with<'b, T: Ch>(cs: &'b [T], emit: &mut impl FnMut(TokRef<'b, T>
             acc(TokRef::Quoted(body));
             i = r;
         } else if c == '"' {
-            let k = take_while_t(cs, rest, |x| x != '"');
+            let k = to_quote(cs, rest);
             acc(TokRef::Str(&cs[rest..rest + k]));
             i = (rest + k + 1).min(n);
         } else if c == '-' && rest + 1 < n && at(rest) == '-' && at(rest + 1) == '>' {
@@ -1378,6 +1383,15 @@ fn take_while_t<T: Ch>(cs: &[T], i: usize, f: impl Fn(char) -> bool) -> usize {
     j - i
 }
 
+/// How far it is to the `"` that ends a documentation string (`\"` does not).
+fn to_quote<T: Ch>(cs: &[T], i: usize) -> usize {
+    let mut j = i;
+    while j < cs.len() && cs[j].ch() != '"' {
+        j += if cs[j].ch() == '\\' { 2 } else { 1 };
+    }
+    j.min(cs.len()) - i
+}
+
 /// `braceScan`: up to the brace closing a block whose `{` has been read. Returns the body (with
 /// comments removed, `|…|` and `"…"` verbatim) and the index after the closing brace.
 pub fn brace_scan<T: Ch>(xs: &[T], start: usize) -> (Vec<T>, usize) {
@@ -1423,7 +1437,7 @@ pub fn brace_scan<T: Ch>(xs: &[T], start: usize) -> (Vec<T>, usize) {
                 }
             }
             '"' => {
-                let k = take_while_t(xs, i + 1, |x| x != '"');
+                let k = to_quote(xs, i + 1);
                 if i + 1 + k >= n {
                     out.extend_from_slice(&xs[seg..n]);
                     out.push(T::ascii(b'"'));
@@ -2259,9 +2273,11 @@ mod brace_scan_tests {
                 }
                 '"' => {
                     let mut k = 0;
+                    // (`\"` does not end it, as in Soar)
                     while i + 1 + k < n && xs[i + 1 + k] != '"' {
-                        k += 1;
+                        k += if xs[i + 1 + k] == '\\' { 2 } else { 1 };
                     }
+                    k = k.min(n - i - 1);
                     out.push('"');
                     out.extend_from_slice(&xs[i + 1..i + 1 + k]);
                     out.push('"');

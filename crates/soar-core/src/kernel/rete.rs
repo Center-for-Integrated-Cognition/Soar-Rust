@@ -1365,7 +1365,7 @@ impl Kernel {
     }
 
     /// A node's children, head first.
-    fn kids(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn kids(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
         let mut c = self.nodes[node as usize].first_child;
         std::iter::from_fn(move || {
             let x = c;
@@ -1403,7 +1403,8 @@ impl Kernel {
         }
     }
 
-    fn new_pos(&mut self, mem: u32, am: u32, ts: Vec<KTest>, hf: u8) -> u32 {
+    /// `make_new_positive_node` (`unl`: its `prefer_left_unlinking`).
+    fn new_pos(&mut self, mem: u32, am: u32, ts: Vec<KTest>, hf: u8, unl: bool) -> u32 {
         let mut n = Node::new(Kind::Pos, mem);
         n.am = am;
         n.hf = hf;
@@ -1417,6 +1418,10 @@ impl Kernel {
             self.unlink_right(i);
         }
         if self.ams[am as usize].right_mems.is_empty() && !self.nodes[i as usize].r_unl {
+            self.unlink_left(i);
+        }
+        if unl && self.nodes[mem as usize].tokens.is_empty() && self.ams[am as usize].right_mems.is_empty() {
+            self.relink_right(i);
             self.unlink_left(i);
         }
         i
@@ -1438,12 +1443,12 @@ impl Kernel {
         self.nodes[dst as usize].tokens = h;
     }
 
-    fn new_mp(&mut self, parent: u32, hash: Option<(u32, u8)>, am: u32, ts: Vec<KTest>, hf: u8) -> u32 {
+    fn new_mp(&mut self, parent: u32, hash: Option<(u32, u8)>, am: u32, ts: Vec<KTest>, hf: u8, unl: bool) -> u32 {
         let mut m = Node::new(Kind::Mem, parent);
         m.hash = hash;
         let mem = self.add_node(m);
         self.update_from_above(mem);
-        self.new_pos(mem, am, ts, hf);
+        self.new_pos(mem, am, ts, hf, unl);
         self.merge_mp(mem)
     }
 
@@ -1497,7 +1502,7 @@ impl Kernel {
         mem
     }
 
-    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8) -> u32 {
+    fn pos_cond(&mut self, parent: u32, am: u32, ts: Vec<KTest>, hash: Option<(u32, u8)>, hf: u8, unl: bool) -> u32 {
         let fits = |y: &Node, k: Kind| y.kind == k && y.hash == hash;
         let mem_n = self.kids(parent).find(|c| fits(&self.nodes[*c as usize], Kind::Mem));
         match mem_n {
@@ -1508,7 +1513,7 @@ impl Kernel {
                         return c;
                     }
                 }
-                self.new_pos(m, am, ts, hf)
+                self.new_pos(m, am, ts, hf, unl)
             }
             None => {
                 let mp_n = self.kids(parent).find(|c| fits(&self.nodes[*c as usize], Kind::Mp));
@@ -1519,9 +1524,9 @@ impl Kernel {
                             return mp;
                         }
                         let m = self.split_mp(mp);
-                        self.new_pos(m, am, ts, hf)
+                        self.new_pos(m, am, ts, hf, unl)
                     }
-                    None => self.new_mp(parent, hash, am, ts, hf),
+                    None => self.new_mp(parent, hash, am, ts, hf, unl),
                 }
             }
         }
@@ -1661,7 +1666,9 @@ impl Kernel {
             RC::Pos(p) => {
                 let (ki, ka, kv, ts, h, hf) = self.compile(&mut vars, d, p);
                 let am = self.am_for(ki, ka, kv, p.acc);
-                let nd = self.pos_cond(parent, am, ts, h, hf);
+                // (from a rete-network file: how the join was unlinked)
+                let unl = self.net_unlinked.pop_front().unwrap_or(false);
+                let nd = self.pos_cond(parent, am, ts, h, hf, unl);
                 self.build(vars, d + 1, nd, rest)
             }
             RC::Neg(p) => {

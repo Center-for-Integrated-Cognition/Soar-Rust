@@ -285,6 +285,7 @@ impl Agent {
         self.ord.pwatch.remove(name);
         self.ord.pbreak.remove(name);
         self.ord.pmulti.remove(name);
+        self.ord.pnet.remove(name);
         if added && crate::parse::with_prod_meta(name, |m| m.interrupt) {
             self.ord.int_prods.insert(name.to_string(), 1);
         }

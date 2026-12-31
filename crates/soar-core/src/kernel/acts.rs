@@ -51,6 +51,13 @@ impl Acts {
             *self = Acts::Packed(p, OnceLock::new());
         }
     }
+    /// The memory the actions take (not what their function calls point to).
+    pub fn bytes(&self) -> usize {
+        match self {
+            Acts::Open(v) => std::mem::size_of_val(&v[..]),
+            Acts::Packed(p, v) => p.len() + v.get().map_or(0, |v| std::mem::size_of_val(&v[..])),
+        }
+    }
     /// The actions, to change or to use for good: unpacked from now on.
     pub fn open(&mut self) -> &mut [RAction] {
         if let Acts::Packed(p, v) = self {

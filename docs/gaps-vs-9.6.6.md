@@ -5,12 +5,11 @@ RHS functions compared (all of 9.6.6's are present by name).
 
 What agent writers use is now all here: `visualize`, `trace --backtracing`, `print --filename`,
 `--varprint` and `--gds`, `preferences --object`, `save percepts` / `load percepts` and
-`epmem --backup` were added on 2026-12-22.
+`epmem --backup` were added on 2026-12-22, and `save rete-network` / `load rete-network`,
+`stats --memory`, `stats --rete`, `stats --learning` and `chunk --stats` on 2026-12-31.
 
 Tied to the C kernel:
-- `save rete-network` / `load rete-network`
-- memory-pool and Rete statistics (`stats --memory`, `stats --rete`), `debug allocate`,
-  `debug internal-symbols`
+- `debug allocate`, `debug internal-symbols`
 - `load library` (shared-library extensions) and Tcl mode
 - the libSoar library itself: SML clients connect to soar-sml over a socket, or use the Python module
 
@@ -20,6 +19,8 @@ Small differences:
 - in a negated condition, an equality test on an already bound variable is printed last
 - `ls` of a missing folder, `source` of a file in a missing folder: other messages; `alias` column width
 - the parser's message for some malformed right-hand sides
+- a `state` test of a second state in a rule, as in `(state <s> ^foo <x>) (state <x> ^bar 1)`, holds
+  only for states here; 9.6.6 drops it, so `<x>` can be any object
 - a rule using `sum-ints` was handled differently in one probe; not analysed
 
 Explainer:
@@ -42,6 +43,25 @@ On purpose, where 9.6.6 has a slip:
   memory has `@2`); here each episode has the link of its own object (John, 2026-12-31). An object
   that stays and is linked, or linked anew, keeps its first link in the episodes, as in 9.6.6
 - `save chunks` to a file that can't be written is an error; 9.6.6 says it was written
+
+Rete-network files are in 9.6.6's format, and each program loads the other's. Differences:
+- `:interrupt` flags, the evidence behind RL values and all digits of floating-point numbers are kept.
+  9.6.6 keeps six decimals and drops the rest; it skips what Soar-Rust adds at the end of a file
+- a file that can't be read leaves the agent as it was, and the reason is printed. 9.6.6 empties the
+  agent first, and crashes on a file of another kind
+- after loading, templates know the rules they made before. 9.6.6 can make some of them a second time.
+  So can Soar-Rust with a file that 9.6.6 saved, if the rules test the superstate
+- a join on a value (an extension of this kernel's Rete) is written as an unhashed join, which 9.6.6
+  runs correctly but more slowly
+- inside a negation that holds another negation, the positive conditions come first
+- `Rete save operation failed.` also says what to do about justifications
+
+Statistics:
+- `stats --rete` prints the live tokens where 9.6.6 prints its counts of activations, which are
+  always 0 in the release
+- `stats --memory` lists this kernel's tables (items used and free, bytes), not 9.6.6's memory pools
+- `chunk --stats` and `chunk -s` print the same as `chunk stats`; 9.6.6 takes them and prints the
+  summary of settings
 
 Files: episodic and semantic memory files (so also `epmem --backup` and `smem --backup`) are in
 Soar-Rust's own format, not SQLite. Percept files are 9.6.6's, and each program replays the other's.

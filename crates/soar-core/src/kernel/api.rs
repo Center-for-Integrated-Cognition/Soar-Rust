@@ -274,6 +274,7 @@ impl Kernel {
         self.explain.reinit();
         // (`Explanation_Based_Chunker::reinit`)
         self.justification_counter = 0;
+        self.instantiation_count = 0;
         self.ebc_backtrace_number = 0;
         self.init_count += 1;
         self.rl.init_count += 1;
@@ -482,4 +483,48 @@ impl Kernel {
         s += &format!("childless non-P nodes {}\n", leaves);
         s
     }
+
+    /// What the kernel's tables hold (`stats --memory`).
+    pub fn memory_use(&self) -> MemoryUse {
+        use std::mem::size_of;
+        let mut pools = vec![];
+        macro_rules! arena {
+            ($($t:expr, $n:ident),*) => { $( pools.push(($t, self.$n.items.len() - self.$n.free_len(), self.$n.items.capacity() - self.$n.items.len() + self.$n.free_len(), std::mem::size_of_val(&self.$n.items[..]) / self.$n.items.len().max(1))); )* };
+        }
+        arena!("gds", gdss, "preference", prefs, "wme", wmes, "slot", slots, "instantiation", insts, "ms change", mscs, "right mem", rms, "token", toks, "identifier", ids);
+        // (an arena that was never used has no item to measure)
+        fn size<T>(_: &super::list::Arena<T>) -> usize {
+            size_of::<T>()
+        }
+        for (n, s) in [("gds", size(&self.gdss)), ("preference", size(&self.prefs)), ("instantiation", size(&self.insts)), ("ms change", size(&self.mscs)), ("slot", size(&self.slots))] {
+            pools.iter_mut().filter(|p| p.0 == n).for_each(|p| p.3 = s);
+        }
+        let vec = |n: &'static str, len: usize, cap: usize, free: usize, size: usize| (n, len - free, cap - len + free, size);
+        pools.push(vec("rete node", self.nodes.len(), self.nodes.capacity(), self.free_nodes.len(), size_of::<super::rete::Node>()));
+        pools.push(vec("alpha mem", self.ams.len(), self.ams.capacity(), self.free_ams.len(), size_of::<super::rete::Am>()));
+        let gone = self.prods.iter().filter(|p| p.excised).count();
+        pools.push(vec("production", self.prods.len(), self.prods.capacity(), gone, size_of::<Prod>()));
+        let syms = &self.syms;
+        pools.push(vec("symbol", syms.syms.len(), syms.syms.capacity(), syms.free_ids.len(), size_of::<super::sym::SymData>()));
+        let strings = syms.syms.iter().map(|d| if let SSym::Str(t) = &d.s { t.len() } else { 0 }).sum();
+        let tests: usize = self.nodes.iter().map(|n| std::mem::size_of_val(&n.tests[..])).sum();
+        let rules: usize = self.prods.iter().map(|p| p.rcs.bytes() + p.actions.bytes()).sum();
+        let conds: usize = self.insts.items.iter().map(|i| i.conds.capacity() * size_of::<ICond>()).sum();
+        // (a hash table's entries and a byte for each, at most 7 in 8 of its places used)
+        fn map<K, V, S>(m: &std::collections::HashMap<K, V, S>) -> usize {
+            m.capacity() / 7 * 8 * (size_of::<(K, V)>() + 1)
+        }
+        let heads = self.rbk.capacity() + self.vbk.capacity() + self.tbk.capacity();
+        let tables = heads * size_of::<super::list::Head>() + map(&self.am_ix) + map(&self.id_ams) + map(&self.prod_ix) + syms.table_bytes();
+        MemoryUse { strings, tables, other: tests + rules + conds, pools }
+    }
+}
+
+/// `Kernel::memory_use`: bytes of strings, hash tables and what the tables' items point to,
+/// and each table's name, used and free items, and an item's size.
+pub struct MemoryUse {
+    pub strings: usize,
+    pub tables: usize,
+    pub other: usize,
+    pub pools: Vec<(&'static str, usize, usize, usize)>,
 }

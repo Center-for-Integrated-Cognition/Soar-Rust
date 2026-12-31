@@ -157,10 +157,26 @@ impl Kernel {
         self.add_production_inner(p, conds, ty, Dup::IgnoreRhs, true)
     }
 
+    /// A rule from a rete-network file: `rcs` are its conditions as the file's network has
+    /// them, `conds` the same level by level (only the positive ones are read), and `unlinked` whether
+    /// each positive join was left-unlinked when the network was saved.
+    pub fn add_production_from_net(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType, rcs: Vec<super::rete::RC>, unlinked: Vec<bool>) -> u32 {
+        self.net_unlinked = unlinked.into();
+        let r = self.add_production_with(p, conds, ty, Dup::Unchecked, true, Some(rcs)).unwrap_or(NIL);
+        self.net_unlinked.clear();
+        r
+    }
+
     /// The rule's number, or (`Err`) the one it duplicates.
     fn add_production_inner(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType, dup_check: Dup, link: bool) -> Result<u32, u32> {
+        self.add_production_with(p, conds, ty, dup_check, link, None)
+    }
+
+    /// A rule's actions compiled against its conditions in network order, and the names of the
+    /// variables only they bind (`rhs_unbound_variables`).
+    pub(crate) fn compile_actions(&mut self, p: &Production, conds: &[(Option<usize>, Cond)], ty: ProdType) -> (Vec<RAction>, Vec<String>) {
         crate::parse::with_prod_meta(&p.name, |m| crate::parse::set_dot_letters(&m.dot_letters));
-        let locs = var_locations(&conds);
+        let locs = var_locations(conds);
         let n = conds.len();
         let mut unbound: Vec<String> = vec![];
         self.chunk_rhs = ty == ProdType::Chunk;
@@ -263,6 +279,11 @@ impl Kernel {
                 }
             }
         }
+        (actions, unbound)
+    }
+
+    fn add_production_with(&mut self, p: &Production, conds: Vec<(Option<usize>, Cond)>, ty: ProdType, dup_check: Dup, link: bool, given: Option<Vec<super::rete::RC>>) -> Result<u32, u32> {
+        let (actions, unbound) = self.compile_actions(p, &conds, ty);
         let sname = self.syms.intern(&SSym::Str(crate::sym::IStr::from(p.name.clone())));
         let declared_support = match p.support {
             Some(true) => 1,
@@ -303,7 +324,7 @@ impl Kernel {
             super::list::room(&mut self.prods);
             self.prods.push(new);
         }
-        let rcs: Vec<super::rete::RC> = conds.into_iter().map(|c| super::rete::into_rc(c.1)).collect();
+        let rcs: Vec<super::rete::RC> = given.unwrap_or_else(|| conds.into_iter().map(|c| super::rete::into_rc(c.1)).collect());
         if !link {
             self.prods[pi as usize].rcs = super::rccodec::Rcs::new(rcs);
             return Ok(pi);

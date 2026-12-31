@@ -4,6 +4,7 @@
 //! actions grouped the same way.
 
 use super::Agent;
+use crate::kernel::rete::RC;
 use crate::matching;
 use crate::parse::prod_meta;
 use crate::sym::{IStr, Sym};
@@ -123,6 +124,11 @@ fn rename_rval(x: &RVal, m: &HashMap<String, String>) -> RVal {
 /// The parser's placeholder variables, named as Soar names them: an equality test for every
 /// value (and attribute) test that has none, and `<x*N>` for the variables of dot paths.
 fn with_soar_vars(p: &Production) -> Production {
+    named_as_soar(p).0
+}
+
+/// `with_soar_vars`, with the names given to the parser's variables.
+fn named_as_soar(p: &Production) -> (Production, HashMap<String, String>) {
     let mut all = vec![];
     for c in &p.conds {
         for q in c.pats() {
@@ -224,7 +230,7 @@ fn with_soar_vars(p: &Production) -> Production {
             x => x.clone(),
         })
         .collect();
-    Production { conds, acts, ..p.clone() }
+    (Production { conds, acts, ..p.clone() }, m)
 }
 
 fn action_rvals(a: &Action) -> Vec<&RVal> {
@@ -685,7 +691,40 @@ impl Agent {
         self.soar_pcs_of(p, &with_soar_vars(p)).0
     }
 
+    /// `soar_pcs`, with the names that the parser's variables have there.
+    pub(crate) fn soar_pcs_named(&self, p: &Production) -> (Vec<PC>, HashMap<String, String>) {
+        let (q, m) = named_as_soar(p);
+        (self.soar_pcs_of(p, &q).0, m)
+    }
+
+    /// The conditions of a rule from a rete-network file, as they are in the network.
+    fn net_pcs(&self, name: &str) -> Option<(Vec<PC>, Vec<IStr>)> {
+        fn pcs(cs: &[RC]) -> Vec<PC> {
+            cs.iter()
+                .map(|c| match c {
+                    RC::Pos(q) => PC::Pat(q.clone(), false),
+                    RC::Neg(q) => {
+                        let mut q = q.clone();
+                        neg_pat(&mut q);
+                        PC::Pat(q, true)
+                    }
+                    RC::Ncc(v) => PC::Ncc(pcs(v)),
+                })
+                .collect()
+        }
+        if !self.ord.pnet.contains(name) {
+            return None;
+        }
+        let i = self.k.pinfo[*self.k.prod_ix.get(name)? as usize].prod;
+        let pcs = pcs(&self.k.prods[i as usize].rcs.get());
+        let bound = pcs.iter().flat_map(|c| if let PC::Pat(q, false) = c { matching::eq_vars(q) } else { vec![] }).collect();
+        Some((pcs, bound))
+    }
+
     fn soar_pcs_of(&self, p: &Production, q: &Production) -> (Vec<PC>, Vec<IStr>) {
+        if let Some(r) = self.net_pcs(&p.name) {
+            return r;
+        }
         let rc = merge_state(&q.conds);
         let ord = matching::soar_cond_order(&|y| self.print_rank(y), self.ord.multi_of(&p.name), &rc);
         let goal_at = goal_places(&rc, &ord.iter().map(|x| x.1.clone()).collect::<Vec<_>>());

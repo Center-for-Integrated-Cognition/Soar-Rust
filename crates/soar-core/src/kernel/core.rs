@@ -515,6 +515,9 @@ pub struct Kernel {
     pub rete_value_hash: bool,
     /// How many conditions were compiled to a join on the value.
     pub value_join_conds: u64,
+    /// While a rule of a rete-network file is added: whether each of its positive joins was
+    /// left-unlinked when the file was saved, top down.
+    pub net_unlinked: std::collections::VecDeque<bool>,
     /// (extension) 0: Soar's walk to update identifier levels; 1: the fast path when there is
     /// one goal (`fast_reached`); 2: both, compared, with Soar's deciding. 1 by default since
     /// 0.0.8 (John, 19 Dec 2026); SOAR_FAST_LEVELS=0 starts with Soar's walk.
@@ -802,6 +805,7 @@ impl Kernel {
             vbk: vec![Head::default(); super::rete::HT_SIZE],
             rete_value_hash: crate::kernel::core::env_on("SOAR_RETE_VALUE_HASH"),
             value_join_conds: 0,
+            net_unlinked: Default::default(),
             fast_levels: std::env::var("SOAR_FAST_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(1),
             fast_marked: 0,
             fast_levels_mismatch: 0,
