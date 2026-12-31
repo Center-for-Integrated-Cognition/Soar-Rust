@@ -4,13 +4,11 @@
 
 Version 0.1.0, 1 January 2027 (draft)
 
-> **Draft status.** This draft describes the `main` branch at commit `379c5bd`, and the correction of substates in section 7.1 (PR 53). `version` says 0.0.8 until the release is built.
-> Sections marked **[MAY CHANGE]** cover features that are still being worked on before the release. The marks and
-> this note come out when the release is settled.
+> **Draft status.** This draft describes the `main` branch at commit `5665444`, with the `help` pages and `chunk ?` as this manual gives them.
+> `version` says 0.0.8 until the release is built.
 >
-> | Section | Why it may change |
-> |---|---|
-> | [6 Learning with uncertainty](#6-learning-with-uncertainty-may-change) | Work on the learned action model continues |
+> Sections marked **[EXPERIMENTAL]** describe features that work, but are new and may change in a later release.
+> They are off by default. In this version that is [section 6, Learning with uncertainty](#6-learning-with-uncertainty-experimental).
 
 ## Contents
 
@@ -19,7 +17,7 @@ Version 0.1.0, 1 January 2027 (draft)
 3. [What is on by default and differs from Soar 9.6.6](#3-what-is-on-by-default-and-differs-from-soar-966)
 4. [Extensions to existing parts of Soar](#4-extensions-to-existing-parts-of-soar)
 5. [New commands](#5-new-commands)
-6. [Learning with uncertainty](#6-learning-with-uncertainty-may-change)
+6. [Learning with uncertainty](#6-learning-with-uncertainty-experimental)
 7. [Corrections: Soar 9.6.6 defects left out](#7-corrections-soar-966-defects-left-out)
 8. [What Soar-Rust does not have, and small differences](#8-what-soar-rust-does-not-have-and-small-differences)
 9. [Connecting to environments and tools](#9-connecting-to-environments-and-tools)
@@ -49,8 +47,11 @@ The Soar Manual remains the reference for the language, the architecture and the
 3. what is missing or slightly different (section 8);
 4. how to install it, and how to connect it to environments, debuggers and other tools (sections 2 and 9).
 
-If a topic is not mentioned here, the Soar Manual applies. The `help` command prints Soar's own help pages, so it does
-not describe the additions in this manual either. "Soar" below means Soar 9.6.6.
+If a topic is not mentioned here, the Soar Manual applies. "Soar" below means Soar 9.6.6.
+
+The `help` command prints Soar's own pages. Where a command has more or other settings here, its page ends with a section
+"In Soar-Rust". `help levels`, `help rete` and `help snapshot` describe the commands that Soar does not have. `help chunk` is
+changed in place, because Soar's page calls some settings disabled that work here.
 
 ### 1.3 Versions
 
@@ -245,7 +246,7 @@ off to print justifications exactly as Soar does.
 #### `chunk allow-uncertain-operators on | off | confident` (default on)
 
 Controls whether chunks may rest on an operator that was picked at random. `confident` belongs to section 6, which describes it.
-`chunk ?` does not list this setting; `decide confidence` shows its value.
+`chunk ?` lists this setting with its value.
 
 1. `on`: as in Soar, every such chunk is learned.
 2. `off`: no chunk is learned over a random selection.
@@ -421,7 +422,7 @@ back (section 9.5).
 
 ---
 
-## 6. Learning with uncertainty **[MAY CHANGE]**
+## 6. Learning with uncertainty **[EXPERIMENTAL]**
 
 This is a pilot, and off by default. An agent that does not turn it on runs as if it were not there. The design, the experiments and
 the limits are in `docs/confidence.md`.
@@ -455,8 +456,23 @@ better nor clearly as good, the agent gets a substate with:
 (<s> ^impasse uncertain ^attribute operator ^choices multiple ^item <o1> <o2>)
 ```
 
-The substate ends when the comparison is settled, when nothing is left to do in it, or when its budget of decisions runs out. The
-exploration policy then picks. While this is on, the policy never explores an operator that is clearly worse than the best one, and a
+The substate ends in one of three ways:
+
+1. **The comparison is settled.** What the agent learned in the substate has made the best operator clearly better than the others, or
+   clearly as good. An operator that is at work in the substate is finished first.
+2. **Nothing is left to do.** No operator is left to select in the substate: none is proposed, and the rules have nothing more to add. In
+   Soar this would be a state no-change impasse, one more level down. Here the uncertain substate ends instead, at the next decision. An
+   agent with no rules for the uncertain substate therefore loses only one decision. An operator that has been selected but
+   not yet finished is still something to do, also when it has a substate of its own.
+3. **The budget of decisions runs out.** The budget is the number of decisions that one uncertain impasse may last. It is **500** by default,
+   and you set it with `decide confidence budget <n>`. It is one setting for the whole agent, and each new uncertain impasse starts
+   counting from 0. Decisions in substates below the uncertain one count too. When the budget is used up, the substate ends, also in the
+   middle of an operator. With `budget 0`, no uncertain impasse is made.
+
+In the last two cases the choice is still open, and the exploration policy picks. `decide confidence` prints the budget, and how many
+impasses ended better, equivalent or undecided.
+
+While this is on, the policy never explores an operator that is clearly worse than the best one, and a
 clearly better operator is taken without exploring. There is no uncertain impasse inside another one.
 
 ### 6.4 Which chunks are learned with `confident`
@@ -480,7 +496,7 @@ rule.
 | `z <x>` | 2 | Width of the confidence interval, in standard errors to each side |
 | `variance <x>` | 1 | Variance assumed before there is evidence |
 | `calm <n>` | 30 | This many outcomes in a row without a surprise halve that variance; a surprise brings it back. 0: it stays |
-| `budget <n>` | 500 | Decisions that one impasse may last |
+| `budget <n>` | 500 | Decisions that one uncertain impasse may last, those in its substates included (section 6.3). 0: no uncertain impasses |
 | `max-error <p>` | 0.001 | Probability of error that a chunk may carry |
 | `evidence on \| off` | on | Write the evidence into printed and saved rules |
 | `kinds on \| off` | on | Keep real and simulated experience apart |
@@ -778,6 +794,7 @@ An environment variable sets the value that an agent starts with. A command in t
 | `KSMEMCUE=0` | `chunk smem-cue-tests off` | 4.1 |
 | `KLTMLINKS=0` | `chunk add-ltm-links off` | 4.1 |
 | `KJMERGE=0` | `chunk merge-justifications off` | 4.1 |
+| `KHELP=0` | no command: `help` and `chunk ?` print what Soar's do | 1.2 |
 | `KETRACE=0` | trace decay rate 0 and `eligibility-trace-mode soar` | 4.4 |
 | `KMAFIRST=0` | `multi-attributes --whole-file off` | 4.6 |
 | `SOAR_RETE_VALUE_ORDER=0` | `rete value-joins off` | 5.1 |

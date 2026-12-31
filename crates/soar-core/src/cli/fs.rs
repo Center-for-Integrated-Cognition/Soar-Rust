@@ -1,7 +1,7 @@
 //! `help` (Soar 9.6.6 `cli_help.cpp`) and the file-system commands `cd`, `pwd`, `dirs`,
 //! `pushd`, `popd`, `ls` (`cli_file_system_cmds.cpp`).
 
-use super::help_text::{DOCS, OLD_NAMES};
+use super::help_text::OLD_NAMES;
 use super::Agent;
 
 fn cwd() -> Result<String, String> {
@@ -25,28 +25,23 @@ pub(super) fn dir_args(argv: &[String]) -> Result<(), String> {
 
 impl Agent {
     pub fn cmd_help(&mut self, argv: &[String]) -> Result<String, String> {
-        let doc = |k: &str| DOCS.iter().find(|d| d.0 == k).map(|d| d.1);
+        use super::help_rust::{names, own, page as doc};
         let Some(arg) = argv.get(1) else {
             let mut o = format!("{} Command List:\n\n", crate::product_version());
-            for (k, _) in DOCS {
+            for k in names() {
                 o.push_str(k);
                 o.push('\n');
             }
             o.push_str("\nTo read an in-depth description of the command:               help <command>\n");
             o.push_str("To get a quick summary of sub-command and settings:           <command> ?\n");
+            if let [a @ .., z] = own().as_slice() {
+                o.push_str(&format!("\nOnly in Soar-Rust: {} and {z}. Where another command differs from Soar's, its page\nends with a section 'In Soar-Rust'.\n", a.join(", ")));
+            }
             o.push_str("\nNote:  Many previous Soar commands are now sub-commands. To locate a help \n       entry, try 'help <old command name>'.");
             return Ok(o);
         };
         if let Some(t) = doc(arg) {
-            // (Soar 9.6.6's text; what differs here)
-            #[cfg(feature = "rl")]
-            if arg == "rl" && crate::kernel::rl::RlParams::default().et_corrected {
-                return Ok(format!(
-                    "{t}\nIn Soar-Rust eligibility traces are on by default: eligibility-trace-decay-rate is 0.8\n\
-                     (0 with a gq-lambda policy), and eligibility-trace-mode is corrected (or soar: as in Soar 9.6.6). Set the rate to 0 to turn them off.\n"
-                ));
-            }
-            return Ok(t.to_string());
+            return Ok(t);
         }
         if let Some((old, new, full)) = OLD_NAMES.iter().find(|m| m.0 == arg) {
             return Ok(match doc(new) {
@@ -55,11 +50,11 @@ impl Agent {
             });
         }
         // `Find_Closest_Help_Command`: pages whose names start with the word
-        let found: Vec<&str> = DOCS.iter().map(|d| d.0).filter(|k| k.starts_with(arg.as_str())).collect();
+        let found: Vec<&str> = names().into_iter().filter(|k| k.starts_with(arg.as_str())).collect();
         match found.len() {
             // (the command fails without an error message; SML reports the failure)
             0 => Ok(format!("No such command '{}'.\ncommand failed (see return string for details)\n", arg)),
-            1 => Ok(doc(found[0]).unwrap_or("").to_string()),
+            1 => Ok(doc(found[0]).unwrap_or_default()),
             n => {
                 let mut o = String::from("I'm not sure which help page you want.  Did you mean");
                 for (k, f) in found[..n - 1].iter().enumerate() {
