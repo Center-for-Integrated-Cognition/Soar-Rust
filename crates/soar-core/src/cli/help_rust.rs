@@ -268,9 +268,12 @@ Use --export and --add to move knowledge.
 "),
     (true, "stats", "--track, --cycle and --cycle-csv also show the number of live Rete tokens, a
 measure of matching cost. 'stats --graph tokens' sends it to the Java Debugger's
-chart view.
+chart view. --memory lists the tables of Soar-Rust's kernel. --rete shows the
+number of live tokens in place of Soar's counts of activations.
 "),
-    (true, "load", "load library is not available: Soar-Rust does not load extensions in shared
+    (true, "load", "load rete-network reads the files of Soar 9.6.6 too, and leaves the agent as it
+was when it can't read a file.
+load library is not available: Soar-Rust does not load extensions in shared
 libraries.
 "),
 ];

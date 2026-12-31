@@ -549,6 +549,9 @@ Soar-Rust copies Soar's behaviour closely, down to the order of firings. In thes
 5. `wm watch`: after `init-soar`, Soar prints filters on identifiers with wrong names.
 6. `production find --rhs` searches the actions. Soar searches the conditions.
 7. `load library` with no arguments does not crash.
+8. `load rete-network`: a file that cannot be read leaves the agent as it was. Soar empties the agent first, and can crash.
+   After loading, templates know the RL rules they made before. Soar can make some of them a second time.
+9. `chunk --stats` prints the statistics, as `chunk stats` does. Soar prints the summary of settings.
 
 ---
 
@@ -560,12 +563,16 @@ Semantic and episodic memory files, including those made by `smem --backup` and 
 **Soar cannot open them, and Soar-Rust cannot open Soar's SQLite files.** To move semantic knowledge, use text: `smem --export`,
 or `smem --add` in a `.soar` file. There is no such way for episodes.
 
+Files of `save rete-network` are in Soar's format, and each program loads the other's. Soar-Rust also keeps what Soar's file has no
+place for: `:interrupt` flags, the evidence behind RL values, and all digits of floating-point numbers (Soar keeps six decimals).
+As in Soar, loading a file replaces all rules and starts the agent over, and `init-soar` is needed before saving when there are
+justifications.
+
 ### 8.2 Not available
 
-1. `save rete-network` and `load rete-network`
-2. `stats --memory`, `stats --rete`, `debug allocate` and `debug internal-symbols`
-3. `load library` (extensions in shared libraries) and Tcl mode
-4. The libSoar library, and client libraries of its own for Java, C++ and C# (section 9.1 says what to use instead)
+1. `debug allocate` and `debug internal-symbols`
+2. `load library` (extensions in shared libraries) and Tcl mode
+3. The libSoar library, and client libraries of its own for Java, C++ and C# (section 9.1 says what to use instead)
 
 ### 8.3 Order
 
@@ -579,7 +586,8 @@ These orders follow memory addresses or hash tables in Soar, so Soar-Rust does n
 ### 8.4 Small differences
 
 1. Rules that differ only in the order of tests inside a negated condition count as duplicates. In Soar they are different rules.
-2. `chunk --stats` is refused; use `chunk stats`.
+2. `stats --memory` lists the tables of Soar-Rust's kernel, not Soar's memory pools. `stats --rete` shows the number of live tokens where
+   Soar shows counts of activations, which are always 0 in its release.
 3. A rule whose new identifier appears only as an argument of a function is accepted. Soar refuses it.
 4. Some error messages have other words, for example for a missing folder or a malformed action.
 5. Soar's warning "WME added and removed in same phase" is not printed.
