@@ -3,7 +3,7 @@
 | File | Purpose |
 |---|---|
 | `regen/regen.sh` | Regenerates every test agent that the generators of SoarGroup/soar-lean-agents make, compares it with the stored files and checks it with `worldcheck`: `regen.sh SOAR-LEAN-AGENTS OUT` (about 6 minutes, 4 once the generators are built). Rerun it when a generator, World-Conventions or the library changes |
-| `regen/pddl.py`, `regen/pddlcmp.py` | The PDDL agents (Tasks/PDDL, which soar-lean-agents does not commit): regenerate them (called by `regen.sh`), and run them on Soar 9.6.6 and Soar-Rust with a check of each plan |
+| `regen/pddl.py`, `regen/pddlcmp.py` | The 19 PDDL agents (soar-lean-agents stores the problems in Tasks/PDDL, not the agents): make them (called by `regen.sh`), and run them on Soar 9.6.6 and Soar-Rust with a check of each plan |
 | `scope.py` | Sorts the cmcsoar regression programs into in scope / out of scope; writes `inscope.tsv` |
 | `inscope.tsv` | One line per program: set, program, in/out, reasons, options to run with |
 | `difft.py` | Three-way differential tool: Soar 9.6.6, soar-lean and (with `SOAR_RUST`) soar-lite-rust. Derived from cmcsoar `tools/diff.py`; the Soar/soar-lean comparison is unchanged |
