@@ -143,7 +143,7 @@ fn the_setting() {
     out(&a, "chunk allow-opaque confident");
     let _ = a.execute("chunk allow-opaque maybe");
     assert!(out(&a, "chunk allow-opaque").contains("is confident"));
-    assert!(out(&a, "chunk ?").contains("[ CONFIDENT ]"));
+    assert!(out(&a, "chunk ?").contains("allow-opaque               [ on | off | CONFIDENT ]"));
     out(&a, "chunk allow-opaque on");
     assert!(out(&a, "chunk allow-opaque").contains("is on"));
 }

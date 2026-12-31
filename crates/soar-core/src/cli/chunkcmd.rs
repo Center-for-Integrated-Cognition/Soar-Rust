@@ -196,7 +196,23 @@ impl Agent {
         }
         o.push_str(&format!("{}\n", col("---------- Correctness Guarantee Filters ----------", &["Allow rules to form that..."])));
         o.push_str(&format!("{}\n", col("allow-local-negations          ", &[cap_onoff(s.allow_local_negations), "...used local negative reasoning"])));
-        o.push_str(&format!("{}\n", col("allow-opaque                   ", &[if s.opaque_confident { "[ CONFIDENT ]" } else { cap_onoff(s.allow_opaque) }, "...used knowledge from a LTM recall"])));
+        if super::help_rust::on() {
+            // (Soar-Rust's settings: `confident`, and allow-uncertain-operators, are not in Soar 9.6.6)
+            let mut three = |name: &str, i: usize, what: &str| {
+                let v = ["[ ON | off | confident ]", "[ on | OFF | confident ]", "[ on | off | CONFIDENT ]"][i];
+                o.push_str(&format!("{name:<27}{v}   {what}\n"));
+            };
+            let i = if s.opaque_confident { 2 } else { !s.allow_opaque as usize };
+            three("allow-opaque", i, "...used knowledge from a LTM recall");
+            let i = match k.conf.filter {
+                ChunkFilter::On => 0,
+                ChunkFilter::Off => 1,
+                ChunkFilter::Confident => 2,
+            };
+            three(UNCERTAIN, i, "...tested operators selected at random");
+        } else {
+            o.push_str(&format!("{}\n", col("allow-opaque                   ", &[cap_onoff(s.allow_opaque), "...used knowledge from a LTM recall"])));
+        }
         o.push_str("---------------------------------------------------\n");
         o.push_str(&format!("{}\n", col("\nTo change a setting: ", &["", " chunk <setting> [<value>]"])));
         o.push_str(&format!("{}\n", col("For a detailed explanation of these settings:  ", &["", "help chunk"])));

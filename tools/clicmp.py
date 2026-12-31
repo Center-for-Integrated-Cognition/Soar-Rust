@@ -9,6 +9,7 @@ import glob, os, re, subprocess, sys
 os.environ.setdefault('KJMERGE', '0')  # compare with Soar: Soar-Rust's merge-justifications off
 os.environ.setdefault('KSMEMCUE', '0')  # compare with Soar: Soar-Rust's smem-cue-tests off
 os.environ.setdefault('KLTMLINKS', '0')  # compare with Soar: Soar-Rust's add-ltm-links off
+os.environ.setdefault('KHELP', '0')  # compare with Soar: Soar's help pages as they are
 os.environ.setdefault('KETRACE', '0')  # compare with Soar: Soar-Rust's eligibility traces off
 os.environ.setdefault('SOAR_RETE_VALUE_ORDER', '0')  # compare with Soar: Soar-Rust's value-join reordering off (it changes firing order within a wave)
 os.environ.setdefault('KMAFIRST', '0')  # compare with Soar: multi-attributes --whole-file off
