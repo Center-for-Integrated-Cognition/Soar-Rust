@@ -991,6 +991,33 @@ sp {models*elaborate*number*way*unclear
 -->
     (<s> ^unclear-way <x>)}
 
+# (and one that would leave the number as it is, since what was seen is a change: `becomes 2` says nothing where it is 2)
+sp {models*elaborate*number*way*same
+    (state <s> ^name recall ^operator <o> + ^now.fact <f>)
+    (<o> ^predict <p>)
+    (<p> ^means <m> ^way <x>)
+    (<x> ^for <g> ^way << is is-number >> ^by <y>)
+    (<g> ^name <n> ^argument1 <a>)
+    (<m> ^name <a> ^handle <h>)
+    (<f> ^kind property ^name <n> ^argument1 <h> ^argument2 <y>)
+-->
+    (<s> ^unclear-way <x>)}
+
+sp {models*elaborate*number*way*nothing
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^predict.way <x>)
+    (<x> ^way << plus plus-number minus >> ^by 0)
+-->
+    (<s> ^unclear-way <x>)}
+
+# (nothing left to say: not selected, or its operator would never end)
+sp {models*prefer*no-effect
+    (state <s> ^name recall ^operator <o> +)
+    (<o> ^name model-predict ^predict <p>)
+   -(<p> ^effect)
+-->
+    (<s> ^operator <o> -)}
+
 sp {models*elaborate*predict*effect*number
     (state <s> ^name recall ^operator <o> + -^unclear-way <x>)
     (<o> ^element <e> ^predict <p>)
