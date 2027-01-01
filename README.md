@@ -16,7 +16,7 @@ The kernel follows Soar 9.6.6's C design: its Rete, working memory, slots, prefe
 link-count garbage collection and decider. Agents run with the same decisions, rule firings and
 retractions, in the same order, as Soar 9.6.6. Its speed is close to Soar's.
 
-The [Soar-Rust Manual](docs/manual/soar-rust-manual.md) (draft) is the companion to the Soar Manual: what Soar-Rust adds,
+The [Soar-Rust Manual](docs/manual/soar-rust-manual.md) is the companion to the Soar Manual: what Soar-Rust adds,
 what it corrects, and how to install it and connect it to environments and tools.
 A short guide to the rules in `library/` goes with it: the [learning library](docs/manual/learning-library.md).
 

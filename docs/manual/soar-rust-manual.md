@@ -2,10 +2,8 @@
 
 **A companion to the Soar Manual**
 
-Version 0.1.0, 1 January 2027 (draft)
+Version 0.1.0, 1 January 2027
 
-> **Draft status.** This draft describes the `main` branch at commit `5db34ed`, with the `help` pages as this manual gives them.
->
 > Sections marked **[EXPERIMENTAL]** describe features that work, but are new and may change in a later release.
 > They are off by default. In this version that is [section 6, Learning with uncertainty](#6-learning-with-uncertainty-experimental).
 
@@ -607,7 +605,7 @@ Files of `save rete-network` are in Soar's format, and each program loads the ot
 
 These orders follow memory addresses or hash tables in Soar, so Soar-Rust does not copy them:
 
-1. the timetags of elements retrieved from semantic and episodic memory;
+1. the order and the timetags of elements retrieved from semantic and episodic memory;
 2. the lines of `trace --wma`;
 3. which object the SVS filters `closest`, `farthest`, `largest` and `smallest` pick when there is an exact tie;
 4. lists of rules and results in `explain`, which are in order of creation here.
@@ -857,24 +855,32 @@ Settings that are off, or as in Soar, until you ask for them:
 ## Appendix B. How closely Soar-Rust follows Soar 9.6.6
 
 These comparisons turn the settings of section 3 that change results or order back to Soar's behaviour, so that both programs should do the same.
-They were run on the night of 30 to 31 December 2026 with commit `c99a015`; the THOR-Soar tasks were run on 30 December, before the last changes to chunking.
+They were run on 1 January 2027 with version 0.1.0 and Soar 9.6.6 built from its source, except where the table gives another date.
 
 | Comparison | The same as Soar 9.6.6 |
 |---|---|
-| Test programs for the core and semantic memory | 3,194 of 3,194 |
+| Test programs for the core and semantic memory | 3,193 of 3,194 |
 | Episodic memory and working-memory activation | 1,418 of 1,419 |
 | Reinforcement learning | 151 of 151 |
 | Chunking | 151 of 152 |
 | SVS | 131 of 131 |
+| XML trace of the core programs | 3,194 of 3,194 |
+| What commands print | 862 of 864 |
+| `explain` after chunking | 120 of 134; Soar crashes in 11 of the others |
 | Task families, learning off | 128 of 128 |
-| Task families, chunking on | 126 of 126 |
-| Agents made from PDDL planning problems | 57 of 57 |
-| THOR-Soar tasks, result and number of decisions | 66 of 66 |
-| XML trace | 3,194 of 3,194 |
+| Task families, chunking on | 125 of 126 |
+| Agents made from PDDL planning problems (31 December) | 57 of 57 |
+| THOR-Soar tasks, result and number of decisions (30 December) | 66 of 66 |
 
-The two programs that differ are known: one prints lines of `trace --wma` in another order (section 8.3), and the other differs only because of how the tests are run.
+The differences are known:
 
-**Speed.** On the task families (30 December), kernel time was 0.72 times Soar's with learning off and 0.82 times with chunking.
-Other work was running at the time.
+1. **Core:** one program depends on the order in which semantic memory returns attributes (section 8.3). Run by itself, it is the same.
+2. **Working-memory activation:** one program prints lines of `trace --wma` in another order (section 8.3).
+3. **Chunking:** one program differs only in how an error line is indented, and only when it runs after other programs in the same Soar process.
+4. **Commands:** `smem` prints its memory usage, which is not the same number in the two programs.
+5. **`explain`:** three programs print a few lines differently. In the 11 where Soar crashes, the two print the same until then.
+6. **Task families:** towers-of-hanoi-mea takes one decision less, because of a correction (section 7.1, item 5).
+
+**Speed.** On the task families, kernel time was 0.78 times Soar's with learning off and 0.81 times with chunking (geometric means).
 
 **Memory.** While running, and at the peak of loading large sets of rules, about the same as Soar's.
