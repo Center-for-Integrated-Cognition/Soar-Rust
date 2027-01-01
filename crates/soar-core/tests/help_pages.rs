@@ -22,7 +22,7 @@ fn own_commands_have_pages() {
 #[test]
 fn differences_are_on_the_pages() {
     let a = Agent::new();
-    for (c, what) in [("decide", "budget"), ("epmem", "^require"), ("rl", "corrected"), ("production", "--whole-file")] {
+    for (c, what) in [("decide", "budget"), ("epmem", "^require"), ("rl", "corrected"), ("production", "--whole-file"), ("save", "rete-network"), ("load", "rete-network"), ("stats", "--memory")] {
         if (c == "epmem" && !cfg!(feature = "epmem")) || (["decide", "rl"].contains(&c) && !cfg!(feature = "rl")) {
             continue;
         }
