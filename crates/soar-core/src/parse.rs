@@ -1210,6 +1210,17 @@ pub fn prod_meta(name: &str) -> ProdMeta {
     PROD_META.with(|m| m.borrow().get(name).cloned().unwrap_or_default())
 }
 
+pub fn set_prod_meta(name: &str, meta: ProdMeta) {
+    // (most rules have nothing there to keep)
+    PROD_META.with(|m| {
+        if meta == ProdMeta::default() {
+            m.borrow_mut().remove(name);
+        } else {
+            m.borrow_mut().insert(name.to_string(), meta);
+        }
+    });
+}
+
 /// `f` of a production's `ProdMeta` (nothing for one without).
 pub fn with_prod_meta<T: Default>(name: &str, f: impl FnOnce(&ProdMeta) -> T) -> T {
     PROD_META.with(|m| m.borrow().get(name).map(f).unwrap_or_default())
@@ -1287,14 +1298,7 @@ pub fn parse_production(p: &mut P, name: &str) -> R<Production> {
         return Err("only an RL rule can have numbers after its value (count, variance)".into());
     }
     meta.dot_letters = PARSE_DOT.with(|w| std::mem::take(&mut *w.borrow_mut()));
-    // (most rules have nothing there to keep)
-    PROD_META.with(|m| {
-        if meta == ProdMeta::default() {
-            m.borrow_mut().remove(name);
-        } else {
-            m.borrow_mut().insert(name.to_string(), meta);
-        }
-    });
+    set_prod_meta(name, meta);
     // (a file's rules are all held until they go to the kernel: no spare room)
     cs.shrink_to_fit();
     acts.shrink_to_fit();
@@ -1369,6 +1373,11 @@ const SYM_CHAR: [bool; 128] = {
     }
     t
 };
+
+/// Whether a text is made of symbol characters only.
+pub fn sym_chars(s: &str) -> bool {
+    !s.is_empty() && sym_run(s.as_bytes(), 0) == s.len()
+}
 
 /// The length of the run of symbol characters at `i`.
 fn sym_run<T: Ch>(cs: &[T], i: usize) -> usize {

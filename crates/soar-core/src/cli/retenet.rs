@@ -11,7 +11,7 @@ use crate::kernel::rete::{Kind, RC};
 use crate::kernel::retefile::{self as rf, Arg, Extra, FAct, FNode, FProd, FVal, Join, Names};
 use crate::sym::{IStr, Sym};
 use crate::syntax::*;
-use std::collections::{HashMap, HashSet};
+use crate::kernel::fx::{FxMap as HashMap, FxSet as HashSet};
 use std::rc::Rc;
 
 /// A condition on the way down a file's network.
@@ -61,6 +61,8 @@ struct Rebuild {
     /// left-unlinked.
     seen: usize,
     unlinked: Vec<bool>,
+    /// A variable got its name here.
+    named: bool,
 }
 
 fn text_of(s: &Sym) -> String {
@@ -79,6 +81,7 @@ impl Rebuild {
             }
         };
         self.used.insert(v.clone());
+        self.named = true;
         v
     }
     /// The variable of a field so many levels up (named now if the file does not name it).
@@ -179,21 +182,63 @@ impl Rebuild {
         }
         Ok(out)
     }
+    /// A variable that only the actions have.
+    fn new_var(&mut self, i: u64) -> Result<String, String> {
+        let i = i as usize;
+        if i > 100_000 {
+            return Err("a variable's number is too large".into());
+        }
+        while self.unbound.len() <= i {
+            let v = self.fresh('n');
+            self.unbound.push(v);
+        }
+        Ok(self.unbound[i].clone())
+    }
+    /// A value that is no function call.
+    fn plain(&mut self, v: &FVal) -> Result<Option<RVal>, String> {
+        Ok(Some(match v {
+            FVal::Sym(s) => RVal::Sym(s.clone()),
+            FVal::Loc(f, up) => RVal::Var(self.at(*f, *up)?),
+            FVal::Unbound(i) => RVal::Var(self.new_var(*i)?),
+            FVal::Call(..) => return Ok(None),
+        }))
+    }
+    /// The actions as the parser makes them of their text, each with its kind of preference.
+    /// `None`: one is of a kind that is left to the parser.
+    fn plain_acts(&mut self, acts: &[FAct]) -> Result<Option<Vec<(Action, u8)>>, String> {
+        let mut out = Vec::with_capacity(acts.len());
+        for a in acts {
+            let FAct::Make { id, attr, value, ty, referent, .. } = a else { return Ok(None) };
+            let (Some(RVal::Var(id)), Some(attr), Some(value)) = (self.plain(id)?, self.plain(attr)?, self.plain(value)?) else { return Ok(None) };
+            let r = match referent {
+                Some(r) => match self.plain(r)? {
+                    Some(r) => Some(r),
+                    None => return Ok(None),
+                },
+                None => None,
+            };
+            use PrefKind::*;
+            let op = matches!(&attr, RVal::Sym(Sym::Str(s)) if s == "operator");
+            let act = match (op, *ty, r) {
+                (false, 0, None) => Action::Make(id, attr, value),
+                (false, 2, None) => Action::Remove(id, attr, value),
+                (true, k @ (0..=3 | 5 | 7 | 8), None) => {
+                    let k = [Acceptable, Require, Reject, Prohibit, Acceptable, UnaryIndiff, Acceptable, Best, Worst][k as usize];
+                    Action::Pref(id, value, k, None, None)
+                }
+                (true, k @ (9 | 11 | 12), Some(r @ RVal::Var(_))) => Action::Pref(id, value, [BinaryIndiff, Better, Worse][(k as usize).saturating_sub(10)], Some(r), None),
+                (true, 13, Some(RVal::Sym(n @ (Sym::Int(_) | Sym::Float(_))))) => Action::Pref(id, value, NumericIndiff, None, Some(n)),
+                _ => return Ok(None),
+            };
+            out.push((act, *ty));
+        }
+        Ok(Some(out))
+    }
     fn val(&mut self, v: &FVal) -> Result<String, String> {
         Ok(match v {
             FVal::Sym(s) => text_of(s),
             FVal::Loc(f, up) => format!("<{}>", self.at(*f, *up)?),
-            FVal::Unbound(i) => {
-                let i = *i as usize;
-                if i > 100_000 {
-                    return Err("a variable's number is too large".into());
-                }
-                while self.unbound.len() <= i {
-                    let v = self.fresh('n');
-                    self.unbound.push(v);
-                }
-                format!("<{}>", self.unbound[i])
-            }
+            FVal::Unbound(i) => format!("<{}>", self.new_var(*i)?),
             FVal::Call(f, args) => {
                 let mut t = if matches!(f.as_str(), "+" | "-") { f.clone() } else { Sym::Str(f.as_str().into()).to_soar() };
                 for a in args {
@@ -208,7 +253,6 @@ impl Rebuild {
         match a {
             FAct::Call(c) => self.val(c),
             FAct::Make { id, attr, value, ty, referent, .. } => {
-                const PREFS: [&str; 14] = [" +", " !", " -", " ~", " @", " =", " &", " >", " <", " =", " &", " >", " <", " ="];
                 let mut t = format!("({} ^{} {}", self.val(id)?, self.val(attr)?, self.val(value)?);
                 t.push_str(PREFS.get(*ty as usize).ok_or("a preference is of an unknown kind")?);
                 if let Some(r) = referent {
@@ -219,6 +263,171 @@ impl Rebuild {
                 Ok(t + ")")
             }
         }
+    }
+}
+
+/// The sign of each kind of preference (`PreferenceType`).
+const PREFS: [&str; 14] = [" +", " !", " -", " ~", " @", " =", " &", " >", " <", " =", " &", " >", " <", " ="];
+
+/// Writes the text of a rule whose conditions and actions are of the common kinds, and notes its
+/// constants as the loader of a text does. Each method is `false` for what it leaves to the
+/// parser: a file can hold what no text says.
+struct Plain<'a> {
+    out: String,
+    consts: &'a mut dyn FnMut(&Sym),
+}
+
+impl Plain<'_> {
+    fn var(&mut self, v: &str) -> bool {
+        self.out.push('<');
+        self.out.push_str(v);
+        self.out.push('>');
+        crate::parse::sym_chars(v)
+    }
+    fn sym(&mut self, s: &Sym) -> bool {
+        use std::fmt::Write;
+        match s {
+            Sym::Str(t) => {
+                let t: &str = t;
+                let letter = t.as_bytes().first().is_some_and(|c| c.is_ascii_alphabetic());
+                if letter && t.bytes().all(|c| c.is_ascii_alphabetic()) {
+                    self.out.push_str(t);
+                } else {
+                    let plain = |c: u8| c.is_ascii_alphanumeric() || b" -_*$%&/?:+!.,;()".contains(&c);
+                    if !t.bytes().any(|c| c.is_ascii_alphanumeric()) || !t.bytes().all(plain) {
+                        return false;
+                    }
+                    if crate::sym::needs_quote(t) {
+                        self.out.push('|');
+                        self.out.push_str(t);
+                        self.out.push('|');
+                    } else if letter && crate::parse::sym_chars(t) {
+                        self.out.push_str(t);
+                    } else {
+                        return false;
+                    }
+                }
+                if t == "sp" {
+                    return true;
+                }
+            }
+            Sym::Int(i) => write!(self.out, "{}", i).unwrap(),
+            Sym::Float(b) if f64::from_bits(*b).is_finite() => self.out.push_str(&text_of(s)),
+            _ => return false,
+        }
+        (self.consts)(s);
+        true
+    }
+    fn term(&mut self, t: &Term) -> bool {
+        match t {
+            Term::Var(v) => self.var(v),
+            Term::Sym(s) => self.sym(s),
+        }
+    }
+    fn test(&mut self, t: &Test) -> bool {
+        if t.len() > 1 {
+            self.out.push_str("{ ");
+        }
+        for (i, s) in t.iter().enumerate() {
+            if i > 0 {
+                self.out.push(' ');
+            }
+            let ok = match s {
+                STest::Var(v) => self.var(v),
+                STest::Const(c) => self.sym(c),
+                STest::Rel(r, x) => {
+                    self.out.push_str(r.to_soar());
+                    if *r == RelOp::ConstMatch {
+                        (self.consts)(&Sym::Str("$$".into()));
+                    }
+                    self.out.push(' ');
+                    self.term(x)
+                }
+                STest::Disj(v) if !v.is_empty() => {
+                    self.out.push_str("<<");
+                    let ok = v.iter().all(|c| {
+                        self.out.push(' ');
+                        self.sym(c)
+                    });
+                    self.out.push_str(" >>");
+                    ok
+                }
+                _ => false,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        if t.len() > 1 {
+            self.out.push_str(" }");
+        }
+        !t.is_empty()
+    }
+    fn cond(&mut self, c: &RC) -> bool {
+        match c {
+            RC::Pos(p) | RC::Neg(p) => {
+                self.out.push_str(if matches!(c, RC::Neg(_)) { " -(" } else { " (" });
+                if p.goal {
+                    self.out.push_str("state ");
+                    (self.consts)(&Sym::Str("state".into()));
+                }
+                if !matches!(p.id.as_slice(), [STest::Var(_)]) || !self.test(&p.id) {
+                    return false;
+                }
+                self.out.push_str(" ^");
+                if !self.test(&p.attr) {
+                    return false;
+                }
+                self.out.push(' ');
+                if !self.test(&p.val) {
+                    return false;
+                }
+                self.out.push_str(if p.acc { " +)\n" } else { ")\n" });
+                true
+            }
+            RC::Ncc(v) => {
+                self.out.push_str(" -{\n");
+                let ok = !v.is_empty() && v.iter().all(|c| self.cond(c));
+                self.out.push_str(" }\n");
+                ok
+            }
+        }
+    }
+    fn val(&mut self, v: &RVal) -> bool {
+        match v {
+            RVal::Var(v) => self.var(v),
+            RVal::Sym(s) => self.sym(s),
+            RVal::Call(..) => false,
+        }
+    }
+    fn act(&mut self, a: &Action, ty: u8) -> bool {
+        let op = RVal::Sym(Sym::Str("operator".into()));
+        let (id, attr, v, r) = match a {
+            Action::Make(i, a, v) | Action::Remove(i, a, v) => (i, a, v, None),
+            Action::Pref(i, v, _, r, n) => (i, &op, v, r.clone().or(n.clone().map(RVal::Sym))),
+            _ => return false,
+        };
+        self.out.push_str(" (");
+        if !self.var(id) {
+            return false;
+        }
+        self.out.push_str(" ^");
+        if !self.val(attr) {
+            return false;
+        }
+        self.out.push(' ');
+        if !self.val(v) {
+            return false;
+        }
+        self.out.push_str(PREFS[ty as usize]);
+        if let Some(r) = r {
+            self.out.push(' ');
+            if !self.val(&r) {
+                return false;
+            }
+        }
+        self.out.push_str(")\n");
+        true
     }
 }
 
@@ -286,12 +495,71 @@ fn count(cs: &[Rc<C>]) -> usize {
     cs.iter().map(|c| if let C::Ncc(v) = &**c { count(v) } else { 1 }).sum()
 }
 
-fn ready(p: &FProd, conds: &[Rc<C>], tok: &mut dyn FnMut(&crate::parse::Tok)) -> Result<Ready, String> {
+/// The rule and its text, if it is made of what is most common (`Plain`): then it does not have to be
+/// written and parsed.
+fn plain_rule(p: &FProd, ty: ProdType, rcs: &[RC], acts: Vec<(Action, u8)>, consts: &mut dyn FnMut(&Sym)) -> Option<(Production, String)> {
+    let doc_ok = |d: &String| d.bytes().all(|c| (b' '..=b'~').contains(&c) && c != b'"' && c != b'\\');
+    let name_ok = crate::parse::sym_chars(&p.name) && p.name.as_bytes()[0].is_ascii_alphabetic() && crate::parse::soar_name_ok(&p.name);
+    if ty == ProdType::Template || !name_ok || !p.extra.evidence.is_empty() || !p.doc.iter().all(doc_ok) || (ty == ProdType::Chunk && !cfg!(feature = "chunking")) {
+        return None;
+    }
+    // (the constants are noted only once the whole rule is known to be plain)
+    let mut seen: Vec<Sym> = vec![];
+    let mut note = |s: &Sym| seen.push(s.clone());
+    let mut w = Plain { out: head(p, ty), consts: &mut note };
+    if !rcs.iter().all(|c| w.cond(c)) {
+        return None;
+    }
+    w.out.push_str("-->\n");
+    if !acts.iter().all(|(a, k)| w.act(a, *k)) {
+        return None;
+    }
+    let text = w.out;
+    crate::config::tok_const(&crate::parse::Tok::Sym(p.name.as_str().into()), &mut |y| consts(&y));
+    seen.iter().for_each(consts);
+    let meta = crate::parse::ProdMeta { doc: p.doc.clone(), default: ty == ProdType::Default, interrupt: p.extra.interrupt, ..Default::default() };
+    crate::parse::set_prod_meta(&p.name, meta);
+    let rule = Production {
+        name: p.name.clone(),
+        conds: vec![],
+        acts: acts.into_iter().map(|a| a.0).collect(),
+        lits: vec![],
+        support: [None, Some(true), Some(false)].get(p.support as usize).copied().flatten(),
+        template: false,
+        chunk: ty == ProdType::Chunk,
+        src: Default::default(),
+    };
+    Some((rule, text))
+}
+
+/// A rule's text up to its conditions.
+fn head(p: &FProd, ty: ProdType) -> String {
+    let mut t = String::with_capacity(256);
+    t.push_str(&p.name);
+    t.push('\n');
+    if let Some(d) = &p.doc {
+        t.push_str(&format!(" \"{}\"\n", d.replace('\\', "\\\\").replace('"', "\\\"")));
+    }
+    let flags = [
+        (ty == ProdType::Default, " :default\n"),
+        (ty == ProdType::Chunk, " :chunk\n"),
+        (ty == ProdType::Template, " :template\n"),
+        (p.support == 1, " :o-support\n"),
+        (p.support == 2, " :i-support\n"),
+        (p.extra.interrupt, " :interrupt\n"),
+    ];
+    flags.iter().filter(|f| f.0).for_each(|f| t.push_str(f.1));
+    t
+}
+
+/// `parse`: only by way of the text, as every rule can go. (The conditions of `Ready::rule` are
+/// not read: `rcs` has them.)
+fn ready(p: &FProd, conds: &[Rc<C>], parse: bool, consts: &mut dyn FnMut(&Sym)) -> Result<Ready, String> {
     let mut names: Vec<Names> = p.names.clone().unwrap_or_else(|| vec![Names::default(); count(conds)]);
     names.reverse();
     let mut used: HashSet<String> = names.iter().flatten().flatten().cloned().collect();
     used.extend(p.unbound.iter().cloned());
-    let mut b = Rebuild { names, vars: vec![], unbound: p.unbound.clone(), used, last: HashMap::new(), above: vec![], seen: 0, unlinked: vec![] };
+    let mut b = Rebuild { names, vars: vec![], unbound: p.unbound.clone(), used, last: HashMap::default(), above: vec![], seen: 0, unlinked: vec![], named: false };
     let ty = match p.ty {
         0 => ProdType::User,
         1 => ProdType::Default,
@@ -299,32 +567,32 @@ fn ready(p: &FProd, conds: &[Rc<C>], tok: &mut dyn FnMut(&crate::parse::Tok)) ->
         4 => ProdType::Template,
         _ => return Err("it is a justification".into()),
     };
-    // (twice: the first time names what the file has no name for)
-    let (mut rcs, mut acts) = (vec![], vec![]);
+    // (again if something got a name on the way: what came before it lacks that name)
+    let (mut rcs, mut plain, mut acts) = (vec![], None, vec![]);
     for _ in 0..2 {
-        (b.seen, b.above, b.unlinked) = (0, vec![], vec![]);
+        (b.seen, b.above, b.unlinked, b.named) = (0, vec![], vec![], false);
         b.vars.clear();
         rcs = b.conds(conds)?;
-        acts = p.acts.iter().map(|a| b.act(a, &p.extra.evidence)).collect::<Result<Vec<_>, _>>()?;
+        plain = if parse { None } else { b.plain_acts(&p.acts)? };
+        if plain.is_none() {
+            acts = p.acts.iter().map(|a| b.act(a, &p.extra.evidence)).collect::<Result<Vec<_>, _>>()?;
+        }
+        if !b.named {
+            break;
+        }
     }
     turn(&mut rcs);
-    let mut t = format!("{}\n", p.name);
-    if let Some(d) = &p.doc {
-        t.push_str(&format!(" \"{}\"\n", d.replace('\\', "\\\\").replace('"', "\\\"")));
+    if let Some(a) = plain {
+        if let Some((rule, text)) = plain_rule(p, ty, &rcs, a, consts) {
+            return Ok(Ready { rule, text, ty, rcs, unlinked: b.unlinked });
+        }
+        acts = p.acts.iter().map(|a| b.act(a, &p.extra.evidence)).collect::<Result<Vec<_>, _>>()?;
     }
-    let flags = [
-        (ty == ProdType::Default, ":default"),
-        (ty == ProdType::Chunk, ":chunk"),
-        (ty == ProdType::Template, ":template"),
-        (p.support == 1, ":o-support"),
-        (p.support == 2, ":i-support"),
-        (p.extra.interrupt, ":interrupt"),
-    ];
-    flags.iter().filter(|f| f.0).for_each(|f| t.push_str(&format!(" {}\n", f.1)));
+    let mut t = head(p, ty);
     rcs.iter().for_each(|c| cond_text(c, &mut t));
     t.push_str("-->\n");
     acts.iter().for_each(|a| t.push_str(&format!(" {}\n", a)));
-    let (_, r) = crate::parse::parse_rule_block(t.as_bytes(), false, tok);
+    let (_, r) = crate::parse::parse_rule_block(t.as_bytes(), false, &mut |t| crate::config::tok_const(t, &mut |y| consts(&y)));
     Ok(Ready { rule: r?, text: t, ty, rcs, unlinked: b.unlinked })
 }
 
@@ -384,7 +652,7 @@ impl Agent {
     /// The rules in the Rete as a file has them.
     fn net_rules(&mut self) -> HashMap<u32, FProd> {
         let by_name: HashMap<String, usize> = self.pm.iter().enumerate().map(|(i, p)| (p.name.clone(), i)).collect();
-        let mut out = HashMap::new();
+        let mut out = HashMap::default();
         for i in 0..self.k.prods.len() as u32 {
             let q = &self.k.prods[i as usize];
             if q.excised || q.p_node == NIL {
@@ -424,7 +692,7 @@ impl Agent {
                     b.clear();
                 }
                 // (the reorderer's own variables take the names that `print` shows)
-                let mut own: HashMap<String, String> = HashMap::new();
+                let mut own: HashMap<String, String> = HashMap::default();
                 for (x, y) in a.iter().zip(&b) {
                     for (s, t) in [(&x.id, &y.id), (&x.attr, &y.attr), (&x.val, &y.val)] {
                         if let (Some(Term::Var(s)), Some(Term::Var(t))) = (crate::matching::eq_term(s), crate::matching::eq_term(t)) {
@@ -445,7 +713,7 @@ impl Agent {
                         used.insert(name(v));
                     }
                 }
-                let mut given = HashSet::new();
+                let mut given = HashSet::default();
                 let mut free = |i: usize, field: usize| {
                     // (as `print` names it, if the two lists of conditions go together)
                     let shown = b.get(i).and_then(|p| match crate::matching::eq_term([&p.id, &p.attr, &p.val][field]) {
@@ -467,7 +735,7 @@ impl Agent {
                     v
                 };
                 let mut names = vec![];
-                names_of(&rcs, &|v| name(v), &mut free, &mut HashSet::new(), &mut 0, &mut names);
+                names_of(&rcs, &|v| name(v), &mut free, &mut HashSet::default(), &mut 0, &mut names);
                 names.reverse();
                 f.names = Some(names);
                 f.unbound = unbound.iter().map(|v| name(v)).collect();
@@ -503,19 +771,19 @@ impl Agent {
         let mut rules = vec![];
         rules_of(top, &mut vec![], &mut rules);
         let mut consts: Vec<Sym> = vec![];
-        let mut known: HashSet<Sym> = HashSet::new();
-        let mut names = HashSet::new();
+        let mut known: HashSet<Sym> = HashSet::default();
+        let mut names = HashSet::default();
         let mut add = vec![];
         for (mut p, conds) in rules {
             p.extra = extra.remove(&p.name).unwrap_or_default();
             let r = if names.insert(p.name.clone()) {
-                ready(&p, &conds, &mut |t| {
-                    crate::config::tok_const(t, &mut |y| {
-                        if known.insert(y.clone()) {
-                            consts.push(y);
-                        }
-                    })
-                })
+                let mut note = |y: &Sym| {
+                    if !known.contains(y) {
+                        known.insert(y.clone());
+                        consts.push(y.clone());
+                    }
+                };
+                ready(&p, &conds, false, &mut note)
             } else {
                 Err("its name is used twice".into())
             };
@@ -610,5 +878,56 @@ impl Agent {
         }
         o.push_str("\n(What the kernel holds; the texts of rules and semantic and episodic memory are not counted.)\n");
         o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rule that is not written and parsed is the same as one that is: its text, actions, notes and
+    /// constants, and a rule that the parser is left to is one with something it is needed for.
+    #[test]
+    fn plain_rules_are_the_parsed_ones() {
+        let rules = [
+            (true, r#"{a1b "a doc" (state <s> ^superstate nil ^io.input-link <i>) --> (<s> ^x 1 ^|y z| 2.5 ^S1 |S1| ^foo <f> ^sp sp ^b -3) (<f> ^|1| |2.5| ^<s> x)}"#),
+            (true, "{b2b :default (state <s> ^x { <x> > 0 <=> 1.5 << 2.25 a |b c| >> } ^{ <> io <a> } <x>) -(<s> ^y { <> <x> < 0 }) -{(<s> ^f <f>) -{(<f> ^n <x>)}} --> (<s> ^x <x> - ^<a> z)}"),
+            (true, "{c3c :i-support (state <s> ^operator <o> + ^operator { <> <o> <p> } + ^v { $$ <v> <v> }) --> (<s> ^operator <o> + ! ~ > < = ^operator <o> > <p> ^operator <o> < <p> ^operator <o> = <p> ^operator <p> = 0.1 ^operator <p> - )}"),
+            (true, "{d4d :o-support :interrupt (state <s> ^operator.name go) --> (<s> ^operator <n> + = 2) (<n> ^name |a b|)}"),
+            (false, "{e5e (state <s> ^x <x>) --> (<s> ^y (+ <x> 1)) (write |a|)}"),
+            (false, "{f6f :template (state <s> ^operator <o> + ^x <x>) --> (<s> ^operator <o> = 0.5)}"),
+            (false, "{g7g (state <s> ^x { <x> @+ }) --> (<s> ^y <x>)}"),
+            (false, r#"{h8h "a \"b\" c" (state <s> ^x |a\|b|) --> (<s> ^y |#|)}"#),
+        ];
+        let a = crate::embed::Agent::new();
+        for (_, r) in &rules {
+            a.execute(&format!("sp {r}")).unwrap();
+        }
+        let path = std::env::temp_dir().join(format!("soar-plain-{}.rete", std::process::id()));
+        a.execute(&format!("save rete-network -s {}", path.display())).unwrap();
+        let (top, mut extra) = rf::read(&std::fs::read(&path).unwrap()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let mut found = vec![];
+        rules_of(top, &mut vec![], &mut found);
+        assert_eq!(found.len(), rules.len());
+        for (mut p, conds) in found {
+            p.extra = extra.remove(&p.name).unwrap_or_default();
+            let get = |parse: bool| {
+                let mut consts: Vec<Sym> = vec![];
+                let r = ready(&p, &conds, parse, &mut |s| {
+                    if !consts.contains(s) {
+                        consts.push(s.clone());
+                    }
+                });
+                (r.unwrap(), crate::parse::prod_meta(&p.name), consts)
+            };
+            let (x, y) = (get(false), get(true));
+            let plain = rules.iter().find(|r| r.1[1..].starts_with(&p.name)).unwrap().0;
+            assert_eq!(x.0.rule.conds.is_empty(), plain, "{}", p.name);
+            assert_eq!(x.0.text, y.0.text);
+            assert_eq!((&x.0.rule.acts, x.0.rule.support, x.0.rule.template, x.0.rule.chunk), (&y.0.rule.acts, y.0.rule.support, y.0.rule.template, y.0.rule.chunk), "{}", p.name);
+            assert!(x.0.rcs == y.0.rcs && x.0.ty == y.0.ty && x.0.unlinked == y.0.unlinked);
+            assert_eq!((x.1, x.2), (y.1, y.2), "{}", p.name);
+        }
     }
 }

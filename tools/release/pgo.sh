@@ -33,6 +33,9 @@ for a in fifteen-puzzle/fifteen-puzzle.soar water-jug-look-ahead/water-jug-look-
     esac
     train "$SOAR_AGENTS/$(dirname $a)" "$(basename $a)" 5000
 done
+# (the rules of a Rete file)
+printf "source %s\nsave rete-network -s $RAW/net\nload rete-network -l $RAW/net\nload rete-network -l $RAW/net\n" BW-Hierarchical-LA.soar > "$RAW/cmds.txt"
+(cd "$SOAR_AGENTS/BW-Hierarchical-LA" && "$B" --commands "$RAW/cmds.txt" >/dev/null 2>&1) || echo "pgo: training run failed: rete-network" >&2
 for e in $PGO_EXTRA; do
     train "${e%%:*}" "$(echo "$e" | cut -d: -f2)" "${e##*:}"
 done
