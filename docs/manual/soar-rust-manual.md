@@ -5,7 +5,6 @@
 Version 0.1.0, 1 January 2027 (draft)
 
 > **Draft status.** This draft describes the `main` branch at commit `5db34ed`, with the `help` pages as this manual gives them.
-> `version` says 0.0.8 until the release is built.
 >
 > Sections marked **[EXPERIMENTAL]** describe features that work, but are new and may change in a later release.
 > They are off by default. In this version that is [section 6, Learning with uncertainty](#6-learning-with-uncertainty-experimental).

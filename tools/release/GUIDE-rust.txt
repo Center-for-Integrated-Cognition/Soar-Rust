@@ -36,7 +36,7 @@ There are these ways in, plus the command line:
    memory, rules, timeline and breakpoints, Fast Execution, smem/epmem/RL views, the
    datamap check, and (from 0.0.7, with debugger 0.2.0) stepping back: the kernel keeps
    snapshots of each agent with the "snapshot" command. Chunk explanations work from the
-   version after 0.0.8 on.
+   0.1.0 on.
    Easier: the debugger's "Start Soar-Rust" button (debugger 0.2.0 and later) finds the
    newest soar-sml installed on the computer, starts it and attaches, with stepping back
    and checkpoints. It looks in the folder named by SOAR_RUST_HOME, on the PATH, and in
@@ -76,6 +76,21 @@ There are these ways in, plus the command line:
 SVS: SGEL input (SendSVSInput / the svs command), the svs inspection paths, svs_query,
 and the viewer connection (svs connect_viewer PORT) work as in 9.6.6. As in 9.6.6, SVS is
 off until the agent runs "svs --enable".
+
+Changes in 0.1.0
+================
+docs/soar-rust-manual.md describes all of these.
+- New: chunk explanations ("explain", "visualize") and chunk statistics ("chunk stats"),
+  "trace --backtracing", "save percepts" / "load percepts", "save rete-network" /
+  "load rete-network" (Soar's file format), "stats --rete", "stats --memory", and "help"
+  pages for what only Soar-Rust has.
+- On by default, and not as in 9.6.6: eligibility traces in reinforcement learning, and
+  more exact chunks over semantic memory (see "Things to be aware of").
+- Experimental, off by default: "decide confidence", an impasse when reinforcement learning
+  is not sure, and the rules in library/ that use it.
+- Python, in-process: "stop" given from a callback while the agent runs ends the run, as in
+  9.6.6. Before, it was refused.
+- Rules load in one pass, with about as much memory as in 9.6.6.
 
 Changes in 0.0.7
 ================
@@ -197,7 +212,7 @@ Things to be aware of
   hash order and that have no effect on behaviour: the timetag order of elements
   retrieved from smem and epmem, the order of "trace --wma" activation lines, and which
   object SVS's closest/farthest/largest/smallest filters pick on exact ties.
-- Six settings are on by default and differ from 9.6.6:
+- Seven settings are on by default and differ from 9.6.6:
     chunk add-ltm-links on          (off by default in 9.6.6: identifiers that a chunk makes
                                      keep their links to semantic memory)
     chunk smem-cue-tests on         (chunks over smem also test which memory the cue named,
@@ -219,7 +234,9 @@ Things to be aware of
     levels fast on                  (faster identifier-level updates; same results as
                                      9.6.6's walk in every test. SOAR_FAST_LEVELS=0 for the
                                      walk itself)
-  Turn the first three off if you need output identical to 9.6.6.
+    rl --set eligibility-trace-decay-rate 0.8  (0 in 9.6.6, which turns traces off; values
+                                     and choices of agents that learn with RL differ)
+  Turn the first three and the last off if you need output identical to 9.6.6.
 - Databases. smem and epmem in memory behave as in 9.6.6. With "database file" they are
   saved in Soar-Rust's own file format, not SQLite: Soar 9.6.6 .sqlite databases cannot be
   opened, and Soar-Rust's files cannot be opened by Soar. Move semantic knowledge as text
