@@ -398,9 +398,9 @@ These commands are Soar's. What they print differs in places:
 3. **Before saving, use `init-soar`** if the agent has run: justifications cannot be saved, and the command is refused while there are any.
 4. **More is kept than in Soar:** `:interrupt` flags, the evidence behind RL values (section 6.6), and all digits of floating-point
    numbers (Soar keeps six decimals). Soar skips these additions.
-5. **It is not faster here than loading the text**, as it is in Soar. Soar makes its network straight from the file. Soar-Rust
-   turns each rule of the file back into text and then loads that text, so it does the work of both. 20,000 generated rules took about
-   0.7 seconds from a Rete file and 0.5 seconds from a `.soar` file. The use of a Rete file is to exchange a network with Soar.
+5. **It is only a little faster here than loading the text.** 20,000 generated rules took about 0.43 seconds from a Rete file and 0.48 seconds
+   from a `.soar` file. In Soar the gain is larger, because Soar makes its network straight from the file. Soar-Rust builds it again rule by
+   rule. Rules with function calls in their actions, templates and a few rare tests are also parsed as text, as in a `.soar` file.
 6. A file whose name ends in `.Z` is not compressed.
 
 ---

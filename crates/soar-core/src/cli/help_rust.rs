@@ -289,8 +289,8 @@ lists the tables of Soar-Rust's kernel.
 "),
     (true, "load", "load rete-network reads the files of Soar 9.6.6 too. It replaces all rules and
 starts the agent over; settings and semantic memory stay. A file that cannot be
-read leaves the agent as it was. It is not faster than loading the same rules as
-text. A file whose name ends in .Z is not uncompressed.
+read leaves the agent as it was. It is only a little faster than loading the
+same rules as text. A file whose name ends in .Z is not uncompressed.
 
 load library is not available: Soar-Rust does not load extensions in shared
 libraries.
