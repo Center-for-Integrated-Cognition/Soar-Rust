@@ -4,7 +4,7 @@
 
 Version 0.1.0, 1 January 2027 (draft)
 
-> **Draft status.** This draft describes the `main` branch at commit `5665444`, with the `help` pages and `chunk ?` as this manual gives them.
+> **Draft status.** This draft describes the `main` branch at commit `5db34ed`, with the `help` pages as this manual gives them.
 > `version` says 0.0.8 until the release is built.
 >
 > Sections marked **[EXPERIMENTAL]** describe features that work, but are new and may change in a later release.
@@ -377,6 +377,32 @@ a sourced file to all of that file's rules, also those above them. With no value
 matching cost. `stats --graph tokens` sends the count to the Java Debugger's chart view (section 9.4). They cost
 nothing while they are off.
 
+### 4.8 Statistics on the matcher, memory and learning
+
+These commands are Soar's. What they print differs in places:
+
+| Command | Prints | Different from Soar |
+|---|---|---|
+| `stats --rete` (`-r`) | The nodes of the Rete by type, how many there would be without sharing, and the number of live tokens | Soar shows counts of activations in place of the tokens, and they are always 0 in its release |
+| `stats --memory` (`-m`) | Bytes in use, and the items used and free in each table of the kernel | The tables are Soar-Rust's own. The texts of rules, semantic memory and episodic memory are not counted |
+| `chunk stats`, `chunk --stats`, `stats --learning` | The statistics on chunking | In Soar, `chunk --stats` prints the summary of settings |
+
+### 4.9 Rules in a Rete file
+
+`save rete-network --save <file>` writes all rules to one binary file, and `load rete-network --load <file>` reads it
+(`-s` and `-l` for short). The format is Soar's, and each program loads the other's files.
+
+1. **What is in the file:** rules and chunks, with the values of RL rules. Settings, semantic memory and episodic memory are not in it;
+   `save agent` writes settings and semantic memory.
+2. **Loading replaces all rules** and starts the agent over, as `init-soar` does. Settings and semantic memory stay as they are.
+   A file that cannot be read leaves the agent as it was.
+3. **Before saving, use `init-soar`** if the agent has run: justifications cannot be saved, and the command is refused while there are any.
+4. **More is kept than in Soar:** `:interrupt` flags, the evidence behind RL values (section 6.6), and all digits of floating-point
+   numbers (Soar keeps six decimals). Soar skips these additions.
+5. **It is not faster here than loading the text.** 20,000 generated rules took about 0.8 seconds from a Rete file and 0.5 seconds from a
+   `.soar` file. Its use is to pass on a network in one file, or to exchange it with Soar.
+6. A file whose name ends in `.Z` is not compressed.
+
 ---
 
 ## 5. New commands
@@ -569,10 +595,7 @@ Semantic and episodic memory files, including those made by `smem --backup` and 
 **Soar cannot open them, and Soar-Rust cannot open Soar's SQLite files.** To move semantic knowledge, use text: `smem --export`,
 or `smem --add` in a `.soar` file. There is no such way for episodes.
 
-Files of `save rete-network` are in Soar's format, and each program loads the other's. Soar-Rust also keeps what Soar's file has no
-place for: `:interrupt` flags, the evidence behind RL values, and all digits of floating-point numbers (Soar keeps six decimals).
-As in Soar, loading a file replaces all rules and starts the agent over, and `init-soar` is needed before saving when there are
-justifications.
+Files of `save rete-network` are in Soar's format, and each program loads the other's (section 4.9).
 
 ### 8.2 Not available
 
@@ -592,8 +615,7 @@ These orders follow memory addresses or hash tables in Soar, so Soar-Rust does n
 ### 8.4 Small differences
 
 1. Rules that differ only in the order of tests inside a negated condition count as duplicates. In Soar they are different rules.
-2. `stats --memory` lists the tables of Soar-Rust's kernel, not Soar's memory pools. `stats --rete` shows the number of live tokens where
-   Soar shows counts of activations, which are always 0 in its release.
+2. `stats --memory` and `stats --rete` show other numbers than in Soar (section 4.8).
 3. A rule whose new identifier appears only as an argument of a function is accepted. Soar refuses it.
 4. Some error messages have other words, for example for a missing folder or a malformed action.
 5. Soar's warning "WME added and removed in same phase" is not printed.
@@ -788,6 +810,7 @@ Build `soar-core` with the feature `soar-rust` to get all the memories and learn
 2. Use `decide confidence evidence off` before you save rules (section 6.6).
 3. Chunks that test a link, as in `{ <o> @ 12 }`, are valid in Soar. They only match if semantic memory has the same numbers.
 4. Rules that use `^require` or `^changes` on an episodic memory command do not work in Soar.
+5. Soar loads a Rete file that Soar-Rust saved (section 4.9), but not the settings, which are not in it.
 
 ### 10.3 Reporting a problem
 

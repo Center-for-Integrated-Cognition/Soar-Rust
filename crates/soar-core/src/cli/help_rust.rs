@@ -270,11 +270,28 @@ Use --export and --add to move knowledge.
 "),
     (true, "stats", "--track, --cycle and --cycle-csv also show the number of live Rete tokens, a
 measure of matching cost. 'stats --graph tokens' sends it to the Java Debugger's
-chart view. --memory lists the tables of Soar-Rust's kernel. --rete shows the
-number of live tokens in place of Soar's counts of activations.
+chart view.
+
+  --rete, -r       The nodes of the Rete, and the number of live tokens in place
+                   of Soar's counts of activations
+  --memory, -m     Bytes in use, and the tables of Soar-Rust's kernel; the texts
+                   of rules, and semantic and episodic memory, are not counted
+  --learning, -l   The same as 'chunk stats'
 "),
-    (true, "load", "load rete-network reads the files of Soar 9.6.6 too, and leaves the agent as it
-was when it can't read a file.
+    (true, "save", "save rete-network writes Soar's file format, and Soar 9.6.6 can load the file.
+It holds rules only, without settings or semantic memory. Use init-soar first if
+the agent has run, as justifications cannot be saved. The file also keeps
+:interrupt flags, the evidence behind RL values, and all digits of numbers.
+A file whose name ends in .Z is not compressed.
+"),
+    (true, "debug", "debug allocate and debug internal-symbols are not available. 'stats --memory'
+lists the tables of Soar-Rust's kernel.
+"),
+    (true, "load", "load rete-network reads the files of Soar 9.6.6 too. It replaces all rules and
+starts the agent over; settings and semantic memory stay. A file that cannot be
+read leaves the agent as it was. It is not faster than loading the same rules as
+text. A file whose name ends in .Z is not uncompressed.
+
 load library is not available: Soar-Rust does not load extensions in shared
 libraries.
 "),
